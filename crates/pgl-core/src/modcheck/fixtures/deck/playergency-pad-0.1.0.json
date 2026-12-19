@@ -1,0 +1,24 @@
+{
+ "fabric.mod.json": {
+  "depends": {
+   "fabricloader": ">=0.20.1",
+   "java": ">=25",
+   "minecraft": "26.3"
+  },
+  "description": "Gamepad controls by Playergency: camera, movement, menus and an on-screen keyboard from the pad.",
+  "entrypoints": {
+   "client": [
+    "gg.playergency.pad.game.PlayergencyPad"
+   ]
+  },
+  "environment": "client",
+  "id": "playergency_pad",
+  "license": "LicenseRef-Proprietary",
+  "mixins": [
+   "playergency_pad.mixins.json"
+  ],
+  "name": "Playergency Pad",
+  "schemaVersion": 1,
+  "version": "0.1.0"
+ }
+}

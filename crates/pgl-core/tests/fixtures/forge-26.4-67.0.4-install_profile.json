@@ -1,0 +1,378 @@
+{
+  "_comment": [
+    "Please do not automate the download and installation of Forge.",
+    "Our efforts are supported by ads from the download page.",
+    "If you MUST automate this, please consider supporting the project through https://www.patreon.com/LexManos/"
+  ],
+  "spec": 1,
+  "hideExtract": true,
+  "profile": "forge",
+  "version": "26.4-forge-67.0.4",
+  "path": "net.minecraftforge:forge:26.4-67.0.4:shim",
+  "minecraft": "26.4",
+  "serverJarPath": "{LIBRARY_DIR}/net/minecraft/server/{MINECRAFT_VERSION}/server-{MINECRAFT_VERSION}-bundled.jar",
+  "data": {
+    "MC_UNPACKED": {
+      "client": "[net.minecraft:client:26.4]",
+      "server": "[net.minecraft:server:26.4:unpacked]"
+    },
+    "MC_UNPACKED_SHA": {
+      "client": "'4c2bf9e253762186ec9d85a4583ace96caa2a82e'",
+      "server": "'f6ecedf5466f44c39991fcc0fe254ad7c38c2093'"
+    },
+    "BINPATCH": {
+      "client": "/data/client.lzma",
+      "server": "/data/server.lzma"
+    },
+    "PATCHED": {
+      "client": "[net.minecraftforge:forge:26.4-67.0.4:client]",
+      "server": "[net.minecraftforge:forge:26.4-67.0.4:server]"
+    },
+    "PATCHED_SHA": {
+      "client": "'93e5d69e5c63f7e72d156a1e1da15a44cdb2c387'",
+      "server": "'6744e1ce413b6e589d82603357210c8b35c5f3b8'"
+    }
+  },
+  "processors": [
+    {
+      "sides": [
+        "server"
+      ],
+      "jar": "net.minecraftforge:installertools:1.4.6",
+      "classpath": [
+        "net.sf.jopt-simple:jopt-simple:6.0-alpha-3",
+        "com.google.code.gson:gson:2.10.1",
+        "de.siegmar:fastcsv:2.2.2",
+        "net.minecraftforge:srgutils:0.6.2",
+        "org.ow2.asm:asm-commons:9.10.1",
+        "org.ow2.asm:asm-tree:9.10.1",
+        "org.ow2.asm:asm:9.10.1"
+      ],
+      "args": [
+        "--task",
+        "EXTRACT_FILES",
+        "--archive",
+        "{INSTALLER}",
+        "--from",
+        "data/README.txt",
+        "--to",
+        "{ROOT}/README.txt",
+        "--from",
+        "data/run.sh",
+        "--to",
+        "{ROOT}/run.sh",
+        "--exec",
+        "{ROOT}/run.sh",
+        "--from",
+        "data/run.bat",
+        "--to",
+        "{ROOT}/run.bat",
+        "--from",
+        "data/user_jvm_args.txt",
+        "--to",
+        "{ROOT}/user_jvm_args.txt",
+        "--optional",
+        "{ROOT}/user_jvm_args.txt",
+        "--from",
+        "data/unix_args.txt",
+        "--to",
+        "{ROOT}/libraries/net/minecraftforge/forge/26.4-67.0.4/unix_args.txt",
+        "--from",
+        "data/win_args.txt",
+        "--to",
+        "{ROOT}/libraries/net/minecraftforge/forge/26.4-67.0.4/win_args.txt"
+      ]
+    },
+    {
+      "sides": [
+        "server"
+      ],
+      "jar": "net.minecraftforge:installertools:1.4.6",
+      "classpath": [
+        "net.sf.jopt-simple:jopt-simple:6.0-alpha-3",
+        "com.google.code.gson:gson:2.10.1",
+        "de.siegmar:fastcsv:2.2.2",
+        "net.minecraftforge:srgutils:0.6.2",
+        "org.ow2.asm:asm-commons:9.10.1",
+        "org.ow2.asm:asm-tree:9.10.1",
+        "org.ow2.asm:asm:9.10.1"
+      ],
+      "args": [
+        "--task",
+        "BUNDLER_EXTRACT",
+        "--input",
+        "{MINECRAFT_JAR}",
+        "--output",
+        "{ROOT}/libraries/",
+        "--libraries"
+      ]
+    },
+    {
+      "sides": [
+        "server"
+      ],
+      "jar": "net.minecraftforge:installertools:1.4.6",
+      "classpath": [
+        "net.sf.jopt-simple:jopt-simple:6.0-alpha-3",
+        "com.google.code.gson:gson:2.10.1",
+        "de.siegmar:fastcsv:2.2.2",
+        "net.minecraftforge:srgutils:0.6.2",
+        "org.ow2.asm:asm-commons:9.10.1",
+        "org.ow2.asm:asm-tree:9.10.1",
+        "org.ow2.asm:asm:9.10.1"
+      ],
+      "args": [
+        "--task",
+        "BUNDLER_EXTRACT",
+        "--input",
+        "{MINECRAFT_JAR}",
+        "--output",
+        "{MC_UNPACKED}",
+        "--jar-only"
+      ],
+      "outputs": {
+        "{MC_UNPACKED}": "{MC_UNPACKED_SHA}"
+      }
+    },
+    {
+      "sides": [
+        "server"
+      ],
+      "jar": "net.minecraftforge:binarypatcher:1.3.4",
+      "classpath": [
+        "net.minecraftforge:hash-utils:0.2.3",
+        "net.minecraftforge:srgutils:0.6.6",
+        "net.sf.jopt-simple:jopt-simple:6.0-alpha-3",
+        "com.github.jponge:lzma-java:1.3",
+        "com.nothome:javaxdelta:2.0.1",
+        "trove:trove:1.0.2"
+      ],
+      "args": [
+        "--clean",
+        "{MC_UNPACKED}",
+        "--output",
+        "{PATCHED}",
+        "--apply",
+        "{BINPATCH}",
+        "--data",
+        "--unpatched",
+        "--store"
+      ],
+      "outputs": {
+        "{PATCHED}": "{PATCHED_SHA}"
+      }
+    },
+    {
+      "sides": [
+        "client"
+      ],
+      "jar": "net.minecraftforge:binarypatcher:1.3.4",
+      "classpath": [
+        "net.minecraftforge:hash-utils:0.2.3",
+        "net.minecraftforge:srgutils:0.6.6",
+        "net.sf.jopt-simple:jopt-simple:6.0-alpha-3",
+        "com.github.jponge:lzma-java:1.3",
+        "com.nothome:javaxdelta:2.0.1",
+        "trove:trove:1.0.2"
+      ],
+      "args": [
+        "--clean",
+        "{MINECRAFT_JAR}",
+        "--output",
+        "{PATCHED}",
+        "--apply",
+        "{BINPATCH}",
+        "--data",
+        "--unpatched",
+        "--store",
+        "--marker",
+        ".forge_patched_minecraft"
+      ],
+      "outputs": {
+        "{PATCHED}": "{PATCHED_SHA}"
+      }
+    }
+  ],
+  "libraries": [
+    {
+      "name": "com.github.jponge:lzma-java:1.3",
+      "downloads": {
+        "artifact": {
+          "path": "com/github/jponge/lzma-java/1.3/lzma-java-1.3.jar",
+          "url": "https://maven.minecraftforge.net/com/github/jponge/lzma-java/1.3/lzma-java-1.3.jar",
+          "sha1": "a25db9d4d385ccda4825ae1b47a7a61d86e595af",
+          "size": 51041
+        }
+      }
+    },
+    {
+      "name": "com.google.code.gson:gson:2.10.1",
+      "downloads": {
+        "artifact": {
+          "path": "com/google/code/gson/gson/2.10.1/gson-2.10.1.jar",
+          "url": "https://libraries.minecraft.net/com/google/code/gson/gson/2.10.1/gson-2.10.1.jar",
+          "sha1": "b3add478d4382b78ea20b1671390a858002feb6c",
+          "size": 283367
+        }
+      }
+    },
+    {
+      "name": "com.nothome:javaxdelta:2.0.1",
+      "downloads": {
+        "artifact": {
+          "path": "com/nothome/javaxdelta/2.0.1/javaxdelta-2.0.1.jar",
+          "url": "https://maven.minecraftforge.net/com/nothome/javaxdelta/2.0.1/javaxdelta-2.0.1.jar",
+          "sha1": "d4f5d077f1b15c6f67595015d69572303ad3f66d",
+          "size": 38995
+        }
+      }
+    },
+    {
+      "name": "de.siegmar:fastcsv:2.2.2",
+      "downloads": {
+        "artifact": {
+          "path": "de/siegmar/fastcsv/2.2.2/fastcsv-2.2.2.jar",
+          "url": "https://maven.minecraftforge.net/de/siegmar/fastcsv/2.2.2/fastcsv-2.2.2.jar",
+          "sha1": "40562843510397296de200889d9ed5f3af155e52",
+          "size": 32060
+        }
+      }
+    },
+    {
+      "name": "net.minecraftforge:binarypatcher:1.3.4",
+      "downloads": {
+        "artifact": {
+          "path": "net/minecraftforge/binarypatcher/1.3.4/binarypatcher-1.3.4.jar",
+          "url": "https://maven.minecraftforge.net/net/minecraftforge/binarypatcher/1.3.4/binarypatcher-1.3.4.jar",
+          "sha1": "62739687c274efb763805eff3db9acc738ca321c",
+          "size": 30805
+        }
+      }
+    },
+    {
+      "name": "net.minecraftforge:forge:26.4-67.0.4:shim",
+      "downloads": {
+        "artifact": {
+          "path": "net/minecraftforge/forge/26.4-67.0.4/forge-26.4-67.0.4-shim.jar",
+          "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/26.4-67.0.4/forge-26.4-67.0.4-shim.jar",
+          "sha1": "6006fe7bf13a48a7617565814607d0e7bb942792",
+          "size": 16345
+        }
+      }
+    },
+    {
+      "name": "net.minecraftforge:forge:26.4-67.0.4:universal",
+      "downloads": {
+        "artifact": {
+          "path": "net/minecraftforge/forge/26.4-67.0.4/forge-26.4-67.0.4-universal.jar",
+          "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/26.4-67.0.4/forge-26.4-67.0.4-universal.jar",
+          "sha1": "a4bb0b94d867051b65110389015bc5dd218af92c",
+          "size": 2789204
+        }
+      }
+    },
+    {
+      "name": "net.minecraftforge:hash-utils:0.2.3",
+      "downloads": {
+        "artifact": {
+          "path": "net/minecraftforge/hash-utils/0.2.3/hash-utils-0.2.3.jar",
+          "url": "https://maven.minecraftforge.net/net/minecraftforge/hash-utils/0.2.3/hash-utils-0.2.3.jar",
+          "sha1": "d929552990be336b5cd7fbb67c7b25cdf263f5d2",
+          "size": 22442
+        }
+      }
+    },
+    {
+      "name": "net.minecraftforge:installertools:1.4.6",
+      "downloads": {
+        "artifact": {
+          "path": "net/minecraftforge/installertools/1.4.6/installertools-1.4.6.jar",
+          "url": "https://maven.minecraftforge.net/net/minecraftforge/installertools/1.4.6/installertools-1.4.6.jar",
+          "sha1": "6cbb6511802e23a045dc1d69ce1412582eb5e2d6",
+          "size": 93323
+        }
+      }
+    },
+    {
+      "name": "net.minecraftforge:srgutils:0.6.2",
+      "downloads": {
+        "artifact": {
+          "path": "net/minecraftforge/srgutils/0.6.2/srgutils-0.6.2.jar",
+          "url": "https://maven.minecraftforge.net/net/minecraftforge/srgutils/0.6.2/srgutils-0.6.2.jar",
+          "sha1": "e8e7d58835222461405514ab69fd6b29726e950d",
+          "size": 74235
+        }
+      }
+    },
+    {
+      "name": "net.minecraftforge:srgutils:0.6.6",
+      "downloads": {
+        "artifact": {
+          "path": "net/minecraftforge/srgutils/0.6.6/srgutils-0.6.6.jar",
+          "url": "https://maven.minecraftforge.net/net/minecraftforge/srgutils/0.6.6/srgutils-0.6.6.jar",
+          "sha1": "e17ec4f1f08313c5b3d1753a57d4bb867b24fcee",
+          "size": 75476
+        }
+      }
+    },
+    {
+      "name": "net.sf.jopt-simple:jopt-simple:6.0-alpha-3",
+      "downloads": {
+        "artifact": {
+          "path": "net/sf/jopt-simple/jopt-simple/6.0-alpha-3/jopt-simple-6.0-alpha-3.jar",
+          "url": "https://maven.minecraftforge.net/net/sf/jopt-simple/jopt-simple/6.0-alpha-3/jopt-simple-6.0-alpha-3.jar",
+          "sha1": "02ab1a73e1e22d2b73469362a0908a98644b681d",
+          "size": 79368
+        }
+      }
+    },
+    {
+      "name": "org.ow2.asm:asm-commons:9.10.1",
+      "downloads": {
+        "artifact": {
+          "path": "org/ow2/asm/asm-commons/9.10.1/asm-commons-9.10.1.jar",
+          "url": "https://maven.minecraftforge.net/org/ow2/asm/asm-commons/9.10.1/asm-commons-9.10.1.jar",
+          "sha1": "4229e4c55fd8e01c23f9fe9884075cc628aacc50",
+          "size": 74840
+        }
+      }
+    },
+    {
+      "name": "org.ow2.asm:asm-tree:9.10.1",
+      "downloads": {
+        "artifact": {
+          "path": "org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar",
+          "url": "https://maven.minecraftforge.net/org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar",
+          "sha1": "e244332a17564c1d1572449399a842de35881be2",
+          "size": 51958
+        }
+      }
+    },
+    {
+      "name": "org.ow2.asm:asm:9.10.1",
+      "downloads": {
+        "artifact": {
+          "path": "org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+          "url": "https://maven.minecraftforge.net/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+          "sha1": "ada2141c0cc52ee8f5c48cd5fa4ce0e794f22236",
+          "size": 126151
+        }
+      }
+    },
+    {
+      "name": "trove:trove:1.0.2",
+      "downloads": {
+        "artifact": {
+          "path": "trove/trove/1.0.2/trove-1.0.2.jar",
+          "url": "https://maven.minecraftforge.net/trove/trove/1.0.2/trove-1.0.2.jar",
+          "sha1": "112b40581ab9a4d3de4636d49985a7f686d181c8",
+          "size": 361155
+        }
+      }
+    }
+  ],
+  "json": "/version.json",
+  "logo": "/big_logo.png",
+  "mirrorList": "https://files.minecraftforge.net/mirrors-2.0.json",
+  "welcome": "Welcome to the Forge installer."
+}

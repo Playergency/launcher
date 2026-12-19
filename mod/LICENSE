@@ -1,0 +1,17 @@
+Playergency Pad (the Minecraft mods in this folder: the gamepad, split-screen and LAN mods of Playergency Launcher)
+Copyright (C) 2026 Bogusław Witek <https://bwitek.dev>
+
+These mods are free software: you can redistribute them and/or modify them under the terms of the GNU Lesser
+General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version (SPDX: LGPL-3.0-or-later). The GNU Lesser General Public License is in COPYING.LESSER;
+it builds on the GNU General Public License, version 3, in COPYING.
+
+They are distributed in the hope that they will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for
+more details.
+
+Keep the author attribution "Bogusław Witek · bwitek.dev" in the copyright notices. The licence grants no right to
+use the name "Playergency" or its logo (see TRADEMARKS.md at the root of the repository).
+
+The mods contain no Minecraft code or assets: Minecraft is a trademark of Mojang Synergies AB, and these mods are
+not affiliated with or endorsed by Mojang or Microsoft.

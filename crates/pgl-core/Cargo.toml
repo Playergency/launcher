@@ -1,0 +1,77 @@
+[package]
+name = "pgl-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tokio.workspace = true
+futures.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+md-5.workspace = true
+hex.workspace = true
+libc.workspace = true
+qrcode.workspace = true
+crc32fast.workspace = true
+# Reading fabric.mod.json out of jars in an instance's mods/ (other controller mods, gamepad mod plan).
+miniz_oxide = "0.8"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# Classic zlib, compiled in from libz-sys's own bundled source (`static`: never the system's libz, which is zlib-ng on
+# Fedora-family systems): `rezip` re-deflates a Forge processor's output with it so the profile's sha1 holds there
+# too (`stock-zlib`: never zlib-ng, even if another crate asks libz-sys for it). flate2's C backend is one per
+# build, so every flate2 user (zip, png) deflates and inflates through it.
+flate2 = { version = "1", default-features = false, features = ["zlib"] }
+libz-sys = { version = "1", default-features = false, features = ["static", "stock-zlib"] }
+# Only for the `test-support` feature (mock servers shared with the front ends' tests).
+wiremock = { workspace = true, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# Unix system calls (signals, process groups, getrandom); Windows has its stand-ins in `os`.
+rustix = { workspace = true, features = ["fs"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The pad bridge's Linux reader (`padbridge::linux`): force-feedback upload and absinfo through the crate's safe
+# API (no `unsafe` in our code). The workspace's patched copy (vendor/evdev); MIT or Apache-2.0.
+evdev = "0.13.2"
+
+[target.'cfg(windows)'.dependencies]
+# The system CSPRNG on Windows (rustix::rand is unix only; `os::rustix::rand`). Already in the tree.
+getrandom = "0.3"
+# The Windows version for Mojang's `versionRange` rules (safe registry API; already in the tree through gpui).
+windows-registry = "0.6"
+# The pad bridge's reader (`padbridge`): SDL3 built from source and linked statically (needs CMake
+# and MSVC at build time; no DLL to ship), safe API, its HIDAPI drivers for DualShock 4 / DualSense / Switch Pro with
+# rumble and gyro (`hidapi` exposes the gamepad sensor calls). zlib-licensed SDL, MIT bindings.
+# AllowSetForegroundWindow for the keyboard player's game in a split (safe Win32 bindings, MIT; `user` only).
+winsafe = { version = "0.0.29", default-features = false, features = ["user", "advapi"] }
+sdl3 = { version = "0.23.0", default-features = false, features = ["build-from-source-static", "hidapi"] }
+
+[build-dependencies]
+sha2.workspace = true
+toml.workspace = true
+
+[features]
+# Embeds every pad jar of mod/jars.toml, released or not (build.rs); without it only the released modules' jars
+# (data/modules.toml). The rig and the dev build only: scripts/shipped-clean.sh fails when another manifest enables
+# it or the release binary holds an unreleased jar.
+all-jars = []
+# Our pre-1.3 servers and their join channel (legacyserver, legacyjoin) and every jar: the old modules' code, private
+# until they are released. The rig and the dev build only, like all-jars; never exported.
+old-versions = ["all-jars"]
+# Exports `pgl_core::testing`; a dev-dependency feature, never enabled in a shipped build.
+test-support = ["dep:wiremock"]
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+wiremock.workspace = true
+tempfile.workspace = true

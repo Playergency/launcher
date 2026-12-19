@@ -1,0 +1,51 @@
+{
+ "fabric.mod.json": {
+  "accessWidener": "architectury.accessWidener",
+  "authors": [
+   "shedaniel"
+  ],
+  "contact": {
+   "homepage": "https://architectury.github.io/architectury-documentations/",
+   "issues": "https://github.com/architectury/architectury-api/issues",
+   "sources": "https://github.com/architectury/architectury-api"
+  },
+  "custom": {
+   "modmenu": {
+    "badges": [
+     "library"
+    ]
+   }
+  },
+  "depends": {
+   "fabric-api": ">=0.160.5",
+   "fabricloader": ">=0.19.5",
+   "minecraft": ">=26.3"
+  },
+  "description": "An intermediary api aimed to ease developing multiplatform mods.",
+  "entrypoints": {
+   "client": [
+    "dev.architectury.init.fabric.ArchitecturyClient::init"
+   ],
+   "main": [
+    "dev.architectury.utils.fabric.GameInstanceImpl::init"
+   ],
+   "modmenu": [
+    "dev.architectury.compat.fabric.ModMenuCompatibility"
+   ],
+   "server": [
+    "dev.architectury.init.fabric.ArchitecturyServer::init"
+   ]
+  },
+  "environment": "*",
+  "icon": "icon.png",
+  "id": "architectury",
+  "license": "LGPL-3",
+  "mixins": [
+   "architectury-common.mixins.json",
+   "architectury.mixins.json"
+  ],
+  "name": "Architectury",
+  "schemaVersion": 1,
+  "version": "22.0.6"
+ }
+}

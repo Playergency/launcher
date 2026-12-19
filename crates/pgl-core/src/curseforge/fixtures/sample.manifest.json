@@ -1,0 +1,44 @@
+{
+ "minecraft": {
+  "version": "26.3",
+  "modLoaders": [
+   {
+    "id": "fabric-0.20.1",
+    "primary": true
+   }
+  ]
+ },
+ "manifestType": "minecraftModpack",
+ "manifestVersion": 1,
+ "name": "Sample Pack",
+ "version": "1.0.0-beta.1",
+ "author": "example-author",
+ "overrides": "overrides",
+ "files": [
+  {
+   "projectID": 300001,
+   "fileID": 200001,
+   "required": true,
+   "isLocked": false
+  },
+  {
+   "projectID": 300002,
+   "fileID": 200002,
+   "required": true,
+   "isLocked": false
+  },
+  {
+   "projectID": 300003,
+   "fileID": 200003,
+   "required": true,
+   "isLocked": false
+  },
+  {
+   "projectID": 300004,
+   "fileID": 200004,
+   "required": true,
+   "isLocked": false
+  }
+ ],
+ "image": "https://media.forgecdn.net/avatars/thumbnails/100/1/256/256/100001.png"
+}

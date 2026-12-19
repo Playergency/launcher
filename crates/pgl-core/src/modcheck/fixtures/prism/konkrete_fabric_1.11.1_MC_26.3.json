@@ -1,0 +1,86 @@
+{
+ "fabric.mod.json": {
+  "authors": [
+   "Keksuccino"
+  ],
+  "breaks": {
+   "drippyloadingscreen": "<3.0.1",
+   "fancymenu": "<3.1.0"
+  },
+  "contact": {},
+  "contributors": [],
+  "custom": {
+   "modmenu": {
+    "badges": [
+     "library"
+    ]
+   }
+  },
+  "depends": {
+   "fabric-api": ">=0.160.7",
+   "fabricloader": ">=0.19.5",
+   "java": ">=25",
+   "minecraft": ">=26.3 <26.4"
+  },
+  "description": "Core library for Keksuccino's mods.",
+  "entrypoints": {
+   "client": [],
+   "main": [
+    "de.keksuccino.konkrete.KonkreteFabric"
+   ],
+   "server": []
+  },
+  "environment": "*",
+  "icon": "konkrete_logo_128x128.png",
+  "id": "konkrete",
+  "jars": [
+   {
+    "file": "META-INF/jars/mixinextras-fabric-0.5.4.jar"
+   }
+  ],
+  "license": "Apache-2.0",
+  "mixins": [
+   "konkrete.mixins.json",
+   "konkrete.fabric.mixins.json"
+  ],
+  "name": "Konkrete",
+  "schemaVersion": 1,
+  "version": "1.11.1"
+ },
+ "nested": {
+  "META-INF/jars/mixinextras-fabric-0.5.4.jar": {
+   "fabric.mod.json": {
+    "authors": [
+     "LlamaLad7"
+    ],
+    "contact": {
+     "homepage": "https://github.com/LlamaLad7/MixinExtras",
+     "sources": "https://github.com/LlamaLad7/MixinExtras"
+    },
+    "custom": {
+     "modmenu": {
+      "badges": [
+       "library"
+      ]
+     }
+    },
+    "depends": {
+     "fabricloader": ">=0.14.25"
+    },
+    "description": "Companion library to Mixin with lots of features to improve the compatibility and concision of your mixins!",
+    "environment": "*",
+    "id": "mixinextras",
+    "license": "MIT",
+    "mixins": [
+     "mixinextras.init.mixins.json"
+    ],
+    "name": "MixinExtras",
+    "provides": [
+     "com_github_llamalad7_mixinextras"
+    ],
+    "schemaVersion": 1,
+    "version": "0.5.4"
+   }
+  }
+ }
+}

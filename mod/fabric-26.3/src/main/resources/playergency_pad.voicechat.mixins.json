@@ -1,0 +1,13 @@
+{
+	"required": false,
+	"package": "gg.playergency.pad.game.voicechat",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"VoiceChatPttMixin",
+		"VoiceChatDisabledMixin",
+		"VoiceChatChatThreadMixin"
+	],
+	"injectors": {
+		"defaultRequire": 0
+	}
+}

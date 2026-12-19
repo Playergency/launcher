@@ -1,0 +1,40 @@
+{
+ "fabric.mod.json": {
+  "authors": [
+   "Thosea"
+  ],
+  "contact": {
+   "homepage": "https://modrinth.com/mod/badoptimizations/",
+   "issues": "https://github.com/imthosea/BadOptimizations/issues/",
+   "sources": "https://github.com/imthosea/BadOptimizations/"
+  },
+  "custom": {
+   "modmenu": {
+    "links": {
+     "modmenu.curseforge": "https://curseforge.com/minecraft/mc-mods/badoptimizations",
+     "modmenu.modrinth": "https://modrinth.com/mod/badoptimizations/"
+    },
+    "update_checker": true
+   }
+  },
+  "depends": {
+   "fabricloader": ">=0.18.4",
+   "minecraft": ">=26.3"
+  },
+  "description": "Optimization mod that focuses on things other than rendering",
+  "entrypoints": {
+   "modmenu": [
+    "me.thosea.badoptimizations.fabric.modmenu.BadOptimizationsModMenu"
+   ]
+  },
+  "environment": "client",
+  "icon": "assets/badoptimizations/icon.png",
+  "id": "badoptimizations",
+  "mixins": [
+   "badoptimizations.mixins.json"
+  ],
+  "name": "BadOptimizations",
+  "schemaVersion": 1,
+  "version": "2.4.1"
+ }
+}

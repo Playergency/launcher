@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+<!-- The split screen icon („Podzielony ekran”): one screen divided into two players' tiles, on a stand. One of the three support icons (pad, split screen, LAN): a 20-unit grid, 2-unit strokes, square corners; drawn for the launcher. -->
+<path fill="#EF4444" fill-rule="evenodd" d="M 1 2 H 19 V 15 H 1 Z M 3 4 V 13 H 9 V 4 Z M 11 4 V 13 H 17 V 4 Z M 9 15 H 11 V 17 H 9 Z M 5 17 H 15 V 19 H 5 Z"/>
+</svg>

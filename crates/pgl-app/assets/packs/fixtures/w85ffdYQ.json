@@ -1,0 +1,437 @@
+{
+  "fabric.mod.json": {
+    "authors": [
+      "Max Henkel"
+    ],
+    "breaks": {
+      "fabric-api": "<0.169.2+26.4"
+    },
+    "contact": {
+      "discord": "https://discord.gg/4dH2zwTmyX",
+      "homepage": "https://modrepo.de/minecraft/voicechat/overview",
+      "issues": "https://github.com/henkelmax/simple-voice-chat/issues",
+      "sources": "https://github.com/henkelmax/simple-voice-chat"
+    },
+    "custom": {
+      "modmenu": {
+        "links": {
+          "modmenu.discord": "https://discord.gg/4dH2zwTmyX"
+        }
+      },
+      "multiconnect": {
+        "custom_payloads": {
+          "allowed_clientbound": "voicechat:*",
+          "allowed_serverbound": "voicechat:*",
+          "clientbound_112_names": {
+            "voicechat:create_group": "vc:create_group",
+            "voicechat:leave_group": "vc:leave_group",
+            "voicechat:request_secret": "vc:request_secret",
+            "voicechat:set_group": "vc:set_group",
+            "voicechat:update_state": "vc:update_state"
+          },
+          "serverbound_112_names": {
+            "voicechat:add_category": "vc:add_category",
+            "voicechat:add_group": "vc:add_group",
+            "voicechat:joined_group": "vc:joined_group",
+            "voicechat:remove_category": "vc:remove_category",
+            "voicechat:remove_group": "vc:remove_group",
+            "voicechat:remove_state": "vc:remove_state",
+            "voicechat:secret": "vc:secret",
+            "voicechat:state": "vc:state",
+            "voicechat:states": "vc:states"
+          }
+        }
+      }
+    },
+    "depends": {
+      "fabricloader": ">=0.20.1",
+      "java": ">=25",
+      "minecraft": "26.4"
+    },
+    "description": "A working voice chat in Minecraft!",
+    "entrypoints": {
+      "client": [
+        "de.maxhenkel.voicechat.FabricVoicechatClientMod"
+      ],
+      "main": [
+        "de.maxhenkel.voicechat.FabricVoicechatMod"
+      ],
+      "modmenu": [
+        "de.maxhenkel.voicechat.integration.ModMenu"
+      ]
+    },
+    "environment": "*",
+    "icon": "icon.png",
+    "id": "voicechat",
+    "jars": [
+      {
+        "file": "META-INF/jars/fabric-api-base-2.1.2+59cb0b3ba2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-command-api-v2-4.0.4+0d7d78eda2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-key-mapping-api-v1-2.1.4+43822102a2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-lifecycle-events-v1-4.1.15+766e951ba2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-networking-api-v1-6.4.8+766e951ba2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-permission-api-v1-2.0.5+80c3ccf7a2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-rendering-v1-30.0.3+766e951ba2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-resource-loader-v1-3.1.8+3a278143a2.jar"
+      },
+      {
+        "file": "META-INF/jars/voicechat-api-2.6.27.jar"
+      }
+    ],
+    "license": "All Rights Reserved",
+    "mixins": [
+      "voicechat.mixins.json"
+    ],
+    "name": "Simple Voice Chat",
+    "schemaVersion": 1,
+    "suggests": {
+      "cloth-config2": ">=26.3.161",
+      "fabric-permissions-api-v0": "*",
+      "modmenu": ">=22.0.0-beta.2",
+      "viaversion": ">=5.8.0"
+    },
+    "version": "2.6.27+26.4"
+  },
+  "nested": {
+    "META-INF/jars/fabric-api-base-2.1.2+59cb0b3ba2.jar": {
+      "fabric.mod.json": {
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Contains the essentials for Fabric API modules.",
+        "environment": "*",
+        "icon": "assets/fabric-api-base/icon.png",
+        "id": "fabric-api-base",
+        "license": "Apache-2.0",
+        "name": "Fabric API Base",
+        "schemaVersion": 1,
+        "version": "2.1.2+59cb0b3ba2"
+      }
+    },
+    "META-INF/jars/fabric-command-api-v2-4.0.4+0d7d78eda2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-command-api-v2.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabricloader": ">=0.20.0",
+          "minecraft": ">1.19-alpha.22.11.a"
+        },
+        "description": "Adds command-related hooks.",
+        "environment": "*",
+        "icon": "assets/fabric-command-api-v2/icon.png",
+        "id": "fabric-command-api-v2",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-command-api-v2.mixins.json",
+          {
+            "config": "fabric-command-api-v2.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Command API (v2)",
+        "schemaVersion": 1,
+        "version": "4.0.4+0d7d78eda2"
+      }
+    },
+    "META-INF/jars/fabric-key-mapping-api-v1-2.1.4+43822102a2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-key-mapping-api-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabric-screen-api-v1": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Key Mapping registry API.",
+        "entrypoints": {
+          "client": [
+            "net.fabricmc.fabric.impl.client.keymapping.KeyMappingClientInitializer"
+          ]
+        },
+        "environment": "client",
+        "icon": "assets/fabric-key-mapping-api-v1/icon.png",
+        "id": "fabric-key-mapping-api-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-key-mapping-api-v1.mixins.json"
+        ],
+        "name": "Fabric Key Mapping API (v1)",
+        "schemaVersion": 1,
+        "version": "2.1.4+43822102a2"
+      }
+    },
+    "META-INF/jars/fabric-lifecycle-events-v1-4.1.15+766e951ba2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-lifecycle-events-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Events for the game's lifecycle.",
+        "entrypoints": {
+          "client": [
+            "net.fabricmc.fabric.impl.client.event.lifecycle.ClientLifecycleEventsImpl"
+          ],
+          "main": [
+            "net.fabricmc.fabric.impl.event.lifecycle.LifecycleEventsImpl"
+          ]
+        },
+        "environment": "*",
+        "icon": "assets/fabric-lifecycle-events-v1/icon.png",
+        "id": "fabric-lifecycle-events-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-lifecycle-events-v1.mixins.json",
+          {
+            "config": "fabric-lifecycle-events-v1.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Lifecycle Events (v1)",
+        "schemaVersion": 1,
+        "version": "4.1.15+766e951ba2"
+      }
+    },
+    "META-INF/jars/fabric-networking-api-v1-6.4.8+766e951ba2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-networking-api-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Low-level, vanilla protocol oriented networking hooks.",
+        "entrypoints": {
+          "client": [
+            "net.fabricmc.fabric.impl.networking.client.ClientNetworkingImpl::clientInit"
+          ],
+          "main": [
+            "net.fabricmc.fabric.impl.networking.CommonPacketsImpl::init",
+            "net.fabricmc.fabric.impl.networking.NetworkingImpl::init"
+          ]
+        },
+        "environment": "*",
+        "icon": "assets/fabric-networking-api-v1/icon.png",
+        "id": "fabric-networking-api-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-networking-api-v1.mixins.json",
+          {
+            "config": "fabric-networking-api-v1.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Networking API (v1)",
+        "schemaVersion": 1,
+        "version": "6.4.8+766e951ba2"
+      }
+    },
+    "META-INF/jars/fabric-permission-api-v1-2.0.5+80c3ccf7a2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-permission-api-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "General-use permission api",
+        "entrypoints": {},
+        "environment": "*",
+        "icon": "assets/fabric-permission-api-v1/icon.png",
+        "id": "fabric-permission-api-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-permission-api-v1.mixins.json",
+          {
+            "config": "fabric-permission-api-v1.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Permission API (v1)",
+        "schemaVersion": 1,
+        "version": "2.0.5+80c3ccf7a2"
+      }
+    },
+    "META-INF/jars/fabric-rendering-v1-30.0.3+766e951ba2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-rendering-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabric-lifecycle-events-v1": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Hooks and registries for rendering-related things.",
+        "entrypoints": {
+          "client": [
+            "net.fabricmc.fabric.impl.client.rendering.hud.HudStatusBarHeightRegistryImpl"
+          ]
+        },
+        "environment": "client",
+        "icon": "assets/fabric-rendering-v1/icon.png",
+        "id": "fabric-rendering-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-rendering-v1.mixins.json"
+        ],
+        "name": "Fabric Rendering (v1)",
+        "schemaVersion": 1,
+        "version": "30.0.3+766e951ba2"
+      }
+    },
+    "META-INF/jars/fabric-resource-loader-v1-3.1.8+3a278143a2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-resource-loader-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Asset and data resource loading.",
+        "environment": "*",
+        "icon": "assets/fabric-resource-loader-v1/icon.png",
+        "id": "fabric-resource-loader-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-resource-loader-v1.mixins.json",
+          {
+            "config": "fabric-resource-loader-v1.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Resource Loader (v1)",
+        "schemaVersion": 1,
+        "version": "3.1.8+3a278143a2"
+      }
+    },
+    "META-INF/jars/voicechat-api-2.6.27.jar": {
+      "fabric.mod.json": {
+        "authors": [
+          "Max Henkel"
+        ],
+        "contact": {
+          "homepage": "https://voicechat.modrepo.de/"
+        },
+        "custom": {
+          "modmenu": {
+            "badges": [
+              "library"
+            ],
+            "parent": {
+              "id": "voicechat"
+            }
+          }
+        },
+        "environment": "*",
+        "icon": "icon.png",
+        "id": "voicechat_api",
+        "name": "Simple Voice Chat API",
+        "schemaVersion": 1,
+        "version": "2.6.27"
+      }
+    }
+  }
+}

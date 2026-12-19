@@ -1,0 +1,26 @@
+{
+	"schemaVersion": 1,
+	"id": "playergency_pad",
+	"version": "${version}",
+	"name": "Playergency Pad",
+	"description": "Gamepad controls by Playergency: camera, movement, menus and an on-screen keyboard from the pad.",
+	"license": "LGPL-3.0-or-later",
+	"authors": ["Bogusław Witek · bwitek.dev"],
+	"contact": { "homepage": "https://playergency.com/launcher" },
+	"icon": "pack.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"gg.playergency.pad.game.PlayergencyPad"
+		]
+	},
+	"mixins": [
+		"playergency_pad.mixins.json",
+		"playergency_pad.voicechat.mixins.json"
+	],
+	"depends": {
+		"fabricloader": "${loader}",
+		"minecraft": "${minecraft}",
+		"java": ">=25"
+	}
+}

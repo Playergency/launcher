@@ -1,0 +1,60 @@
+{
+  "fabric.mod.json": {
+    "accessWidener": "entity_texture_features_17.accesswidener",
+    "authors": [
+      {
+        "contact": {
+          "discord": "https://discord.gg/rURmwrzUcz",
+          "homepage": "https://www.curseforge.com/members/traben_0/projects"
+        },
+        "name": "Traben"
+      }
+    ],
+    "breaks": {
+      "entity_model_features": "<3.3",
+      "entity_sound_features": "<0.8.2",
+      "optifabric": "*"
+    },
+    "contact": {
+      "discord": "https://discord.gg/rURmwrzUcz",
+      "homepage": "https://www.curseforge.com/minecraft/mc-mods/entity-texture-features-fabric",
+      "issues": "https://github.com/Traben-0/Entity_Texture_Features/issues",
+      "sources": "https://github.com/Traben-0/Entity_Texture_Features"
+    },
+    "contributors": [],
+    "custom": {
+      "modmenu": {
+        "links": {
+          "modmenu.discord": "https://discord.gg/rURmwrzUcz",
+          "modmenu.website": "https://www.curseforge.com/members/traben_0/projects"
+        }
+      }
+    },
+    "depends": {
+      "fabricloader": "*",
+      "minecraft": "*"
+    },
+    "description": "Adds support for resource-pack driven features for entity textures including some OptiFine features\nSupports OptiFine:\n - Random & Custom textures\n - Emissive textures\nWith more features such as:\n - Blinking textures\n - Player Skin support",
+    "entrypoints": {
+      "client": [
+        "traben.entity_texture_features.ETFInit"
+      ],
+      "modmenu": [
+        "traben.entity_texture_features.config.ETFModMenu"
+      ]
+    },
+    "environment": "client",
+    "icon": "assets/entity_texture_features/textures/gui/icon.png",
+    "id": "entity_texture_features",
+    "license": "LGPL-3.0",
+    "mixins": [
+      "entity_texture_features.mixins.json"
+    ],
+    "name": "Entity Texture Features",
+    "schemaVersion": 1,
+    "suggests": {
+      "modmenu": "*"
+    },
+    "version": "7.2.9"
+  }
+}

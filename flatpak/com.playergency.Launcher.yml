@@ -1,0 +1,153 @@
+# Playergency Launcher as a Flatpak (stage 4b; the proof's verdict and permissions:).
+# Built from source offline: the workspace from this tree (a `dir` source; Flathub's copy uses the public repo's git
+# commit instead), the crates from cargo-sources.json (flatpak/cargo-sources.py, from Cargo.lock), the pad mod's
+# locked jar (mod/build.sh --check; see "Flathub readiness": Loom needs Mojang's
+# files at build time, so the jar is a pinned file, not a Gradle build here). The split screen's chain is bundled:
+# sway (wlroots' X11 backend) and gamescope with its own Xwayland.
+#   flatpak/build.sh   (the NVIDIA test machine: scripts/remote NVIDIA test machine run -- flatpak/build.sh)
+id: com.playergency.Launcher
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: playergency-launcher
+finish-args:
+  # Downloads Minecraft, Java, Fabric and mods from their official servers; online play.
+  - --share=network
+  # X11 shared memory for the game (GLFW on Xwayland).
+  - --share=ipc
+  # The game is an X11 client; in Steam's Gaming Mode games get only X11, and the split-screen compositor (sway)
+  # runs on its X11 backend in both modes. Wayland for the launcher's own window on Wayland desktops.
+  - --socket=x11
+  - --socket=wayland
+  # Game sound.
+  - --socket=pulseaudio
+  # Every device (it covers what --device=dri and --device=input gave, so those are gone – Flathub's
+  # linter warns finish-args-redundant-device-all beside it): the GPU for the launcher (Vulkan), the game (OpenGL),
+  # sway and gamescope; the controllers through evdev (Steam Input's virtual pads too), one pinned per split-screen
+  # player, and the launcher's own pad navigation; and the pads' hidraw nodes, from which the gamepad mod reads the
+  # DualSense's and the Switch Pro's gyro when the kernel's motion node is not readable – a stock desktop gives the
+  # user only the hidraw node (Steam's udev rules), there is no portal for HID devices, and the Flatpak must never
+  # need a typed command such as a udev rule. Read-only use: nothing is written to a pad but
+  # rumble on its evdev node. Prism Launcher's, Steam's, Lutris' and Heroic's manifests on Flathub have it too.
+  - --device=all
+  # Find the Steam installation, and add the launcher to Steam (the shortcut and its artwork).
+  - --filesystem=~/.steam:ro
+  - --filesystem=~/.local/share/Steam/userdata
+  # Steam Input's "Gamepad" layout for the shortcut on a Steam Deck (the Deck controller's config set).
+  - --filesystem=~/.local/share/Steam/steamapps/common/Steam Controller Configs
+  # Which Steam virtual pad is which real one (index, serial), for the per-pad account hint in Gaming Mode (follow-up
+  # batch 2 item 8): Steam's own description of its virtual pads, read-only, that one file only (Steam also passes
+  # its path in SteamVirtualGamepadInfo).
+  - --filesystem=~/.local/share/Steam/config/virtualgamepadinfo.txt:ro
+  # Steam's Gamescope WSI layer cannot reach gamescope-0 from the sandbox: with it on, the launcher's Vulkan
+  # swapchain fails in Gaming Mode (flatpak proof).
+  - --unset-env=ENABLE_GAMESCOPE_WSI
+  # Discord Rich Presence (Ustawienia: „Status na Discordzie”): only Discord's local IPC socket, no other part of the
+  # runtime folder. A native Discord's socket (bound when it exists as the launcher starts) and a Flatpak Discord's
+  # folder (created if missing, so a Discord started later is still found); the launcher looks for both.
+  - --filesystem=xdg-run/discord-ipc-0
+  - --filesystem=xdg-run/app/com.discordapp.Discord:create
+build-options:
+  # Debug info goes to the .Debug extension; the bundle carries stripped binaries.
+  strip: true
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /share/pkgconfig
+  - /share/man
+  - /share/doc
+  - '*.la'
+  - '*.a'
+modules:
+  - modules/libevdev.yml
+  - modules/libinput.yml
+  # The split screen's compositor.
+  - modules/sway.yml
+  # gamescope for each split player, with its own Xwayland.
+  - modules/hwdata.yml
+  - modules/seatd.yml
+  - modules/xwayland.yml
+  - modules/libei.yml
+  - modules/luajit.json
+  - modules/gamescope.yml
+
+  - name: playergency-launcher
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/playergency-launcher/cargo
+        CARGO_NET_OFFLINE: 'true'
+        CARGO_TERM_COLOR: never
+        # aws-lc without its CPU-jitter entropy source (as .cargo/config.toml; pgl-core's build checks it).
+        AWS_LC_SYS_NO_JITTER_ENTROPY: '1'
+        # Set by flatpak/build.sh: the release version and commit `--version` reports.
+        PGL_VERSION: '@PGL_VERSION@'
+        PGL_GIT_SHA: '@PGL_GIT_SHA@'
+        # The release's date (YYYY-MM-DD) for the metainfo's <release> (flatpak/build.sh: the commit's date).
+        PGL_RELEASE_DATE: '@PGL_RELEASE_DATE@'
+    build-commands:
+      # The clips' assembly decode (feature video-asm) needs nasm >= 2.14 from the SDK.
+      - scripts/nasm-check flatpak-sdk
+      - cargo --offline build --release --locked -p pgl-app --features video-asm
+      - install -Dm755 target/release/playergency-launcher /app/bin/playergency-launcher
+      - install -Dm644 crates/pgl-app/assets/steam/icon.png /app/share/icons/hicolor/256x256/apps/com.playergency.Launcher.png
+      - install -Dm644 flatpak/com.playergency.Launcher.desktop /app/share/applications/com.playergency.Launcher.desktop
+      - install -Dm644 flatpak/com.playergency.Launcher.metainfo.xml /app/share/metainfo/com.playergency.Launcher.metainfo.xml
+      # Software centres show this release: the version and date stamped, and a build that left either out fails.
+      # ([@] so flatpak/build.sh's own placeholder substitution over this manifest leaves the pattern alone.)
+      - sed -i -e "s/[@]PGL_VERSION[@]/$PGL_VERSION/" -e "s/[@]PGL_RELEASE_DATE[@]/$PGL_RELEASE_DATE/" /app/share/metainfo/com.playergency.Launcher.metainfo.xml
+      - 'grep -Eq "<release version=\"[0-9][^\"@]*\" date=\"[0-9]{4}-[0-9]{2}-[0-9]{2}\"/>" /app/share/metainfo/com.playergency.Launcher.metainfo.xml'
+      # The packs' clips: flatpak/build.sh stages them into target/release-media (scripts/pack-media
+      # stage: exactly media.toml's still and tile files, sha256-checked); the launcher reads them there
+      # (pgl_app::video::FLATPAK_MEDIA).
+      - mkdir -p /app/share/playergency-launcher/media
+      - install -m644 -t /app/share/playergency-launcher/media target/release-media/*
+    sources:
+      # The clips staged by flatpak/build.sh (the workspace source below skips target/).
+      - type: dir
+        path: ../target/release-media
+        dest: target/release-media
+      - type: dir
+        path: ..
+        skip:
+          - target
+          - .git
+          - mod/.gradle
+          - mod/core/build
+          - mod/input-evdev/build
+          - mod/input-sdl/build
+          - mod/archtest/build
+          # BEGIN jars:skip (scripts/jars-sync.sh writes this block from mod/jars.toml)
+          - mod/fabric-26.3/build
+          - mod/fabric-26.3/.gradle
+          - mod/fabric-26.4/build
+          - mod/fabric-26.4/.gradle
+          - mod/neoforge-26.3/build
+          - mod/neoforge-26.3/.gradle
+          - mod/neoforge-26.4/build
+          - mod/neoforge-26.4/.gradle
+          # END jars:skip
+          - rig/probe-mod/build
+          - rig/probe-mod/.gradle
+      - cargo-sources.json
+      # BEGIN jars:sources (scripts/jars-sync.sh writes this block from mod/jars.toml; one jar per lock)
+      # mod/dist.lock (mod/jars.toml key 26.3)
+      - type: file
+        path: ../mod/fabric-26.3/build/libs/playergency-pad-0.1.0.jar
+        dest: mod/fabric-26.3/build/libs
+      # mod/dist-26.4.lock (mod/jars.toml key 26.4)
+      - type: file
+        path: ../mod/fabric-26.4/build/libs/playergency-pad-0.1.0+26.4.jar
+        dest: mod/fabric-26.4/build/libs
+      # mod/dist-neoforge-26.3.lock (mod/jars.toml key neoforge-26.3)
+      - type: file
+        path: ../mod/neoforge-26.3/build/libs/playergency-pad-0.1.0+neoforge-26.3.jar
+        dest: mod/neoforge-26.3/build/libs
+      # mod/dist-neoforge-26.4.lock (mod/jars.toml key neoforge-26.4)
+      - type: file
+        path: ../mod/neoforge-26.4/build/libs/playergency-pad-0.1.0+neoforge-26.4.jar
+        dest: mod/neoforge-26.4/build/libs
+      # END jars:sources

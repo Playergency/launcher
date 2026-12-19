@@ -1,0 +1,41 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got. Screenshots help.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Launcher version
+      description: Settings, About, or `playergency-launcher --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Linux desktop
+        - Steam Deck, Gaming Mode
+        - Steam Deck, Desktop Mode
+        - Windows
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Minecraft version and loader
+      description: For example 26.3 with Fabric, or 1.12.2 with Ornithe.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log
+      description: The launcher's log of the run. Tokens are never written to it, but look through it before posting.
+      render: text

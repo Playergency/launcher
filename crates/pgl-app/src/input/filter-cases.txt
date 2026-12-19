@@ -1,0 +1,17 @@
+# Which pads count: the cases both implementations of the rule are tested against (pgl-app input/filter.rs
+# `accepted`, pgl-rig dev.rs `pad_nodes`, which cannot link pgl-app). One case per line:
+#   <ignore list, Steam's SDL_GAMECONTROLLER_IGNORE_DEVICES format, or -> | <pads: vid:pid, ? = unknown> | <1/0 each>
+# An unknown id (pgl-app: no vid/pid; the rig: sysfs gave 0:0) is never ignored and never the Steam virtual pad.
+- | 045e:028e | 1
+- | 045e:028e 28de:11ff | 0 1
+- | 28de:11ff 045e:028e | 1 0
+- | 28de:11ff 28de:11ff 054c:0ce6 | 1 1 0
+0x045e/0x028e | 045e:028e | 0
+0x045e/0x028e | 045e:028e 054c:0ce6 | 0 1
+0x28de/0x11ff | 045e:028e 28de:11ff | 1 0
+0x28de/0x1205,0x045e/0x028e | 28de:1205 045e:028e 28de:11ff | 0 0 1
+0x28de/0x1205, 0x045e/0x028e,bad | 28de:1205 054c:0ce6 | 0 1
+- | ? | 1
+0x0/0x0 | ? 045e:028e | 1 1
+- | ? 28de:11ff | 0 1
+- | - | -

@@ -1,0 +1,57 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["vendor/evdev"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs", "process", "time", "io-util", "sync", "net"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+thiserror = "2"
+sha1 = "0.11"
+sha2 = "0.11"
+# MD5 only to check the files ATLauncher (md5 per mod) and CurseForge (md5 where no sha1) publish; never for our own hashes.
+md-5 = "0.11"
+clap = { version = "4", features = ["derive"] }
+qrcode = { version = "0.15", default-features = false }
+wiremock = "0.6"
+tempfile = "3"
+assert_cmd = "2"
+predicates = "3"
+futures = "0.3"
+hex = "0.4"
+libc = "0.2"
+# Safe signal calls (the workspace forbids `unsafe`): stopping a game's process group.
+rustix = { version = "1.1", features = ["process", "rand"] }
+crc32fast = "1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+
+# evdev 0.13.2 encodes UI_SET_PHYS with the wrong size (EINVAL); the rig needs phys. vendor/evdev/PGL-RIG-PATCH.md.
+[patch.crates-io]
+evdev = { path = "vendor/evdev" }
+
+# Dev and test builds (the test profile inherits dev): line tables only for our crates (backtraces keep file:line,
+# no full variable debug info), none for dependencies. Smaller target/ and faster links; the release profile is
+# untouched (reproducible builds).
+[profile.dev]
+debug = "line-tables-only"
+
+# Dependencies (gpui above all) optimised in debug and test builds: pgl-app's layout tests at every size took
+# 122 s of check.sh's 142 s test step unoptimised. Our own crates stay at opt-level 0
+# (fast rebuilds, debug assertions on).
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

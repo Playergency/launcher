@@ -1,0 +1,144 @@
+# The parts of Playergency Launcher that are not Rust crates (the crates come from Cargo.lock): one [[part]] each,
+# read by scripts/third-party-notices into THIRD-PARTY-NOTICES.md. Keep it when adding a bundled file, font,
+# library or Flatpak module. `license_file` = a licence text kept in
+# this repository, copied in full into the notices. Reviewed.
+
+[[part]]
+name = "Bricolage Grotesque (Regular, SemiBold, Bold)"
+license = "OFL-1.1"
+source = "https://github.com/ateliertriay/bricolage, commit 84745e5b96261ae5f8c6c856e262fe78d1d6efdd"
+where = "embedded in the launcher (crates/pgl-app/assets/fonts/, README.md there)"
+license_file = "crates/pgl-app/assets/fonts/OFL.txt"
+
+[[part]]
+name = "Playergency Pad (the launcher's gamepad and split-screen mod)"
+license = "LGPL-3.0-or-later"
+source = "this repository, mod/ (built with Fabric Loom, Ornithe's Ploceus or NeoForge's ModDevGradle; the jars hold only the mod's own classes and resources)"
+where = "the jars embedded in the launcher, installed into a game's mods folder"
+note = "Built against Fabric Loader, Fabric API and Ornithe (Apache-2.0); none of them is bundled: the launcher downloads them from meta.fabricmc.net / maven.fabricmc.net and meta.ornithemc.net / maven.ornithemc.net on the player's machine. Quilt Loader (Apache-2.0), a loader the player may choose instead of Fabric's, is likewise not bundled: the launcher downloads it from meta.quiltmc.org / maven.quiltmc.org. NeoForge (LGPL-2.1-only), the loader of the NeoForge jars, is not bundled either: the launcher downloads its installer and libraries from maven.neoforged.net and runs its installer tools' client processor on the player's machine. Forge (LGPL-2.1-only), a loader the player may choose (our mod has no Forge build), is not bundled either: the launcher downloads its installer and libraries from maven.minecraftforge.net and runs its installer's client processors on the player's machine."
+
+[[part]]
+name = "Our own intermediary mappings for unobfuscated old Minecraft versions"
+license = "GPL-3.0-or-later (the file format and the work); the names are Mojang's own names from the unobfuscated game"
+source = "this repository, scripts/own-intermediary.py, crates/pgl-core/data/own-intermediary/"
+where = "embedded in the launcher"
+note = "Identity mappings (each name maps to itself): no Mojang code, only names that the downloaded game itself carries."
+
+[[part]]
+name = "Playergency logo, wordmark, the castle picture, the bwitek.dev mark"
+license = "not licensed (see TRADEMARKS.md); artwork by Bogusław Witek"
+source = "the playergency.com site and bwitek.dev (crates/pgl-app/assets/brand/README.md)"
+where = "embedded in the launcher; the Steam pictures and the Windows icon are generated from them"
+
+[[part]]
+name = "Pad pictures, button glyphs, Steam library pictures, Windows icon, support icons"
+license = "GPL-3.0-or-later"
+source = "drawn by this repository's own code: mod/build.sh art (PackArt, PadArt), scripts/make-steam-art.sh, scripts/make-windows-icon.sh"
+where = "embedded in the launcher and the pad mod"
+note = "The Xbox, PlayStation and Steam Deck button glyphs are our own drawings of the controls (letters and shapes), not copies of the manufacturers' artwork; the controller names are trademarks of their owners."
+
+[[part]]
+name = "Pack clips and stills (the recommended packs' previews)"
+license = "recordings of gameplay by Bogusław Witek (Minecraft content shown under Mojang's usage guidelines)"
+source = "recorded with Playergency's own tools; listed in crates/pgl-app/assets/packs/media.toml"
+where = "shipped beside the launcher (release media folder)"
+note = "Mods, shader packs and resource packs are never bundled: packs hold Modrinth project and version ids, and the launcher downloads the files from Modrinth's CDN on the player's machine."
+
+# The Linux release binary's embedded split-screen compositor (scripts/sway-bundle.Dockerfile, crates/pgl-app/src/sway_bundle.rs).
+[[part]]
+name = "sway 1.12"
+license = "MIT"
+source = "https://github.com/swaywm/sway/releases/download/1.12/sway-1.12.tar.gz"
+where = "the Linux release binary's embedded sway bundle; the Flatpak (built from git tag 1.12)"
+
+[[part]]
+name = "wlroots 0.20.2"
+license = "MIT"
+source = "https://gitlab.freedesktop.org/wlroots/wlroots/-/releases/0.20.2/downloads/wlroots-0.20.2.tar.gz"
+where = "linked statically into the embedded sway; the Flatpak's sway"
+
+[[part]]
+name = "wayland 1.24.0, wayland-protocols 1.47"
+license = "MIT"
+source = "https://gitlab.freedesktop.org/wayland/wayland, https://gitlab.freedesktop.org/wayland/wayland-protocols"
+where = "the embedded sway bundle"
+
+[[part]]
+name = "pixman 0.46.4"
+license = "MIT"
+source = "https://www.cairographics.org/releases/pixman-0.46.4.tar.xz"
+where = "the embedded sway bundle"
+
+[[part]]
+name = "libdrm 2.4.129"
+license = "MIT"
+source = "https://dri.freedesktop.org/libdrm/libdrm-2.4.129.tar.xz"
+where = "the embedded sway bundle"
+
+[[part]]
+name = "libxkbcommon 1.8.1"
+license = "MIT"
+source = "https://github.com/xkbcommon/libxkbcommon/archive/refs/tags/xkbcommon-1.8.1.tar.gz"
+where = "the embedded sway bundle"
+
+[[part]]
+name = "libinput 1.28.1 (sway bundle), 1.32.0 (Flatpak); mtdev 1.1.7 (Flatpak)"
+license = "MIT"
+source = "https://gitlab.freedesktop.org/libinput/libinput, https://bitmath.org/code/mtdev/"
+where = "the embedded sway bundle; the Flatpak"
+
+# The Flatpak's own modules (flatpak/modules/).
+[[part]]
+name = "gamescope 3.16.31 (with stb)"
+license = "BSD-2-Clause (stb: MIT or public domain)"
+source = "https://github.com/ValveSoftware/gamescope, tag 3.16.31"
+where = "the Flatpak"
+
+[[part]]
+name = "Xwayland 24.1.14, font-util 1.4.2, libXres 1.2.3"
+license = "MIT (X11 licences)"
+source = "https://xorg.freedesktop.org/archive/individual/xserver/xwayland-24.1.14.tar.xz"
+where = "the Flatpak"
+
+[[part]]
+name = "libei 1.6.0"
+license = "MIT"
+source = "https://gitlab.freedesktop.org/libinput/libei"
+where = "the Flatpak"
+note = "Its build uses attrs (MIT) and Jinja2 (BSD-3-Clause) as Python build tools only; they are not shipped."
+
+[[part]]
+name = "libevdev 1.14.0"
+license = "MIT"
+source = "https://www.freedesktop.org/software/libevdev/libevdev-1.14.0.tar.xz"
+where = "the Flatpak"
+
+[[part]]
+name = "seatd 0.9.3"
+license = "MIT"
+source = "https://git.sr.ht/~kennylevinsen/seatd"
+where = "the Flatpak"
+
+[[part]]
+name = "json-c"
+license = "MIT"
+source = "https://github.com/json-c/json-c"
+where = "the Flatpak (sway's dependency)"
+
+[[part]]
+name = "LuaJIT 2.1 (OpenResty's luajit2, v2.1-20261117)"
+license = "MIT"
+source = "https://github.com/openresty/luajit2"
+where = "the Flatpak (gamescope's scripting)"
+
+[[part]]
+name = "hwdata 0.412"
+license = "GPL-2.0-or-later (the pci.ids and usb.ids lists: GPL-2.0-or-later or BSD-3-Clause)"
+source = "https://github.com/vcrhonek/hwdata"
+where = "the Flatpak (gamescope's display names)"
+
+[[part]]
+name = "zlib 1.4 (classic zlib by Jean-loup Gailly and Mark Adler)"
+license = "Zlib"
+source = "the copy bundled in the libz-sys crate (src/zlib/), built from source with it"
+where = "compiled into every launcher binary (deflate and inflate of jars, zips and gzip; Forge processor outputs rebuilt to their published bytes)"

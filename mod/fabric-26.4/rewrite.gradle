@@ -1,0 +1,23 @@
+// The 26.4 rewrite of the shared 26.x sources (the 26.3 sources and compat set, `baseCompat`): read by this project and by
+// the NeoForge 26.4 jar's own build (mod/neoforge-26.4), so both compile the same rewritten code.
+// The values are plain `ext` properties; `baseCompat` is relative to mod/.
+ext.baseCompat = 'fabric-26.3/src/compat/java'
+ext.patterns = [
+	(/import net\.minecraft\.client\.renderer\.RenderPipelines;/): 'import net.minecraft.client.gui.GuiPipeline;',
+	(/\bRenderPipelines\.GUI_TEXTURED\b/): 'GuiPipeline.TEXTURED',
+	// Screen.extractRenderState(GuiGraphicsExtractor): the mouse and partial ticks come from the extractor.
+	(/public void extractRenderState\(GuiGraphicsExtractor (\w+), int (\w+), int (\w+), float (\w+)\) \{/):
+			'public void extractRenderState(GuiGraphicsExtractor $1) { int $2 = $1.mouseX(), $3 = $1.mouseY(); float $4 = $1.partialTicks();',
+	(/super\.extractRenderState\((\w+), \w+, \w+, \w+\)/): 'super.extractRenderState($1)',
+	// AbstractWidget.visible is protected: read it through isVisible.
+	(/\.visible\b/): '.isVisible()',
+	// KeyEvent(key, keycode, modifiers, repeat).
+	(/new (net\.minecraft\.client\.input\.)?KeyEvent\(/): 'Compat264.key(',
+	// Tabs have no title of their own: TitledTab keeps it for the tab bar (Compat.tabBar).
+	(/\bextends GridLayoutTab\b/): 'extends TitledTab',
+	// FormattedText.visit(consumer, style) is visitUnbounded now (visit takes a stop value).
+	(/\bc\.visit\(\(style, text\) ->/): 'c.visitUnbounded((style, text) ->',
+]
+// The loom, stonecutter and trade screens are widgets now (InventoryNav reads them through MenuNav.leaves).
+ext.dropMixins = ['LoomScreenAccess', 'StonecutterScreenAccess', 'MerchantScreenAccess']
+ext.extraMixins = ['GuiGraphicsExtractorAccess', 'ContainerHoverMixin', 'GuiScreenInputMixin', 'WidgetHoverMixin', 'SlotHoverMixin', 'EditBoxPadMixin']

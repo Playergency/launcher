@@ -1,0 +1,136 @@
+{
+ "fabric.mod.json": {
+  "authors": [
+   "juliand665",
+   "LostLuma"
+  ],
+  "conflicts": {
+   "optifabric": "*",
+   "smoothmenu": "*"
+  },
+  "contact": {
+   "homepage": "https://dapprgames.com/mods",
+   "issues": "https://github.com/juliand665/Dynamic-FPS/issues",
+   "sources": "https://github.com/juliand665/Dynamic-FPS"
+  },
+  "contributors": [
+   "AC19970",
+   "Alexander317",
+   "AlphaKR93",
+   "Altegar",
+   "altrisi",
+   "atroniax",
+   "BurrConnie",
+   "DecafDawren",
+   "DenaryDev",
+   "dima-dencep",
+   "egeesin",
+   "Energobro",
+   "EuropaYou",
+   "Felix14-v2",
+   "FITFC",
+   "godkyo98",
+   "GuNanOvO",
+   "Hubry",
+   "ImVietnam",
+   "ishi-sama",
+   "kau19an",
+   "kyrtion",
+   "Lucanoria",
+   "LotuxPunk",
+   "Madis0",
+   "mpustovoi",
+   "N4TH4NOT",
+   "notlin4",
+   "parly",
+   "pilahito",
+   "Pixaurora",
+   "Q2297045667",
+   "raspberrygitq",
+   "Rhbarber",
+   "RinixGG",
+   "Samekichi",
+   "Setadokalo",
+   "Shihyeon",
+   "Siphalor",
+   "sisby-folk",
+   "StarmanMine142",
+   "stijnvdkolk",
+   "Taarek",
+   "TheBossMagnus",
+   "TheLegendofSaram",
+   "triphora",
+   "wicivo",
+   "XfedeX",
+   "yichifauzi"
+  ],
+  "depends": {
+   "fabric-lifecycle-events-v1": "*",
+   "fabric-resource-loader-v0": "*",
+   "fabricloader": ">=0.18.4",
+   "minecraft": ">=26.2.0-"
+  },
+  "description": "Reduce resource usage while Minecraft is in the background or idle.",
+  "entrypoints": {
+   "client": [
+    "net.lostluma.dynamic_fps.impl.fabric.compat.FREX"
+   ],
+   "modmenu": [
+    "net.lostluma.dynamic_fps.impl.fabric.compat.ModMenu"
+   ]
+  },
+  "environment": "client",
+  "icon": "assets/dynamic_fps/textures/icon.png",
+  "id": "dynamic_fps",
+  "jars": [
+   {
+    "file": "META-INF/jars/battery-2.1.0.jar"
+   },
+   {
+    "file": "META-INF/jars/dynamic-fps-3.11.10+minecraft-26.3.0-common.jar"
+   }
+  ],
+  "license": "MIT",
+  "mixins": [
+   "dynamic_fps.fabric.mixins.json"
+  ],
+  "name": "Dynamic FPS",
+  "recommends": {
+   "cloth-config": "*",
+   "modmenu": "*"
+  },
+  "schemaVersion": 1,
+  "version": "3.11.10"
+ },
+ "nested": {
+  "META-INF/jars/battery-2.1.0.jar": {
+   "fabric.mod.json": {
+    "custom": {
+     "fabric-loom:generated": true
+    },
+    "id": "net_lostluma_battery",
+    "name": "battery",
+    "schemaVersion": 1,
+    "version": "2.1.0"
+   }
+  },
+  "META-INF/jars/dynamic-fps-3.11.10+minecraft-26.3.0-common.jar": {
+   "fabric.mod.json": {
+    "accessWidener": "dynamic_fps.accesswidener",
+    "custom": {
+     "modmenu": {
+      "parent": "dynamic_fps"
+     }
+    },
+    "environment": "client",
+    "id": "dynamic_fps_common",
+    "mixins": [
+     "dynamic_fps.common.mixins.json"
+    ],
+    "name": "Dynamic FPS Common",
+    "schemaVersion": 1,
+    "version": "3.11.10"
+   }
+  }
+ }
+}

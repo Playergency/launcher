@@ -1,0 +1,144 @@
+{
+ "data": [
+  {
+   "id": 300004,
+   "name": "Delta Cull",
+   "slug": "delta-cull",
+   "summary": "A made-up test mod whose author allows no app downloads.",
+   "links": {
+    "websiteUrl": "https://www.curseforge.com/minecraft/mc-mods/delta-cull"
+   },
+   "logo": {
+    "thumbnailUrl": "https://media.forgecdn.net/avatars/thumbnails/300/4/256/256/300004.png",
+    "url": "https://media.forgecdn.net/avatars/300/4/300004.png"
+   },
+   "authors": [
+    {
+     "name": "author-d"
+    }
+   ],
+   "downloadCount": 4000,
+   "classId": 6,
+   "allowModDistribution": false,
+   "latestFilesIndexes": [
+    {
+     "gameVersion": "26.4",
+     "fileId": 200014,
+     "modLoader": 6
+    },
+    {
+     "gameVersion": "26.4",
+     "fileId": 200024,
+     "modLoader": 4
+    },
+    {
+     "gameVersion": "26.3",
+     "fileId": 200004,
+     "modLoader": 4
+    }
+   ]
+  },
+  {
+   "id": 300003,
+   "name": "Gamma Lang",
+   "slug": "gamma-lang",
+   "summary": "A made-up test resource pack.",
+   "links": {
+    "websiteUrl": "https://www.curseforge.com/minecraft/texture-packs/gamma-lang"
+   },
+   "logo": {
+    "thumbnailUrl": "https://media.forgecdn.net/avatars/thumbnails/300/3/256/256/300003.png",
+    "url": "https://media.forgecdn.net/avatars/300/3/300003.png"
+   },
+   "authors": [
+    {
+     "name": "author-c"
+    },
+    {
+     "name": "author-c2"
+    }
+   ],
+   "downloadCount": 3000,
+   "classId": 12,
+   "allowModDistribution": true,
+   "latestFilesIndexes": [
+    {
+     "gameVersion": "1.21",
+     "fileId": 200013,
+     "modLoader": null
+    },
+    {
+     "gameVersion": "26.3",
+     "fileId": 200003,
+     "modLoader": null
+    }
+   ]
+  },
+  {
+   "id": 300001,
+   "name": "Alpha Mod",
+   "slug": "alpha-mod",
+   "summary": "A made-up test mod.",
+   "links": {
+    "websiteUrl": "https://www.curseforge.com/minecraft/mc-mods/alpha-mod"
+   },
+   "logo": {
+    "thumbnailUrl": "https://media.forgecdn.net/avatars/thumbnails/300/1/256/256/300001.png",
+    "url": "https://media.forgecdn.net/avatars/300/1/300001.png"
+   },
+   "authors": [
+    {
+     "name": "author-a"
+    }
+   ],
+   "downloadCount": 1000,
+   "classId": 6,
+   "allowModDistribution": true,
+   "latestFilesIndexes": [
+    {
+     "gameVersion": "26.3",
+     "fileId": 200001,
+     "modLoader": 4
+    },
+    {
+     "gameVersion": "26.3",
+     "fileId": 200001,
+     "modLoader": 6
+    }
+   ]
+  },
+  {
+   "id": 300002,
+   "name": "Beta Menu",
+   "slug": "beta-menu",
+   "summary": "A made-up test mod with a menu.",
+   "links": {
+    "websiteUrl": "https://www.curseforge.com/minecraft/mc-mods/beta-menu"
+   },
+   "logo": {
+    "thumbnailUrl": "https://media.forgecdn.net/avatars/thumbnails/300/2/256/256/300002.png",
+    "url": "https://media.forgecdn.net/avatars/300/2/300002.png"
+   },
+   "authors": [
+    {
+     "name": "author-b"
+    }
+   ],
+   "downloadCount": 2000,
+   "classId": 6,
+   "allowModDistribution": true,
+   "latestFilesIndexes": [
+    {
+     "gameVersion": "26.3",
+     "fileId": 200002,
+     "modLoader": 4
+    },
+    {
+     "gameVersion": "26.3",
+     "fileId": 200002,
+     "modLoader": 5
+    }
+   ]
+  }
+ ]
+}

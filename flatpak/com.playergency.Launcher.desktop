@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Playergency Launcher
+GenericName=Minecraft launcher
+Comment=Minecraft with a gamepad and split screen
+Comment[pl]=Minecraft z padem i podzielonym ekranem
+Exec=playergency-launcher
+Icon=com.playergency.Launcher
+Terminal=false
+Categories=Game;
+Keywords=minecraft;gamepad;controller;splitscreen;
+StartupWMClass=playergency-launcher
+# The app id: desktops keep its pins and favourites on this file.
+X-Flatpak-RenamedFrom=gg.playergency.Launcher.desktop;

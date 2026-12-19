@@ -1,0 +1,34 @@
+{
+ "fabric.mod.json": {
+  "authors": [
+   "malte0811"
+  ],
+  "breaks": {
+   "hydrogen": "<=0.3"
+  },
+  "contact": {
+   "homepage": "https://www.curseforge.com/minecraft/mc-mods/ferritecore-fabric",
+   "issues": "https://github.com/malte0811/FerriteCore/issues",
+   "source": "https://github.com/malte0811/FerriteCore"
+  },
+  "depends": {
+   "fabricloader": ">=0.14.21",
+   "minecraft": ">=26.1 <27"
+  },
+  "description": "Reduces memory usage",
+  "environment": "*",
+  "icon": "logo.png",
+  "id": "ferritecore",
+  "license": "MIT",
+  "mixins": [
+   "ferritecore.accessors.mixin.json",
+   "ferritecore.blockstatecache.mixin.json",
+   "ferritecore.fastmap.mixin.json",
+   "ferritecore.datacomponents.mixin.json",
+   "ferritecore.threaddetec.mixin.json"
+  ],
+  "name": "FerriteCore",
+  "schemaVersion": 1,
+  "version": "9.0.0"
+ }
+}

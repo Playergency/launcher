@@ -1,0 +1,22 @@
+// Shared settings: reproducible archives everywhere (no file times, fixed order), JUnit 5 for tests.
+subprojects {
+	group = 'gg.playergency.pad'
+	version = rootProject.mod_version
+	repositories {
+		mavenCentral()
+	}
+	tasks.withType(AbstractArchiveTask).configureEach {
+		preserveFileTimestamps = false
+		reproducibleFileOrder = true
+		dirPermissions { unix('rwxr-xr-x') }
+		filePermissions { unix('rw-r--r--') }
+	}
+	tasks.withType(JavaCompile).configureEach {
+		options.encoding = 'UTF-8'
+		options.compilerArgs += ['-Xlint:all,-options,-processing,-restricted', '-Werror']
+	}
+	tasks.withType(Test).configureEach {
+		useJUnitPlatform()
+		testLogging { events 'failed'; exceptionFormat 'full' }
+	}
+}

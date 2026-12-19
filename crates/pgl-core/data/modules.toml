@@ -1,0 +1,74 @@
+# Version modules: the ONE list of what the launcher supports, compiled
+# into pgl-core (`pgl_core::modules`) and read by the suite's gate (scripts/mc-suite `released_ids`) and the support
+# table (`pgl support-table`). A change here reaches players only through a launcher update.
+#
+# A module is one Minecraft version: its pad jar(s) (mod/jars.toml), its play-check sessions (rig/measure/mc/suite.toml,
+# by the session's game: `game`, else `--mc`, else the rig's default 26.3) and its support icons.
+#   version   the Mojang id shown in the support table
+#   ids       the Mojang ids the module covers (default: just `version`); pre-releases and snapshots of a released
+#             version are NOT covered unless listed here
+#   released  true: the launcher installs its pad jar, shows its pad / split / LAN icons and switches, and the release
+#             suite runs its sessions. false: listed in the support table as coming later; the launcher runs the game
+#             vanilla (no pad jar, no icons, no switches) and its sessions run only on demand (mc-suite --modules all,
+#             or --only)
+#   loaders   the mod loaders the launcher offers with our mod (default ["fabric"]); "quilt" only where Quilt's own meta
+#             serves the version and its Quilt sessions are green ( Quilt had 26.4 only as a pre-release)
+# Only modules whose sessions are green may be released.
+
+[[module]]
+version = "26.3"
+released = true
+loaders = ["fabric", "quilt"]
+
+[[module]]
+version = "26.4"
+released = true
+
+# The first candidates of a later update (release-1.0-plan.md scope item 2), oldest first.
+[[module]]
+version = "b1.7.3"
+released = false
+
+[[module]]
+version = "1.8.9"
+released = false
+
+[[module]]
+version = "1.12.2"
+released = false
+
+[[module]]
+version = "1.20.1"
+released = false
+
+# What comes after 1.0 (release-1.0-plan.md "Update roadmap"): planned, or only considered (decided after the release
+# by interest; our own internet play is "considered", not planned).
+[[planned]]
+status = "planned"
+en = "More Minecraft versions: the iconic ones first, then the rest"
+pl = "Więcej wersji Minecrafta: najpierw kultowe, potem pozostałe"
+
+[[planned]]
+status = "planned"
+en = "CurseForge"
+pl = "CurseForge"
+
+[[planned]]
+status = "planned"
+en = "Split screen across several monitors"
+pl = "Podzielony ekran na kilku monitorach"
+
+[[planned]]
+status = "planned"
+en = "Cape picker, datapacks, interface sounds, more languages"
+pl = "Wybór peleryny, paczki danych, dźwięki interfejsu, więcej języków"
+
+[[planned]]
+status = "considered"
+en = "LAN play on versions before 1.3 through the launcher's own servers"
+pl = "Gra w sieci LAN na wersjach sprzed 1.3 przez serwery launchera"
+
+[[planned]]
+status = "considered"
+en = "Online play over the internet with the launcher's own relay"
+pl = "Gra przez internet przez własny serwer pośredniczący launchera"

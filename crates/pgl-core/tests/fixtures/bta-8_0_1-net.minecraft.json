@@ -1,0 +1,109 @@
+{
+  "+traits": [
+    "texturepacks",
+    "noapplet",
+    "legacyLaunch",
+    "FirstThreadOnMacOS"
+  ],
+  "formatVersion": 1,
+  "compatibleJavaMajors": [
+    17
+  ],
+  "compatibleJavaName": "java-runtime-gamma",
+  "mainJar": {
+    "downloads": {
+      "artifact": {
+        "sha1": "43db9b498cb67058d2e12d394e6507722e71bb45",
+        "size": 1465375,
+        "url": "https://launcher.mojang.com/v1/objects/43db9b498cb67058d2e12d394e6507722e71bb45/client.jar"
+      }
+    },
+    "name": "com.mojang:minecraft:b1.7.3:client"
+  },
+  "minecraftArguments": "--username ${auth_player_name} --session ${auth_session} --gameDir ${game_directory} --uuid ${auth_uuid}",
+  "name": "Minecraft",
+  "releaseTime": "2011-07-08T00:00:00+02:00",
+  "type": "old_beta",
+  "uid": "net.minecraft",
+  "version": "b1.7.3",
+  "requires": [
+    {
+      "suggests": "3.3.3",
+      "uid": "org.lwjgl"
+    }
+  ],
+  "libraries": [
+    {
+      "name": "com.deepoove:codehighlight:1.0.3",
+      "url": "https://repo.maven.apache.org/maven2/"
+    },
+    {
+      "name": "com.formdev:flatlaf:3.1.1",
+      "url": "https://repo.maven.apache.org/maven2/"
+    },
+    {
+      "name": "com.github.Better-than-Adventure:bta-brigadier:1.0.2",
+      "url": "https://jitpack.io/"
+    },
+    {
+      "name": "com.github.Better-than-Adventure:legacy-lwjgl3:1.0.6",
+      "url": "https://jitpack.io/"
+    },
+    {
+      "name": "com.github.JnCrMx:discord-game-sdk4j:v0.5.5",
+      "url": "https://jitpack.io/"
+    },
+    {
+      "name": "com.google.code.gson:gson:2.10.1",
+      "url": "https://libraries.minecraft.net/"
+    },
+    {
+      "name": "it.unimi.dsi:fastutil:8.5.15",
+      "url": "https://libraries.minecraft.net/"
+    },
+    {
+      "name": "org.apache.logging.log4j:log4j-api:2.19.0",
+      "url": "https://libraries.minecraft.net/"
+    },
+    {
+      "name": "org.apache.logging.log4j:log4j-core:2.19.0",
+      "url": "https://libraries.minecraft.net/"
+    },
+    {
+      "name": "org.apache.logging.log4j:log4j-slf4j2-impl:2.19.0",
+      "url": "https://libraries.minecraft.net/"
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-common:1.8.20",
+      "url": "https://repo.maven.apache.org/maven2/"
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.20",
+      "url": "https://repo.maven.apache.org/maven2/"
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.20",
+      "url": "https://repo.maven.apache.org/maven2/"
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib:1.8.20",
+      "url": "https://repo.maven.apache.org/maven2/"
+    },
+    {
+      "name": "org.jetbrains:annotations:24.0.0",
+      "url": "https://repo.maven.apache.org/maven2/"
+    },
+    {
+      "name": "org.joml:joml-primitives:1.10.0",
+      "url": "https://repo.maven.apache.org/maven2/"
+    },
+    {
+      "name": "org.joml:joml:1.10.7",
+      "url": "https://repo.maven.apache.org/maven2/"
+    },
+    {
+      "name": "org.slf4j:slf4j-api:2.0.7",
+      "url": "https://libraries.minecraft.net/"
+    }
+  ]
+}

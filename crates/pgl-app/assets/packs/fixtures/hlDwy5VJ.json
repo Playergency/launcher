@@ -1,0 +1,349 @@
+{
+  "fabric.mod.json": {
+    "authors": [
+      "Prospector",
+      "haykam821",
+      "gniftygnome",
+      "TerraformersMC"
+    ],
+    "contact": {
+      "homepage": "https://modrinth.com/mod/modmenu",
+      "issues": "https://github.com/TerraformersMC/ModMenu/issues",
+      "sources": "https://github.com/TerraformersMC/ModMenu"
+    },
+    "contributors": [
+      "shedaniel",
+      "Draylar",
+      "Mordna",
+      "Madis0",
+      "Yanis48",
+      "LemmaEOF",
+      "fewizz",
+      "XuyuEre",
+      "geniiii",
+      "thiagokenis",
+      "Juuxel",
+      "Chloe Dawn",
+      "modmuss50",
+      "Patbox",
+      "Lykrast",
+      "Pyrofab",
+      "UpcraftLP",
+      "swordglowsblue",
+      "hinataaki",
+      "LeonXu98",
+      "magneticflux",
+      "vanja-san",
+      "AlexIIL",
+      "masoncook16",
+      "el97",
+      "Hephaestus-Dev",
+      "zabi94",
+      "dexman545",
+      "dhouck",
+      "Hambaka",
+      "po-stulate",
+      "FlashyReese",
+      "egeesin",
+      "TheGlitch76",
+      "ludg1e",
+      "williambl",
+      "PepperCode1",
+      "ThatTrollzer",
+      "ToffeeMax",
+      "kalucky0",
+      "Maaster",
+      "MartrixX",
+      "NotSteven",
+      "Dolphin 2.1",
+      "ENDERZOMBI102",
+      "anatom3000",
+      "OroArmor",
+      "jackassmc",
+      "Vaerian",
+      "RDKRACZ",
+      "Hulenkius",
+      "XfedeX",
+      "spnda",
+      "Jab125",
+      "SolidBlock",
+      "Tkain",
+      "nfitzen",
+      "DenaryDev",
+      "legenden",
+      "NaiNonTH",
+      "MagnusHJensen",
+      "Benjamin-Norton",
+      "triphora",
+      "Pyrrha",
+      "sakura-ryoko",
+      "lowercasebtw",
+      "tnoctua",
+      "litetex",
+      "Starmoe(Celestia)",
+      "Coredex",
+      "LostLuma"
+    ],
+    "custom": {
+      "modmenu": {
+        "links": {
+          "modmenu.discord": "https://discord.gg/jEGF5fb"
+        }
+      }
+    },
+    "depends": {
+      "fabric-key-mapping-api-v1": "*",
+      "fabric-lifecycle-events-v1": "*",
+      "fabric-resource-loader-v1": "*",
+      "fabric-screen-api-v1": "*",
+      "fabricloader": ">=0.19.2",
+      "minecraft": ">=26.4-"
+    },
+    "description": "Adds a mod menu to view the list of mods you have installed.",
+    "entrypoints": {
+      "client": [
+        "com.terraformersmc.modmenu.ModMenu"
+      ],
+      "modmenu": [
+        "com.terraformersmc.modmenu.ModMenuModMenuCompat"
+      ]
+    },
+    "environment": "client",
+    "icon": "assets/modmenu/icon.png",
+    "id": "modmenu",
+    "jars": [
+      {
+        "file": "META-INF/jars/fabric-api-base-2.1.2+59cb0b3ba2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-key-mapping-api-v1-2.1.4+43822102a2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-lifecycle-events-v1-4.1.15+766e951ba2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-resource-loader-v1-3.1.8+3a278143a2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-screen-api-v1-6.0.8+766e951ba2.jar"
+      },
+      {
+        "file": "META-INF/jars/placeholder-api-3.2.0+26.3.jar"
+      }
+    ],
+    "license": "MIT",
+    "mixins": [
+      "mixins.modmenu.json"
+    ],
+    "name": "Mod Menu",
+    "schemaVersion": 1,
+    "version": "22.0.0-rc.1"
+  },
+  "nested": {
+    "META-INF/jars/fabric-api-base-2.1.2+59cb0b3ba2.jar": {
+      "fabric.mod.json": {
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Contains the essentials for Fabric API modules.",
+        "environment": "*",
+        "icon": "assets/fabric-api-base/icon.png",
+        "id": "fabric-api-base",
+        "license": "Apache-2.0",
+        "name": "Fabric API Base",
+        "schemaVersion": 1,
+        "version": "2.1.2+59cb0b3ba2"
+      }
+    },
+    "META-INF/jars/fabric-key-mapping-api-v1-2.1.4+43822102a2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-key-mapping-api-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabric-screen-api-v1": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Key Mapping registry API.",
+        "entrypoints": {
+          "client": [
+            "net.fabricmc.fabric.impl.client.keymapping.KeyMappingClientInitializer"
+          ]
+        },
+        "environment": "client",
+        "icon": "assets/fabric-key-mapping-api-v1/icon.png",
+        "id": "fabric-key-mapping-api-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-key-mapping-api-v1.mixins.json"
+        ],
+        "name": "Fabric Key Mapping API (v1)",
+        "schemaVersion": 1,
+        "version": "2.1.4+43822102a2"
+      }
+    },
+    "META-INF/jars/fabric-lifecycle-events-v1-4.1.15+766e951ba2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-lifecycle-events-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Events for the game's lifecycle.",
+        "entrypoints": {
+          "client": [
+            "net.fabricmc.fabric.impl.client.event.lifecycle.ClientLifecycleEventsImpl"
+          ],
+          "main": [
+            "net.fabricmc.fabric.impl.event.lifecycle.LifecycleEventsImpl"
+          ]
+        },
+        "environment": "*",
+        "icon": "assets/fabric-lifecycle-events-v1/icon.png",
+        "id": "fabric-lifecycle-events-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-lifecycle-events-v1.mixins.json",
+          {
+            "config": "fabric-lifecycle-events-v1.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Lifecycle Events (v1)",
+        "schemaVersion": 1,
+        "version": "4.1.15+766e951ba2"
+      }
+    },
+    "META-INF/jars/fabric-resource-loader-v1-3.1.8+3a278143a2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-resource-loader-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Asset and data resource loading.",
+        "environment": "*",
+        "icon": "assets/fabric-resource-loader-v1/icon.png",
+        "id": "fabric-resource-loader-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-resource-loader-v1.mixins.json",
+          {
+            "config": "fabric-resource-loader-v1.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Resource Loader (v1)",
+        "schemaVersion": 1,
+        "version": "3.1.8+3a278143a2"
+      }
+    },
+    "META-INF/jars/fabric-screen-api-v1-6.0.8+766e951ba2.jar": {
+      "fabric.mod.json": {
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Adds screen related hooks.",
+        "environment": "client",
+        "icon": "assets/fabric-screen-api-v1/icon.png",
+        "id": "fabric-screen-api-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-screen-api-v1.mixins.json"
+        ],
+        "name": "Fabric Screen API (v1)",
+        "schemaVersion": 1,
+        "version": "6.0.8+766e951ba2"
+      }
+    },
+    "META-INF/jars/placeholder-api-3.2.0+26.3.jar": {
+      "fabric.mod.json": {
+        "authors": [
+          "Patbox"
+        ],
+        "contact": {
+          "homepage": "https://pb4.eu",
+          "sources": "https://github.com/Patbox/TextPlaceholderAPI"
+        },
+        "custom": {
+          "modmenu": {
+            "badges": [
+              "library"
+            ]
+          }
+        },
+        "depends": {
+          "fabricloader": ">=0.18.4",
+          "minecraft": ">=26.2-"
+        },
+        "description": "Simple api for mods allowing for user friendly formatting and universal placeholders!",
+        "environment": "*",
+        "icon": "assets/icon.png",
+        "id": "placeholder-api",
+        "license": "LGPLv3",
+        "name": "Placeholder API",
+        "schemaVersion": 1,
+        "version": "3.2.0+26.3"
+      }
+    }
+  }
+}

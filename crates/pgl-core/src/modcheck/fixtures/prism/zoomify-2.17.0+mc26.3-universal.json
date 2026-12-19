@@ -1,0 +1,42 @@
+{
+ "fabric.mod.json": {
+  "authors": [
+   "isXander"
+  ],
+  "contact": {
+   "homepage": "https://github.com/isXander/Zoomify",
+   "issues": "https://github.com/isXander/Zoomify/issues",
+   "sources": "https://github.com/isXander/Zoomify"
+  },
+  "depends": {
+   "fabricloader": ">=0.19",
+   "minecraft": ">=26.3 <26.4",
+   "yet_another_config_lib_v3": "*"
+  },
+  "description": "A zoom mod with inifinte customizability.",
+  "entrypoints": {
+   "client": [
+    {
+     "adapter": "kotlin",
+     "value": "dev.isxander.zoomify.fabric.ZoomifyBootstrap"
+    }
+   ],
+   "modmenu": [
+    {
+     "adapter": "kotlin",
+     "value": "dev.isxander.zoomify.fabric.integrations.ModMenuIntegration"
+    }
+   ]
+  },
+  "icon": "assets/zoomify/zoomify.png",
+  "id": "zoomify",
+  "jars": [],
+  "license": "LGPL-3.0-or-later",
+  "mixins": [
+   "zoomify.mixins.json"
+  ],
+  "name": "Zoomify",
+  "schemaVersion": 1,
+  "version": "2.17.0+mc26.3"
+ }
+}

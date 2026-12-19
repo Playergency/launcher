@@ -1,0 +1,61 @@
+{
+  "fabric.mod.json": {
+    "accessWidener": "jade.classtweaker",
+    "authors": [
+      "Snownee"
+    ],
+    "contact": {
+      "homepage": "https://www.curseforge.com/minecraft/mc-mods/jade",
+      "issues": "https://github.com/Snownee/Jade/issues",
+      "sources": "https://github.com/Snownee/Jade"
+    },
+    "contributors": [
+      "TehNut",
+      "ProfMobius",
+      "kalkafox"
+    ],
+    "custom": {
+      "modmenu": {
+        "links": {
+          "modmenu.discord": "https://discord.gg/KzGQW7a",
+          "modmenu.donate": "https://ko-fi.com/snownee"
+        }
+      }
+    },
+    "depends": {
+      "fabric-api": ">=0.160.3",
+      "minecraft": ">=26.3"
+    },
+    "description": "Minecraft mod shows what you are looking at. (Hwyla fork)",
+    "entrypoints": {
+      "client": [
+        "snownee.jade.util.ClientProxy"
+      ],
+      "jade": [
+        "snownee.jade.addon.core.CorePlugin",
+        "snownee.jade.addon.vanilla.VanillaPlugin",
+        "snownee.jade.addon.universal.UniversalPlugin",
+        "snownee.jade.addon.access.AccessibilityPlugin",
+        "snownee.jade.addon.debug.DebugPlugin"
+      ],
+      "jei_mod_plugin": [
+        "snownee.jade.compat.JEICompat"
+      ],
+      "main": [
+        "snownee.jade.util.CommonProxy"
+      ],
+      "modmenu": [
+        "snownee.jade.compat.ModMenuCompat"
+      ]
+    },
+    "icon": "icon.png",
+    "id": "jade",
+    "license": "CC-BY-NC-SA-4.0",
+    "mixins": [
+      "jade.mixins.json"
+    ],
+    "name": "Jade",
+    "schemaVersion": 1,
+    "version": "26.4.1+fabric"
+  }
+}

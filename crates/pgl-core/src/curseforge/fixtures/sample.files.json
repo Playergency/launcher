@@ -1,0 +1,143 @@
+{
+ "data": [
+  {
+   "id": 200001,
+   "modId": 300001,
+   "displayName": "[26.3] v1.0.0",
+   "fileName": "alpha-mod-1.0.0.jar",
+   "releaseType": 1,
+   "hashes": [
+    {
+     "value": "bc3ae74475ae41ea1acdf19b1e4c66b26add49f2",
+     "algo": 1
+    },
+    {
+     "value": "6a56b82d8234fa8db4daaf5eca59c181",
+     "algo": 2
+    }
+   ],
+   "fileDate": "2026-11-20T10:00:00.00Z",
+   "fileLength": 1201,
+   "downloadUrl": "https://edge.forgecdn.net/files/200/1/alpha-mod-1.0.0.jar",
+   "gameVersions": [
+    "Client",
+    "Fabric",
+    "NeoForge",
+    "26.3"
+   ],
+   "dependencies": [
+    {
+     "modId": 300091,
+     "relationType": 2
+    }
+   ],
+   "isAvailable": true
+  },
+  {
+   "id": 200002,
+   "modId": 300002,
+   "displayName": "v2.0.0 for 26.3",
+   "fileName": "beta-menu-2.0.0.jar",
+   "releaseType": 1,
+   "hashes": [
+    {
+     "value": "b7525f404366b2f55c86c06588217f9bcab70f45",
+     "algo": 1
+    },
+    {
+     "value": "1af0880e14c4ffa688491bae5868fe60",
+     "algo": 2
+    }
+   ],
+   "fileDate": "2026-11-20T10:00:00.00Z",
+   "fileLength": 1202,
+   "downloadUrl": "https://edge.forgecdn.net/files/200/2/beta-menu-2.0.0.jar",
+   "gameVersions": [
+    "Client",
+    "Fabric",
+    "Server",
+    "Quilt",
+    "26.3"
+   ],
+   "dependencies": [
+    {
+     "modId": 300092,
+     "relationType": 3
+    },
+    {
+     "modId": 300093,
+     "relationType": 3
+    }
+   ],
+   "isAvailable": true
+  },
+  {
+   "id": 200003,
+   "modId": 300003,
+   "displayName": "Gamma Lang v3.0.0",
+   "fileName": "GammaLang.zip",
+   "releaseType": 1,
+   "hashes": [
+    {
+     "value": "ed08b3fed82369ac0c25ad192418ee8b3ddfedf6",
+     "algo": 1
+    },
+    {
+     "value": "5ad2bd74ae3d04a58cf53c65ce19ff91",
+     "algo": 2
+    }
+   ],
+   "fileDate": "2026-11-20T10:00:00.00Z",
+   "fileLength": 1203,
+   "downloadUrl": "https://edge.forgecdn.net/files/200/3/GammaLang.zip",
+   "gameVersions": [
+    "1.21",
+    "1.20.2",
+    "1.21.8",
+    "1.20.1",
+    "26.1",
+    "26.2",
+    "26.3"
+   ],
+   "dependencies": [
+    {
+     "modId": 300094,
+     "relationType": 3
+    }
+   ],
+   "isAvailable": true
+  },
+  {
+   "id": 200004,
+   "modId": 300004,
+   "displayName": "4.0.0 - Fabric",
+   "fileName": "delta-cull-fabric-4.0.0-mc26.3.jar",
+   "releaseType": 1,
+   "hashes": [
+    {
+     "value": "9de7c7f03f93ec11ec2d731fa81554ee2bfff635",
+     "algo": 1
+    },
+    {
+     "value": "1ab802784c29e5b578aaf41edcc97231",
+     "algo": 2
+    }
+   ],
+   "fileDate": "2026-11-20T10:00:00.00Z",
+   "fileLength": 1204,
+   "downloadUrl": null,
+   "gameVersions": [
+    "Client",
+    "Fabric",
+    "26.3"
+   ],
+   "dependencies": [
+    {
+     "modId": 300093,
+     "relationType": 3
+    }
+   ],
+   "isAvailable": true
+  }
+ ]
+}

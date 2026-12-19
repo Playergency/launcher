@@ -1,0 +1,61 @@
+{
+  "fabric.mod.json": {
+    "accessWidener": "entity_model_features_17.accesswidener",
+    "authors": [
+      {
+        "contact": {
+          "discord": "https://discord.gg/rURmwrzUcz",
+          "homepage": "https://www.curseforge.com/members/traben_0/projects"
+        },
+        "name": "Traben"
+      }
+    ],
+    "breaks": {
+      "cem": "*",
+      "entity_sound_features": "<0.8.2",
+      "entity_texture_features": "<7.2",
+      "optifabric": "*"
+    },
+    "contact": {
+      "discord": "https://discord.gg/rURmwrzUcz",
+      "homepage": "https://www.curseforge.com/minecraft/mc-mods/entity-model-features",
+      "issues": "https://github.com/Traben-0/Entity_Model_Features/issues",
+      "sources": "https://github.com/Traben-0/Entity_Model_Features"
+    },
+    "custom": {
+      "modmenu": {
+        "links": {
+          "modmenu.discord": "https://discord.gg/rURmwrzUcz",
+          "modmenu.website": "https://www.curseforge.com/members/traben_0/projects"
+        }
+      }
+    },
+    "depends": {
+      "entity_texture_features": ">=7.2",
+      "fabricloader": "*",
+      "minecraft": "*"
+    },
+    "description": "This is an expansion of the ETF mod, it adds support for OptiFine format Custom Entity Model (CEM) resource packs.\nWhile still allowing you to disable this to use a different model mod :)",
+    "entrypoints": {
+      "client": [
+        "traben.entity_model_features.EMFInit"
+      ],
+      "ebe_v1": [
+        "traben.entity_model_features.mod_compat.EBEConfigModifier"
+      ],
+      "modmenu": [
+        "traben.entity_model_features.config.EMFModMenu"
+      ]
+    },
+    "environment": "client",
+    "icon": "icon.png",
+    "id": "entity_model_features",
+    "license": "LGPL-3.0",
+    "mixins": [
+      "entity_model_features.mixins.json"
+    ],
+    "name": "Entity Model Features",
+    "schemaVersion": 1,
+    "version": "3.3.16"
+  }
+}

@@ -1,0 +1,8 @@
+// Playergency Pad for Minecraft 26.3 on NeoForge: the Fabric 26.3 jar's sources as they are
+// (fabric-26.3/src/main and its compat set, no rewrite), built by ../neoforge-shared.gradle. Built by ./build.sh.
+plugins {
+	id 'net.neoforged.moddev' version "${moddev_version}"
+}
+
+ext.neoGame = '26.3'
+apply from: file('../neoforge-shared.gradle')

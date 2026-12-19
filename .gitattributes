@@ -1,0 +1,6 @@
+# LF in every checkout, Windows included: sources read data files with include_str!
+# and byte-exact fixtures (jars.toml, packs, Steam's shortcuts.vdf tests), and a CRLF checkout (git's autocrlf on
+# Windows) broke them.
+* text=auto eol=lf
+# The probe games list: two tracks that each add a game keep both lines (jars-agree.sh checks it).
+rig/probe-mod/games.tsv merge=union

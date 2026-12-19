@@ -1,0 +1,25 @@
+{
+  "id": "P7dR8mSH",
+  "slug": "fabric-api",
+  "project_type": "mod",
+  "title": "Fabric API",
+  "description": "Lightweight and modular API providing common hooks and intercompatibility measures utilized by mods using the Fabric toolchain.",
+  "icon_url": "https://cdn.modrinth.com/data/P7dR8mSH/icon.png",
+  "downloads": 292417068,
+  "client_side": "optional",
+  "server_side": "optional",
+  "team": "BZoBsPo6",
+  "organization": null,
+  "game_versions": [
+    "26.4-snapshot-7",
+    "26.4-snapshot-8",
+    "26w14a"
+  ],
+  "loaders": [
+    "fabric"
+  ],
+  "versions": [
+    "ByORZFQ8",
+    "e3fLe6Cu"
+  ]
+}

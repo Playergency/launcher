@@ -1,0 +1,30 @@
+license = "LGPL-3.0-or-later"
+
+[[mods]]
+modId = "playergency_pad"
+version = "${version}"
+displayName = "Playergency Pad"
+description = '''Gamepad controls by Playergency: camera, movement, menus and an on-screen keyboard from the pad.'''
+logoFile = "pack.png"
+authors = "Bogusław Witek · bwitek.dev"
+displayURL = "https://playergency.com/launcher"
+
+[[mixins]]
+config = "playergency_pad.mixins.json"
+
+[[mixins]]
+config = "playergency_pad.voicechat.mixins.json"
+
+[[dependencies.playergency_pad]]
+modId = "neoforge"
+type = "required"
+versionRange = "[${neo},)"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.playergency_pad]]
+modId = "minecraft"
+type = "required"
+versionRange = "[26.3,26.4)"
+ordering = "NONE"
+side = "CLIENT"

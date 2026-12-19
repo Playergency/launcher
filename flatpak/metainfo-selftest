@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Selftest: the metainfo's <release> is stamped by both Flatpak builds.
+
+Runs the manifests' own stamping build-commands on a copy of the metainfo, after the placeholder substitution
+flatpak/build.sh does over the whole manifest (version, sha, date) and with the Flathub manifest's env filled the way
+its publish step fills it; the result must carry the version and the date. Also: an unstamped date fails the guard."""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+try:
+    import yaml
+except ImportError:  # the CI image has no PyYAML; local checks run it (as scripts/jars-agree.sh does)
+    print("metainfo-selftest: skipped (no PyYAML)")
+    sys.exit(0)
+
+ROOT = Path(__file__).resolve().parent.parent
+META = "/app/share/metainfo/com.playergency.Launcher.metainfo.xml"
+
+
+def stamp_commands(manifest_text: str):
+    man = yaml.safe_load(manifest_text)
+    app = next(m for m in man["modules"] if isinstance(m, dict) and m.get("name") == "playergency-launcher")
+    cmds = [c for c in app["build-commands"] if META in c and not c.startswith("install ")]
+    return app["build-options"]["env"], cmds
+
+
+def run(env: dict, cmds: list) -> tuple:
+    with tempfile.TemporaryDirectory() as d:
+        meta = Path(d) / "m.xml"
+        meta.write_text((ROOT / "flatpak/com.playergency.Launcher.metainfo.xml").read_text())
+        e = dict(os.environ, **{k: str(v) for k, v in env.items()})
+        ok = all(subprocess.run(["sh", "-c", c.replace(META, str(meta))], env=e).returncode == 0 for c in cmds)
+        return ok, meta.read_text()
+
+
+def main() -> int:
+    fails = 0
+    build_sh = (ROOT / "flatpak/build.sh").read_text()
+    for ph in ("@PGL_VERSION@", "@PGL_GIT_SHA@", "@PGL_RELEASE_DATE@"):
+        if f'"s/{ph}/' not in build_sh:
+            print(f"metainfo-selftest: flatpak/build.sh no longer substitutes {ph}"); fails += 1
+    # flatpak/build.sh: the same substitutions over the whole manifest text.
+    text = (ROOT / "flatpak/com.playergency.Launcher.yml").read_text()
+    for ph, val in (("@PGL_VERSION@", "1.0.0-test.9"), ("@PGL_GIT_SHA@", "abc123"), ("@PGL_RELEASE_DATE@", "2026-12-15")):
+        text = text.replace(ph, val)
+    env, cmds = stamp_commands(text)
+    if len(cmds) < 2:
+        print("metainfo-selftest: the manifest has no stamping commands"); return 1
+    ok, out = run(env, cmds)
+    if not ok or '<release version="1.0.0-test.9" date="2026-12-15"/>' not in out:
+        print("metainfo-selftest: flatpak/build.sh's build does not stamp the metainfo"); fails += 1
+    # Flathub: the generated manifest, its placeholders filled at publish.
+    fh = (ROOT / "flatpak/flathub/com.playergency.Launcher.yml").read_text()
+    env, cmds = stamp_commands(fh)
+    env = dict(env, PGL_VERSION="1.0.0", PGL_RELEASE_DATE="2027-01-02")
+    ok, out = run(env, cmds)
+    if not ok or '<release version="1.0.0" date="2027-01-02"/>' not in out:
+        print("metainfo-selftest: the Flathub build does not stamp the metainfo"); fails += 1
+    # A build with no date fails its guard.
+    ok, _ = run(dict(env, PGL_RELEASE_DATE=""), cmds)
+    if ok:
+        print("metainfo-selftest: an empty date passed the guard"); fails += 1
+    if re.search(r"@PGL_(VERSION|RELEASE_DATE)@", out):
+        print("metainfo-selftest: a placeholder is left"); fails += 1
+    print("metainfo-selftest: ok" if not fails else f"metainfo-selftest: {fails} failure(s)")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

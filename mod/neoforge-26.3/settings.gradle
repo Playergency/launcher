@@ -1,0 +1,14 @@
+// Playergency Pad for Minecraft 26.3 on NeoForge: its own Gradle build (ModDevGradle; Loom and
+// ModDevGradle are not mixed in one build), the pad's core and input sources included as the same Gradle projects the
+// main build has (their outputs under this build's own build/ folder).
+pluginManagement {
+	repositories {
+		gradlePluginPortal()
+		maven { name = 'NeoForged'; url = 'https://maven.neoforged.net/releases' }
+	}
+}
+rootProject.name = 'playergency-pad-neoforge-26.3'
+['core', 'input-sdl', 'input-evdev'].each {
+	include it
+	project(":$it").projectDir = file("../$it")
+}

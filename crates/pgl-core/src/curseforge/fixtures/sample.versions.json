@@ -1,0 +1,88 @@
+{
+ "data": [
+  {
+   "id": 200103,
+   "modId": 100001,
+   "displayName": "2.0.0-alpha.1 for 26.4",
+   "fileName": "Sample.Pack-2.0.0-alpha.1.zip",
+   "releaseType": 3,
+   "hashes": [
+    {
+     "value": "a44bc3d27b6656fcc66c43bb004a6820f3cd9baa",
+     "algo": 1
+    },
+    {
+     "value": "e383102eef42b553bca5a2718984b72f",
+     "algo": 2
+    }
+   ],
+   "fileDate": "2026-12-10T12:00:00.00Z",
+   "fileLength": 1300,
+   "downloadUrl": "https://edge.forgecdn.net/files/200/103/Sample.Pack-2.0.0-alpha.1.zip",
+   "gameVersions": [
+    "Fabric",
+    "26.4"
+   ],
+   "dependencies": [],
+   "isAvailable": true
+  },
+  {
+   "id": 200102,
+   "modId": 100001,
+   "displayName": "1.0.0-beta.1 for 26.3",
+   "fileName": "Sample.Pack-1.0.0-beta.1.zip",
+   "releaseType": 2,
+   "hashes": [
+    {
+     "value": "f3b704d3bd85b08638f875d1e2db7deb7685f373",
+     "algo": 1
+    },
+    {
+     "value": "f59f33be4e2ef720fd29784886281741",
+     "algo": 2
+    }
+   ],
+   "fileDate": "2026-12-06T12:00:00.00Z",
+   "fileLength": 1300,
+   "downloadUrl": "https://edge.forgecdn.net/files/200/102/Sample.Pack-1.0.0-beta.1.zip",
+   "gameVersions": [
+    "Fabric",
+    "26.3"
+   ],
+   "dependencies": [],
+   "isAvailable": true
+  },
+  {
+   "id": 200101,
+   "modId": 100001,
+   "displayName": "0.9.0 for 26.2",
+   "fileName": "Sample.Pack-0.9.0.zip",
+   "releaseType": 1,
+   "hashes": [
+    {
+     "value": "eb07779075384e7bdae78b5fa21fb41f0f539f9c",
+     "algo": 1
+    },
+    {
+     "value": "b54efefec444eb4596ec745a58abb469",
+     "algo": 2
+    }
+   ],
+   "fileDate": "2026-11-01T12:00:00.00Z",
+   "fileLength": 1300,
+   "downloadUrl": "https://edge.forgecdn.net/files/200/101/Sample.Pack-0.9.0.zip",
+   "gameVersions": [
+    "Fabric",
+    "26.2"
+   ],
+   "dependencies": [],
+   "isAvailable": true
+  }
+ ],
+ "pagination": {
+  "index": 0,
+  "pageSize": 3,
+  "resultCount": 3,
+  "totalCount": 120
+ }
+}

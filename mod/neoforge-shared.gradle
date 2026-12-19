@@ -1,0 +1,205 @@
+// Playergency Pad on NeoForge, shared by every NeoForge jar's build.gradle
+// (mod/neoforge-26.4, mod/neoforge-26.3): the sources of the game's Fabric jar (the shared fabric-26.3/src/main and 26.3
+// compat set, rewritten by the game's rewrite file when it has one, plus its Fabric project's own compat set), compiled
+// against NeoForge, with the NeoForge classes (mod/neoforge-26.4/src/main/java: the @Mod entry, Platform) and the
+// project's own META-INF/neoforge.mods.toml. The four shared files that call Fabric Loader are rewritten to Platform
+// (`loaderRewrites`, whole file; a rewrite that matches nothing fails the build). The project sets, before applying it:
+//   ext.neoGame      the Minecraft version ('26.4'): the jar's +neoforge-<neoGame> suffix
+//   ext.rewriteFile  optional: the Fabric jar's rewrite (relative to the project: '../fabric-26.4/rewrite.gradle')
+//   ext.fabricOwn    optional: the Fabric project's own compat set ('../fabric-26.4/src/compat/java')
+// and applies the ModDevGradle plugin itself (a plugins block cannot live in an applied script).
+def parent = new Properties()
+file('../gradle.properties').withInputStream { parent.load(it) }
+ext.mod_version = parent.mod_version
+ext.lwjgl_version = parent.lwjgl_version
+ext.junit_version = parent.junit_version
+version = "${mod_version}+neoforge-${project.ext.neoGame}"
+base { archivesName = 'playergency-pad' }
+
+allprojects {
+	repositories { mavenCentral() }
+	tasks.withType(AbstractArchiveTask).configureEach {
+		preserveFileTimestamps = false
+		reproducibleFileOrder = true
+		dirPermissions { unix('rwxr-xr-x') }
+		filePermissions { unix('rw-r--r--') }
+	}
+	tasks.withType(JavaCompile).configureEach {
+		options.encoding = 'UTF-8'
+		// NeoForge marks vanilla constructors it adds its own overloads beside as deprecated (Pack.Metadata's): the
+		// shared sources call the vanilla ones, as on Fabric, so deprecation is the one warning not made an error here.
+		options.compilerArgs += ['-Xlint:all,-options,-processing,-restricted,-classfile,-deprecation', '-Werror']
+	}
+}
+subprojects {
+	group = 'gg.playergency.pad'
+	version = rootProject.mod_version
+	layout.buildDirectory = rootProject.layout.buildDirectory.dir("sub/${name}")
+}
+['core', 'input-sdl', 'input-evdev'].each { evaluationDependsOn(":$it") }
+
+// The game's rewrite of the shared sources (ext.baseCompat, patterns, dropMixins, extraMixins), as its Fabric jar's build
+// reads it (fabric-26.4/rewrite.gradle); none for 26.3, whose Fabric jar compiles the shared sources as they are.
+if (project.ext.has('rewriteFile')) {
+	apply from: file(project.ext.rewriteFile)
+} else {
+	project.ext.baseCompat = 'fabric-26.3/src/compat/java'
+	project.ext.patterns = [:]
+	project.ext.dropMixins = []
+	project.ext.extraMixins = []
+}
+
+neoForge {
+	version = project.neo_version
+}
+
+def shared = file('../fabric-26.3/src/main')
+def baseCompat = file("../${project.ext.baseCompat}")
+// The Fabric project's own compat set beside the base one (26.4's), or none (26.3).
+def fabricOwn = project.ext.has('fabricOwn') ? file(project.ext.fabricOwn) : null
+// The NeoForge classes (the @Mod entry, Platform): one set for every NeoForge jar (mod/neoforge-26.4/src/main/java).
+def neoOwn = file('../neoforge-26.4/src/main/java')
+def patterns = project.ext.patterns
+def dropMixins = project.ext.dropMixins
+def extraMixins = project.ext.extraMixins
+// Fabric Loader → Platform, per shared file (whole-file regex; each must match).
+def loaderRewrites = [
+	'gg/playergency/pad/game/PlayergencyPad.java': [
+		(/import net\.fabricmc\.api\.ClientModInitializer;\n/): '',
+		(/import net\.fabricmc\.loader\.api\.FabricLoader;\n/): '',
+		(/ implements ClientModInitializer \{/): ' {',
+		(/\t@Override\n(\tpublic void onInitializeClient\(\))/): '$1',
+		(/FabricLoader\.getInstance\(\)\.getModContainer\(MOD_ID\)\s*\.map\(c -> c\.getMetadata\(\)\.getVersion\(\)\.getFriendlyString\(\)\)\.orElse\("\?"\);/):
+				'Platform.modVersion(MOD_ID);',
+	],
+	'gg/playergency/pad/game/PadConfig.java': [
+		(/import net\.fabricmc\.loader\.api\.FabricLoader;\n/): '',
+		(/FabricLoader\.getInstance\(\)\.getConfigDir\(\)/): 'Platform.configDir()',
+	],
+	'gg/playergency/pad/game/VoiceChat.java': [
+		(/import net\.fabricmc\.loader\.api\.FabricLoader;\n/): '',
+		(/FabricLoader\.getInstance\(\)\.isModLoaded\(MOD_ID\)/): 'Platform.isModLoaded(MOD_ID)',
+	],
+	'gg/playergency/pad/game/PadPack.java': [
+		(/import net\.fabricmc\.loader\.api\.FabricLoader;\n/): '',
+		(/import net\.fabricmc\.loader\.api\.ModContainer;\n/): '',
+		(/Optional<ModContainer> mod = FabricLoader\.getInstance\(\)\.getModContainer\(ID\);/): 'Optional<Path> mod = Platform.modRoot(ID);',
+		(/mod\.isEmpty\(\) \|\| mod\.get\(\)\.getRootPaths\(\)\.isEmpty\(\)/): 'mod.isEmpty()',
+		(/mod\.get\(\)\.getRootPaths\(\)\.get\(0\)/): 'mod.get()',
+	],
+]
+def rewriteLine = { String line ->
+	patterns.each { k, v -> line = line.replaceAll(k, v) }
+	line
+}
+def rewritten = layout.buildDirectory.dir('rewritten-src').get().asFile
+def rewriteSources = tasks.register('rewriteSources') {
+	inputs.dir(new File(shared, 'java'))
+	inputs.dir(baseCompat)
+	if (fabricOwn != null) inputs.dir(fabricOwn)
+	inputs.dir(neoOwn)
+	inputs.property('rewrite', patterns.toString() + dropMixins.toString() + loaderRewrites.toString())
+	outputs.dir(rewritten)
+	doLast {
+		project.delete(rewritten)
+		def owned = { File root, String rel -> root != null && new File(root, rel).exists() }
+		def dropped = { String rel -> dropMixins.any { rel == "gg/playergency/pad/game/mixin/${it}.java".toString() } }
+		def write = { String rel, String text ->
+			def out = new File(rewritten, rel)
+			out.parentFile.mkdirs()
+			out.setText(text, 'UTF-8')
+		}
+		def rewrite = { String text -> text.split('\n', -1).collect { rewriteLine(it) }.join('\n') }
+		// Shared and base compat: rewritten line by line (as fabric-26.gradle does); a file of a later set wins.
+		def sharedJava = new File(shared, 'java')
+		sharedJava.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+			def rel = sharedJava.toPath().relativize(f.toPath()).toString().replace('\\', '/')
+			if (dropped(rel) || owned(baseCompat, rel) || owned(fabricOwn, rel) || owned(neoOwn, rel)) return
+			write(rel, rewrite(f.getText('UTF-8')))
+		}
+		baseCompat.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+			def rel = baseCompat.toPath().relativize(f.toPath()).toString().replace('\\', '/')
+			if (owned(fabricOwn, rel) || owned(neoOwn, rel)) return
+			write(rel, rewrite(f.getText('UTF-8')))
+		}
+		// The Fabric 26.4 project's own compat set: as it is (fabric-26.gradle does not rewrite it).
+		fabricOwn?.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+			def rel = fabricOwn.toPath().relativize(f.toPath()).toString().replace('\\', '/')
+			if (owned(neoOwn, rel)) return
+			write(rel, f.getText('UTF-8'))
+		}
+		loaderRewrites.each { rel, rules ->
+			def out = new File(rewritten, rel)
+			if (!out.exists()) throw new GradleException("loader rewrite: no ${rel}")
+			def text = out.getText('UTF-8')
+			rules.each { k, v ->
+				def m = (text =~ k)
+				if (!m.find()) throw new GradleException("loader rewrite: ${k} matches nothing in ${rel}")
+				text = text.replaceAll(k, v)
+			}
+			if (text.contains('net.fabricmc')) throw new GradleException("loader rewrite: ${rel} still names Fabric")
+			out.setText(text, 'UTF-8')
+		}
+	}
+}
+tasks.named('compileJava') { dependsOn rewriteSources }
+
+// Resources: the shared ones without fabric.mod.json, the mixin list with 26.4's drop/extra lists (as fabric-26.gradle),
+// and this folder's own (neoforge.mods.toml, its version filled in).
+def sharedRes = layout.buildDirectory.dir('shared-res').get().asFile
+def copySharedRes = tasks.register('copySharedRes', Sync) {
+	from(new File(shared, 'resources')) {
+		exclude 'fabric.mod.json'
+	}
+	into sharedRes
+	inputs.property('mixins', dropMixins.toString() + extraMixins.toString())
+	filesMatching('playergency_pad.mixins.json') {
+		filter { String line ->
+			if (dropMixins.any { line ==~ /\t\t"${it}",?/ }) {
+				return null
+			}
+			line == '\t"client": [' ? line + extraMixins.collect { "\n\t\t\"${it}\"," }.join('') : line
+		}
+	}
+}
+tasks.named('processResources') { dependsOn copySharedRes }
+
+sourceSets {
+	main {
+		java.srcDirs = [rewritten, neoOwn]
+		// The game's own neoforge.mods.toml (its minecraft range) in this project's src/main/resources.
+		resources.srcDirs = [sharedRes, file('src/main/resources')]
+	}
+}
+
+dependencies {
+	implementation project(':core')
+	implementation project(':input-sdl')
+	implementation project(':input-evdev')
+}
+
+processResources {
+	def v = project.version
+	def neo = project.neo_version
+	inputs.property 'version', v
+	inputs.property 'neo', neo
+	filesMatching('META-INF/neoforge.mods.toml') {
+		expand 'version': v, 'neo': neo
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 25
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+	from(project(':core').sourceSets.main.output)
+	from(project(':input-sdl').sourceSets.main.output)
+	from(project(':input-evdev').sourceSets.main.output)
+	duplicatesStrategy = DuplicatesStrategy.FAIL
+}

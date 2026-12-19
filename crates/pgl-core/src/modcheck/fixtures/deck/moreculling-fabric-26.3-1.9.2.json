@@ -1,0 +1,103 @@
+{
+ "fabric.mod.json": {
+  "accessWidener": "moreculling.classTweaker",
+  "authors": [
+   "FX - PR0CESS, 1Foxy2"
+  ],
+  "breaks": {
+   "fabric-api": "<=0.145.2",
+   "sodium": "<=0.9.3-beta.1"
+  },
+  "contact": {
+   "homepage": "https://modrinth.com/mod/moreculling",
+   "issues": "https://github.com/fxmorin/moreculling/issues",
+   "sources": "https://github.com/fxmorin/moreculling"
+  },
+  "custom": {
+   "modmenu": {
+    "links": {
+     "modmenu.discord": "https://discord.gg/SGFDrvA"
+    }
+   }
+  },
+  "depends": {
+   "cloth-config": ">=16.0.0",
+   "fabricloader": ">=0.15.0",
+   "java": ">=25",
+   "minecraft": ">=26.3"
+  },
+  "description": "Processes main resources.",
+  "entrypoints": {
+   "client": [
+    "ca.fxco.moreculling.MoreCullingFabric"
+   ],
+   "modmenu": [
+    "ca.fxco.moreculling.config.ModMenuCompat"
+   ],
+   "sodium:config_api_user": [
+    "ca.fxco.moreculling.config.sodium.MoreCullingSodiumConfigBuilder"
+   ]
+  },
+  "environment": "client",
+  "icon": "assets/moreculling/more_culling.png",
+  "id": "moreculling",
+  "jars": [
+   {
+    "file": "META-INF/jars/conditional-mixin-fabric-0.6.3.jar"
+   }
+  ],
+  "license": "GPL-3.0-only",
+  "mixins": [
+   "moreculling.mixins.json",
+   "moreculling.fabric.mixins.json"
+  ],
+  "name": "More Culling",
+  "schemaVersion": 1,
+  "suggests": {
+   "fabric-api": ">=0.145.3",
+   "sodium": ">=0.9.3-beta.2"
+  },
+  "version": "1.9.2"
+ },
+ "nested": {
+  "META-INF/jars/conditional-mixin-fabric-0.6.3.jar": {
+   "fabric.mod.json": {
+    "authors": [
+     "Fallen_Breath"
+    ],
+    "contact": {
+     "homepage": "https://github.com/Fallen-Breath/conditional-mixin",
+     "sources": "https://github.com/Fallen-Breath/conditional-mixin"
+    },
+    "custom": {
+     "modmenu": {
+      "badges": [
+       "library"
+      ]
+     },
+     "modmenu:api": true
+    },
+    "depends": {
+     "fabricloader": ">=0.10.4"
+    },
+    "description": "Use annotation to conditionally apply your mixins",
+    "entrypoints": {
+     "main": [
+      "me.fallenbreath.conditionalmixin.fabric.ConditionalMixinFabric"
+     ]
+    },
+    "environment": "*",
+    "icon": "assets/conditionalmixin/icon.png",
+    "id": "conditional-mixin",
+    "license": "LGPL-3.0-only",
+    "mixins": [],
+    "name": "conditional mixin",
+    "provides": [
+     "conditional_mixin"
+    ],
+    "schemaVersion": 1,
+    "version": "0.6.3"
+   }
+  }
+ }
+}

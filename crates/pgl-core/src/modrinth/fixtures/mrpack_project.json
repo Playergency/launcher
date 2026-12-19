@@ -1,0 +1,98 @@
+{
+ "client_side": "required",
+ "server_side": "unsupported",
+ "game_versions": [
+  "1.19",
+  "1.19.2",
+  "1.19.4",
+  "1.20",
+  "1.20.1",
+  "1.20.2",
+  "1.20.4",
+  "1.20.6",
+  "1.21",
+  "1.21.1",
+  "1.21.10",
+  "1.21.11",
+  "1.21.2",
+  "1.21.3",
+  "1.21.4",
+  "1.21.5",
+  "1.21.6",
+  "1.21.7",
+  "1.21.8",
+  "1.21.9",
+  "26.1",
+  "26.1.1",
+  "26.1.2",
+  "26.2",
+  "26.3"
+ ],
+ "environment": [
+  "client_only"
+ ],
+ "id": "nJ2Rn3SV",
+ "slug": "fps",
+ "project_type": "modpack",
+ "team": "Ofle0b2d",
+ "organization": null,
+ "title": "FPS Modpack",
+ "description": "Minimal modpack optimized for improving game performance. \n\nIncludes only essential mods to boost FPS and reduce system load while maintaining stability and smooth gameplay.",
+ "body": "### Benchmark\n\nFPS Benchmark\n\n| Test            | Avg FPS | Min FPS | Max FPS |\n|-----------------|---------|---------|---------|\n| FPS Modpack     | 1053    | 708     | 1593    |\n| Minecraft Vanilla | 411     | 320     | 569     |\n\n### System Setup\n\nHere’s the system setup I used for this benchmark:\n\n| Component        | Specification                     |\n|------------------|--------------------",
+ "body_url": null,
+ "published": "2022-06-11T11:02:58.865760Z",
+ "updated": "2026-09-24T15:35:21.417905Z",
+ "approved": "2022-06-11T11:02:58.865760Z",
+ "queued": null,
+ "status": "approved",
+ "requested_status": "approved",
+ "moderator_message": null,
+ "license": {
+  "id": "MIT",
+  "name": "MIT License",
+  "url": null
+ },
+ "downloads": 1702920,
+ "followers": 409,
+ "categories": [
+  "lightweight",
+  "multiplayer",
+  "optimization"
+ ],
+ "additional_categories": [],
+ "loaders": [
+  "fabric"
+ ],
+ "versions": [
+  "kedIKix5",
+  "8pWEm3Fu",
+  "XhA2gbcw"
+ ],
+ "icon_url": "https://cdn.modrinth.com/data/nJ2Rn3SV/cddbd72f523039258faf0c28122a3e0164341b6b_96.webp",
+ "raw_icon_url": "https://cdn.modrinth.com/data/nJ2Rn3SV/cddbd72f523039258faf0c28122a3e0164341b6b.jpeg",
+ "issues_url": "https://mirronake.com",
+ "source_url": null,
+ "wiki_url": null,
+ "discord_url": null,
+ "donation_urls": [
+  {
+   "id": "github",
+   "platform": "Github",
+   "url": "https://github.com/sponsors/mirronake"
+  }
+ ],
+ "gallery": [
+  {
+   "url": "https://cdn.modrinth.com/data/nJ2Rn3SV/images/aaaa.png",
+   "raw_url": "https://cdn.modrinth.com/data/nJ2Rn3SV/images/aaaa_raw.png",
+   "featured": true,
+   "title": "Benchmark",
+   "description": null,
+   "created": "2024-01-01T00:00:00Z",
+   "ordering": 0
+  }
+ ],
+ "color": 5004396,
+ "thread_id": "nJ2Rn3SV",
+ "monetization_status": "monetized"
+}

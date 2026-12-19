@@ -1,0 +1,48 @@
+# The four shipped targets (Linux and Windows, x86_64 and ARM64; scope 7): every crate any of them
+# builds is checked (licences, bans, sources, advisories). Without the list cargo-deny would also walk the macOS and
+# web crates of gpui-pre's platform tree, which nothing of ours ships.
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+]
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # ttf-parser is unmaintained (no vulnerability). gpui-pre's text stack (fontdb, rustybuzz,
+    # usvg) pulls it in and there is no upgrade; our own use is a test-only dev-dependency.
+    # Revisit with every gpui-pre bump.
+    { id = "RUSTSEC-2026-0192", reason = "unmaintained, no fix; required by gpui-pre's text stack" },
+]
+
+[licenses]
+version = 2
+allow = [
+    "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib", "MPL-2.0", "CDLA-Permissive-2.0",
+    # tiny-keccak (through gpui-pre's dependency tree) is CC0-1.0.
+    "CC0-1.0",
+]
+confidence-threshold = 0.8
+
+# Our own crates are GPL-3.0-or-later and never published (`publish = false`): the
+# allow list above is for dependencies, which must stay GPL-3.0 compatible.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+deny = [
+    { name = "openssl" },
+    { name = "openssl-sys" },
+    { name = "native-tls" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

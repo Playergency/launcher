@@ -1,0 +1,108 @@
+[package]
+name = "pgl-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "playergency-launcher"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[features]
+# The packs' clips decoded with rav1d's assembly (needs `nasm` on x86 at build time): about 4x
+# (900p) to 10x (360p) less CPU than the pure-Rust build. Release and Flatpak builds should turn it on.
+video-asm = ["pgl-video/asm"]
+# Our pre-1.3 servers in the launcher's Play and split (src/backend/core/oldlan.rs; pgl-core's old-versions): the dev
+# build only, private until the old modules are released. scripts/shipped-clean.sh fails when a
+# shipped manifest enables it.
+old-versions = ["pgl-core/old-versions"]
+
+[dependencies]
+pgl-core = { path = "../pgl-core", version = "0.1.0" }
+# The packs' clips: WebM + AV1 decoding, pacing and the frame ring.
+pgl-video = { path = "../pgl-video", version = "0.1.0" }
+# The launcher's own updater (stage 4 A).
+pgl-update = { path = "../pgl-update", version = "0.1.0" }
+gpui = { package = "gpui-pre", version = "=0.3.14" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["wayland", "x11"] }
+anyhow = "1"
+async-channel = "2"
+# The backend thread owns a tokio runtime for pgl-core's async calls (launch::spawn is
+# tokio::process); the diagnostics hand-over probe still runs it on its own runtime.
+tokio = { workspace = true, features = ["signal"] }
+# launcher.toml (the app's own settings).
+serde.workspace = true
+toml.workspace = true
+# The throw-away data folder of a --demo run.
+tempfile.workspace = true
+# O_NOFOLLOW for the launcher's own log file.
+libc.workspace = true
+# The castle picture on Home: decoded and enlarged by a whole number before GPUI gets it
+# (both crates are in the tree through gpui; `RenderImage` is built from their types).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+# The world backups (zip64 when a world needs it) and the default skins read from the client jar:
+# deflate only, through flate2's classic zlib (pgl-core's libz-sys).
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# level.dat is gzip NBT.
+flate2 = { version = "1", default-features = false, features = ["zlib"] }
+smallvec = "1"
+# The test rig's state probe (PGL_RIG_STATE): one JSON line per state, stamped with
+# CLOCK_MONOTONIC like the rig's own pad timings (both crates are in the tree already).
+serde_json.workspace = true
+futures-util = { version = "0.3", default-features = false }
+# The embedded sway's folder name (its sha256).
+sha2.workspace = true
+hex.workspace = true
+# The embedded font's own tables (cap height, side bearings) for centring the pad glyphs' letters:
+# GPUI's Linux text system reports synthetic values for both (already in the tree through gpui).
+ttf-parser = { version = "=0.25.1", default-features = false, features = ["std"] }
+
+[target.'cfg(unix)'.dependencies]
+# Unix calls only (Windows builds warned it unused, W6).
+rustix = { workspace = true, features = ["time", "fs", "process", "thread", "mount", "event"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The split agent's STEAM_GAME tag for the rig's headless gamescope (already in the tree through gpui).
+x11rb = { version = "0.13.2", features = ["xtest"] }
+# The split agent's own keyboards and mice (splitall): a virtual pointer per player's sway seat (both already in the
+# tree through gpui).
+wayland-client = "0.31.15"
+wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
+# The Flatpak portal (stage 4b): updates through org.freedesktop.portal.Flatpak, GameMode by pidfd. The same
+# ashpd as gpui's, on its async-io executor.
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "flatpak", "game_mode"] }
+
+[dev-dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
+# The text shaper the real app uses (already in the tree through gpui-pre-linux): layout tests
+# measure the embedded font with it instead of the test platform's fixed-width stand-in.
+gpui_wgpu = { package = "gpui-pre-wgpu", version = "=0.3.14" }
+ttf-parser = "0.25"
+# Reads the QR code back from what the sign-in screen paints (and from shots of it): the
+# decoder only, without its own copy of `image`.
+rqrr = { version = "0.11", default-features = false }
+wiremock.workspace = true
+# The mock servers and fixtures of core's own tests (login chain, install world).
+pgl-core = { path = "../pgl-core", version = "0.1.0", features = ["test-support"] }
+
+[build-dependencies]
+# The Windows icon and version resource (build.rs; a no-op when the target is not Windows). Already in the tree
+# through gpui, which embeds its manifest with it.
+embed-resource = "3"
+
+[target.'cfg(windows)'.dependencies]
+# Windows: XInput, not Windows.Gaming.Input, so a pad's id is its XInput slot, which the game's SDL3 names
+# `XInput#<slot>`: the split join screen's pin (`input::pad::node_of`). gilrs-core refuses a build with neither
+# backend on any system, so the other systems keep the default (Linux reads evdev whatever the feature).
+gilrs = { version = "0.11.2", default-features = false, features = ["xinput"] }
+# The installer (`setup`): known folders, the shell link for shortcuts (safe COM wrappers, MIT), and the
+# "Installed apps" entry under HKCU (safe registry API). Both already in the tree (pgl-core, gpui).
+winsafe = { version = "0.0.29", default-features = false, features = ["shell", "advapi"] }
+windows-registry = "0.6"
+
+[target.'cfg(not(windows))'.dependencies]
+gilrs = "0.11.2"

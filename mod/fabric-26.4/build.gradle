@@ -1,0 +1,18 @@
+// Minecraft 26.4 (and 26.4-pre-1 .. 26.4-rc-2) + Fabric: the 26.3 jar's sources and
+// compat set (`baseCompat`) built against the 26.4 release. 26.4 is a new code generation: the GUI pipelines are GuiPipeline
+// (RenderPipelines moved and changed type), Screen/Hud extractRenderState take only the extractor (mouse and partial
+// ticks are on it), tabs carry no title (MenuTabBar.Builder.addTab(title, tab)), AbstractWidget.visible is protected,
+// KeyEvent has a repeat flag, the loom, stonecutter and trade screens are buttons in a ScrollableLayout and the recipe
+// book and creative tabs are TabNavigationBars. The shared sources are compiled from a copy rewritten by `patterns`
+// (fabric-26.gradle), with this project's own InventoryNav, Compat, HudMixin and container accessors.
+// 26.4's version JSON (rc-1 on) names LWJGL `3.4.3-mojang`, which Loom 1.19.4 cannot read: this project takes Loom 1.19.7
+// (loom_version_264), every other project keeps loom_version.
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version_264}"
+}
+
+version = "${rootProject.mod_version}+26.4"
+ext.game = project.findProperty('padGame26') ?: '26.4'
+ext.gameRange = '>=26.4-alpha.9 <26.5-alpha'
+apply from: rootProject.file('fabric-26.4/rewrite.gradle')
+apply from: rootProject.file('fabric-26.gradle')

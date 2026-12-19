@@ -1,0 +1,42 @@
+# The public repository's CI: scripts/ci-public.sh on a stock GitHub runner. No secrets, no private hosts: the
+# downloads come from crates.io, rustup, Mojang, the mod loaders' mavens (Fabric, NeoForge), Gradle and Adoptium only. The Rust version is the
+# one rust-toolchain.toml pins. Official release builds (with the Playergency client ID and the release key) are not
+# made here.
+name: ci
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_NET_RETRY: "10"
+  RUSTUP_MAX_RETRIES: "10"
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build libraries
+        run: |
+          sudo apt-get update -qq
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev libudev-dev libfontconfig-dev unzip
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Pad mod build caches (JDK, Gradle, Minecraft mappings)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pgl-rig/tools
+            ~/.cache/pgl-mojmap
+          key: jvm-${{ hashFiles('scripts/jvm-tools.sh', 'mod/**/*.gradle', 'mod/**/gradle.properties', 'mod/jars.toml') }}
+      - name: cargo-deny and cargo-audit
+        run: cargo install --locked cargo-deny@0.22.0 cargo-audit@0.23.0
+      - name: Quality gate
+        run: scripts/ci-public.sh

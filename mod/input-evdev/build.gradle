@@ -1,0 +1,13 @@
+// The default input source (gate): evdev nodes read by a thread of our own, kernel CLOCK_MONOTONIC
+// timestamps (EVIOCSCLOCKID), through Java's FFM (Java 22+).
+plugins {
+	id 'java-library'
+}
+
+dependencies {
+	api project(':core')
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 25
+}

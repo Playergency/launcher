@@ -1,0 +1,9 @@
+# Every build of ours, dev, test and release (cargo passes [env] to build scripts too; `force` wins over the
+# caller's environment). Images and manifests that leave .cargo out (.dockerignore) set the same values themselves;
+# pgl-core's build script fails a build without them.
+[env]
+# aws-lc (rustls' crypto) seeds from the OS, not from its CPU-jitter source, whose failed health test aborts the
+# program.
+AWS_LC_SYS_NO_JITTER_ENTROPY = { value = "1", force = true }
+# libz-sys builds its bundled classic zlib (feature `static`); on Windows it would first take a vcpkg zlib.
+VCPKGRS_NO_ZLIB = { value = "1", force = true }

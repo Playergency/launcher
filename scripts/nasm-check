@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Release builds decode the packs' clips with rav1d's assembly (pgl-app feature `video-asm`), which
+# needs nasm >= 2.14 at build time (re_rav1d's build script: nasm_rs min_version 2.14.0). A release script calls this
+# before its build, so a host without nasm fails at once with what to install instead of deep inside cargo:
+#
+#   scripts/nasm-check HOST                 runs `nasm -v` here
+#   scripts/nasm-check HOST "LINE"          checks a `nasm -v` line taken on another host (empty: not installed)
+#
+# What to install where:. Tested by scripts/nasm-check selftest.
+set -euo pipefail
+MIN=2.14
+host=${1:?usage: scripts/nasm-check HOST [LINE]}
+if [ "$host" = selftest ]; then
+  me=$0 bad=0
+  t() { local want=$1; shift; local rc=0; "$me" "$@" >/dev/null 2>&1 || rc=$?; [ "$rc" = "$want" ] || { echo "nasm-check selftest: FAIL ($*: rc $rc, want $want)" >&2; bad=1; }; }
+  t 1 host-win ""
+  t 1 host-win "'nasm' is not recognized as an internal or external command"
+  t 1 host-linux "NASM version 2.13.03 compiled on Apr  1 2018"
+  t 0 host-win "NASM version 2.16.03 compiled on Apr 17 2024"
+  t 0 bookworm "NASM version 2.16.01"
+  t 0 x "NASM version 3.01 compiled on Oct 10 2025"
+  { "$me" host-win "" 2>&1 || true; } | grep -q "nasm missing on host-win" || { echo "nasm-check selftest: FAIL (no clear message)" >&2; bad=1; }
+  [ $bad = 0 ] && echo "nasm-check selftest: ok"
+  exit $bad
+fi
+if [ $# -ge 2 ]; then line=$2; else line=$(nasm -v 2>/dev/null || true); fi
+ver=$(printf '%s\n' "$line" | sed -n 's/.*NASM version \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -1)
+if [ -z "$ver" ]; then
+  echo "release: nasm missing on $host: release builds need nasm >= $MIN for the clips' assembly decode (pgl-app feature video-asm); install it or build without --features video-asm for a non-release check" >&2
+  exit 1
+fi
+if [ "$(printf '%s\n%s\n' "$MIN" "$ver" | sort -V | head -1)" != "$MIN" ]; then
+  echo "release: nasm $ver on $host is older than $MIN (re_rav1d's minimum); update it" >&2
+  exit 1
+fi
+echo "nasm $ver on $host"

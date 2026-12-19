@@ -1,0 +1,530 @@
+{
+  "fabric.mod.json": {
+    "accessWidener": "sodium-fabric.accesswidener",
+    "authors": [
+      {
+        "contact": {
+          "email": "jellysquid@pm.me",
+          "homepage": "https://jellysquid.me"
+        },
+        "name": "JellySquid (jellysquid3)"
+      }
+    ],
+    "breaks": {
+      "audio_engine_tweaks": "<1.2.12",
+      "betterblockentities": "<=1.4.0",
+      "betterend": "<=21.0.11",
+      "betterfpsdist": "<=26.2-6.2",
+      "bigwater": "<1.2.1-fabric",
+      "bobby": "<5.2.4",
+      "canvas": "*",
+      "chunksfadein": "<2.0.2-1.21.2",
+      "cull-less-leaves": "<=1.3.0",
+      "cullleaves": "<=3.4.0-fabric",
+      "custom_hud": "<3.4.2",
+      "embeddium": "*",
+      "enchanteds_sodium_options": "<1.0.1",
+      "fabric-api": "<0.145.1",
+      "farsight": "<=1.21-4.3",
+      "fusion": "<=1.3.16",
+      "iceberg": "<1.2.7",
+      "iris": "<=1.12.0",
+      "jsmacros": "<2.2.2",
+      "moreculling": "<1.9.2",
+      "movingelevators": "<=1.4.7",
+      "notenoughcrashes": "<4.4.8",
+      "noxesium": "<2.3.3",
+      "ocrenderfix_sodium": "*",
+      "optifabric": "*",
+      "optimalaim": "<2.0.0",
+      "polytone": "<=26.3-6.8.6",
+      "reeses-sodium-options": "<=2.2.0",
+      "simply-no-shading": "<7.6.2",
+      "sodium-blendingregistry": "*",
+      "sodium-extra": "<0.8.0",
+      "sspb": "<6.0.0",
+      "vulkanmod": "*"
+    },
+    "contact": {
+      "homepage": "https://github.com/CaffeineMC/sodium",
+      "issues": "https://github.com/CaffeineMC/sodium/issues",
+      "sources": "https://github.com/CaffeineMC/sodium"
+    },
+    "contributors": [
+      "IMS212",
+      "bytzo",
+      "PepperCode1",
+      "FlashyReese",
+      "altrisi",
+      "Grayray75",
+      "Madis0",
+      "Johni0702",
+      "comp500",
+      "coderbot16",
+      "Moulberry",
+      "MCRcortex",
+      "Altirix",
+      "embeddedt",
+      "pajicadvance",
+      "Kroppeb",
+      "douira",
+      "burgerindividual",
+      "TwistedZero",
+      "Leo40Git",
+      "haykam821",
+      "muzikbike"
+    ],
+    "custom": {
+      "fabric-renderer-api-v1:contains_renderer": true,
+      "modmenu": {
+        "links": {
+          "modmenu.discord": "https://caffeinemc.net/discord",
+          "modmenu.donate": "https://caffeinemc.net/donate",
+          "modmenu.github_releases": "https://github.com/CaffeineMC/sodium/releases",
+          "modmenu.kofi": "https://caffeinemc.net/donate",
+          "modmenu.modrinth": "https://modrinth.com/mod/sodium"
+        }
+      }
+    },
+    "depends": {
+      "fabric-block-getter-api-v2": "*",
+      "fabric-rendering-fluids-v1": ">=2.0.0",
+      "fabric-resource-loader-v1": "*",
+      "fabricloader": ">=0.16.0",
+      "minecraft": "26.4.x"
+    },
+    "description": "Sodium is a powerful rendering engine for Minecraft which greatly improves frame rates and micro-stutter, while fixing many graphical issues",
+    "entrypoints": {
+      "client": [
+        "net.caffeinemc.mods.sodium.fabric.SodiumFabricMod"
+      ],
+      "preLaunch": [
+        "net.caffeinemc.mods.sodium.fabric.SodiumPreLaunch"
+      ]
+    },
+    "environment": "client",
+    "icon": "sodium-icon.png",
+    "id": "sodium",
+    "jars": [
+      {
+        "file": "META-INF/jars/fabric-api-base-2.1.2+59cb0b3ba2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-block-getter-api-v2-2.0.15+42ae23a1a2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-lifecycle-events-v1-4.1.15+766e951ba2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-networking-api-v1-6.4.8+766e951ba2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-registry-sync-v0-8.1.12+766e951ba2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-renderer-api-v1-18.0.1+8eb81800a2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-rendering-fluids-v1-7.0.2+97453797a2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-rendering-v1-30.0.3+766e951ba2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-resource-loader-v1-3.1.8+3a278143a2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-transitive-access-wideners-v1-9.0.8+fae1020ba2.jar"
+      }
+    ],
+    "license": "Polyform-Shield-1.0.0",
+    "mixins": [
+      "sodium-common.mixins.json",
+      "sodium-frapi.mixins.json",
+      "sodium-fabric.mixins.json"
+    ],
+    "name": "Sodium",
+    "provides": [
+      "indium"
+    ],
+    "schemaVersion": 1,
+    "version": "0.9.4+mc26.4"
+  },
+  "nested": {
+    "META-INF/jars/fabric-api-base-2.1.2+59cb0b3ba2.jar": {
+      "fabric.mod.json": {
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Contains the essentials for Fabric API modules.",
+        "environment": "*",
+        "icon": "assets/fabric-api-base/icon.png",
+        "id": "fabric-api-base",
+        "license": "Apache-2.0",
+        "name": "Fabric API Base",
+        "schemaVersion": 1,
+        "version": "2.1.2+59cb0b3ba2"
+      }
+    },
+    "META-INF/jars/fabric-block-getter-api-v2-2.0.15+42ae23a1a2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-block-getter-api-v2.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Hooks for block getters",
+        "environment": "*",
+        "icon": "assets/fabric-block-getter-api-v2/icon.png",
+        "id": "fabric-block-getter-api-v2",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-block-getter-api-v2.mixins.json",
+          {
+            "config": "fabric-block-getter-api-v2.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric BlockGetter API (v2)",
+        "schemaVersion": 1,
+        "version": "2.0.15+42ae23a1a2"
+      }
+    },
+    "META-INF/jars/fabric-lifecycle-events-v1-4.1.15+766e951ba2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-lifecycle-events-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Events for the game's lifecycle.",
+        "entrypoints": {
+          "client": [
+            "net.fabricmc.fabric.impl.client.event.lifecycle.ClientLifecycleEventsImpl"
+          ],
+          "main": [
+            "net.fabricmc.fabric.impl.event.lifecycle.LifecycleEventsImpl"
+          ]
+        },
+        "environment": "*",
+        "icon": "assets/fabric-lifecycle-events-v1/icon.png",
+        "id": "fabric-lifecycle-events-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-lifecycle-events-v1.mixins.json",
+          {
+            "config": "fabric-lifecycle-events-v1.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Lifecycle Events (v1)",
+        "schemaVersion": 1,
+        "version": "4.1.15+766e951ba2"
+      }
+    },
+    "META-INF/jars/fabric-networking-api-v1-6.4.8+766e951ba2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-networking-api-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Low-level, vanilla protocol oriented networking hooks.",
+        "entrypoints": {
+          "client": [
+            "net.fabricmc.fabric.impl.networking.client.ClientNetworkingImpl::clientInit"
+          ],
+          "main": [
+            "net.fabricmc.fabric.impl.networking.CommonPacketsImpl::init",
+            "net.fabricmc.fabric.impl.networking.NetworkingImpl::init"
+          ]
+        },
+        "environment": "*",
+        "icon": "assets/fabric-networking-api-v1/icon.png",
+        "id": "fabric-networking-api-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-networking-api-v1.mixins.json",
+          {
+            "config": "fabric-networking-api-v1.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Networking API (v1)",
+        "schemaVersion": 1,
+        "version": "6.4.8+766e951ba2"
+      }
+    },
+    "META-INF/jars/fabric-registry-sync-v0-8.1.12+766e951ba2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-registry-sync-v0.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabric-networking-api-v1": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Syncs registry mappings.",
+        "entrypoints": {
+          "client": [
+            "net.fabricmc.fabric.impl.client.registry.sync.FabricRegistryClientInit"
+          ],
+          "main": [
+            "net.fabricmc.fabric.impl.registry.sync.FabricRegistryInit"
+          ]
+        },
+        "environment": "*",
+        "icon": "assets/fabric-registry-sync-v0/icon.png",
+        "id": "fabric-registry-sync-v0",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-registry-sync-v0.mixins.json",
+          {
+            "config": "fabric-registry-sync-v0.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Registry Sync (v0)",
+        "schemaVersion": 1,
+        "version": "8.1.12+766e951ba2"
+      }
+    },
+    "META-INF/jars/fabric-renderer-api-v1-18.0.1+8eb81800a2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-renderer-api-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabric-registry-sync-v0": "*",
+          "fabric-rendering-v1": "*",
+          "fabric-transitive-access-wideners-v1": "*",
+          "fabricloader": ">=0.20.0",
+          "minecraft": ">=26.1-rc.2"
+        },
+        "description": "Defines rendering extensions for dynamic/fancy block and item models.",
+        "entrypoints": {
+          "client": [
+            "net.fabricmc.fabric.impl.client.renderer.DebugOverlayClient"
+          ]
+        },
+        "environment": "client",
+        "icon": "assets/fabric-renderer-api-v1/icon.png",
+        "id": "fabric-renderer-api-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-renderer-api-v1.mixins.json"
+        ],
+        "name": "Fabric Renderer API (v1)",
+        "schemaVersion": 1,
+        "suggests": {
+          "fabric-particles-v1": "*"
+        },
+        "version": "18.0.1+8eb81800a2"
+      }
+    },
+    "META-INF/jars/fabric-rendering-fluids-v1-7.0.2+97453797a2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-rendering-fluids-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Hooks for registering fluid renders.",
+        "icon": "assets/fabric-rendering-fluids-v1/icon.png",
+        "id": "fabric-rendering-fluids-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          {
+            "config": "fabric-rendering-fluids-v1.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Rendering Fluids (v1)",
+        "schemaVersion": 1,
+        "version": "7.0.2+97453797a2"
+      }
+    },
+    "META-INF/jars/fabric-rendering-v1-30.0.3+766e951ba2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-rendering-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabric-lifecycle-events-v1": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Hooks and registries for rendering-related things.",
+        "entrypoints": {
+          "client": [
+            "net.fabricmc.fabric.impl.client.rendering.hud.HudStatusBarHeightRegistryImpl"
+          ]
+        },
+        "environment": "client",
+        "icon": "assets/fabric-rendering-v1/icon.png",
+        "id": "fabric-rendering-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-rendering-v1.mixins.json"
+        ],
+        "name": "Fabric Rendering (v1)",
+        "schemaVersion": 1,
+        "version": "30.0.3+766e951ba2"
+      }
+    },
+    "META-INF/jars/fabric-resource-loader-v1-3.1.8+3a278143a2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-resource-loader-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Asset and data resource loading.",
+        "environment": "*",
+        "icon": "assets/fabric-resource-loader-v1/icon.png",
+        "id": "fabric-resource-loader-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-resource-loader-v1.mixins.json",
+          {
+            "config": "fabric-resource-loader-v1.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Resource Loader (v1)",
+        "schemaVersion": 1,
+        "version": "3.1.8+3a278143a2"
+      }
+    },
+    "META-INF/jars/fabric-transitive-access-wideners-v1-9.0.8+fae1020ba2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-transitive-access-wideners-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Contains transitive access wideners that provide access to otherwise inaccessible Minecraft code.",
+        "environment": "*",
+        "icon": "assets/fabric-transitive-access-wideners-v1/icon.png",
+        "id": "fabric-transitive-access-wideners-v1",
+        "license": "Apache-2.0",
+        "name": "Fabric Transitive Access Wideners (v1)",
+        "schemaVersion": 1,
+        "version": "9.0.8+fae1020ba2"
+      }
+    }
+  }
+}

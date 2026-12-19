@@ -1,0 +1,58 @@
+# The one list of the pad jars the launcher embeds (W4-0 `matrix`).
+# One [[jar]] table per jar, sorted by `key`, so two tracks adding a jar touch different lines. Read by
+#   crates/pgl-core/build.rs   embeds each jar (checked against its lock) and generates pad.rs's Jar enum, its
+#                              id lists, `jar_for` order and the Flatpak-independent tables (OUT_DIR/pad_jars.rs)
+#   mod/build.sh               builds, locks and checks the jars (mod/jars.sh reads this file)
+#   flatpak/jars-check.sh      sha256 and manifest check; scripts/jars-sync.sh writes the manifest's jar blocks
+#   scripts/jars-agree.sh      the agreement check (scripts/check.sh): folders, locks, builders, manifest, suite.toml
+#   scripts/parity-matrix      the progress matrix
+# Fields:
+#   key       short unique name = the lock's stem (dist-<key>.lock; dist.lock for the 26.3 jar) = the +suffix of a
+#             Fabric jar's file name
+#   variant   the `pad::Jar` enum variant (none for the join jar)
+#   ids_fn    name of the generated `pub fn … -> impl Iterator<&'static str>` of the lock's `minecraft` ids
+#   lock      the lock file in mod/ (version, minecraft ids, loader, file, sha256; written by the builder's --lock)
+#   dir       the module folder in mod/ whose build/libs holds the jar
+#   family    modern (26.3, chosen by its fabric.mod.json depends) | fabric (the 26.x sources, chosen by lock ids
+#             with a loader the modern jar accepts) | ornithe (chosen by lock ids with any loader) | join (the
+#             Alpha multiplayer jar: not a pad jar, chosen by pad::alpha_join_for)
+#             | neoforge (a NeoForge game's jar: the 26.x sources built for NeoForge, chosen by pad::neoforge_jar_for
+#             for a game with InstanceConfig::neoforge, never for a Fabric game)
+#   task      fabric/modern: the Gradle task of mod/build.sh that makes the jar (jar | remapJar)
+#   builder   ornithe/join/neoforge: the folder's own build.sh (mod/<dir>/build.sh) takes --lock / --check; fabric/modern are
+#             built by mod/build.sh
+#   default_ids  fabric: the ids mod/build.sh --lock writes while the lock has none (the range check sets them after)
+
+[[jar]]
+key = "26.3"
+variant = "Modern"
+lock = "dist.lock"
+dir = "fabric-26.3"
+family = "modern"
+task = "jar"
+
+[[jar]]
+key = "26.4"
+variant = "M264"
+ids_fn = "m264_ids"
+lock = "dist-26.4.lock"
+dir = "fabric-26.4"
+family = "fabric"
+task = "jar"
+default_ids = "26.4"
+
+[[jar]]
+key = "neoforge-26.3"
+variant = "N263"
+ids_fn = "n263_ids"
+lock = "dist-neoforge-26.3.lock"
+dir = "neoforge-26.3"
+family = "neoforge"
+
+[[jar]]
+key = "neoforge-26.4"
+variant = "N264"
+ids_fn = "n264_ids"
+lock = "dist-neoforge-26.4.lock"
+dir = "neoforge-26.4"
+family = "neoforge"

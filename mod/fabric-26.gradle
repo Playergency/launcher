@@ -1,0 +1,138 @@
+// The game module for Minecraft 26.x + Fabric, shared by every 26.x project (fabric-26.1, fabric-26.2, fabric-26.3):
+// one source set, `fabric-26.3/src/main` (mixins, screens, HUD), plus the project's own `src/compat/java` (the
+// version's `Compat` class and the few mixins whose target differs). A project
+// sets `ext.game` (the Minecraft version it compiles against) and `ext.gameRange` (its fabric.mod.json `minecraft`)
+// before applying this. Its jar is the one jar the launcher installs on those versions: core and the input sources
+// are copied into it (no Fabric API, no nested jars).
+['core', 'input-sdl', 'input-evdev'].each { evaluationDependsOn(":$it") }
+
+def shared = rootProject.file('fabric-26.3/src/main')
+
+base {
+	archivesName = 'playergency-pad'
+}
+
+// A sibling jar for a game's early snapshots (26.3-snapshot-4..pre-2 beside 26.3) sets `ext.baseCompat`
+// (another 26.x project's compat folder, e.g. 'fabric-26.3/src/compat/java'): that set is compiled too, minus every file
+// the project's own `src/compat/java` has at the same path (its own copy wins). Without it nothing changes.
+def ownCompat = file('src/compat/java')
+def baseCompat = project.ext.has('baseCompat') ? rootProject.file(project.ext.baseCompat) : null
+// A sibling for a code generation the shared sources were not written for (the 26.1 snapshots before
+// the render-state rename, 26.3-snapshot-3, 26.1-pre-1) may also set, as fabric-1.21.gradle does:
+// `ext.renames` (whole word, 26.x name -> the id's name), `ext.patterns` (regex -> replacement), `ext.dropMixins`
+// (shared mixins the id cannot have: neither copied nor listed) and `ext.extraMixins` (its own compat mixins, listed).
+// Then the shared sources are compiled from a rewritten copy in which a file of the project's own (or base) compat
+// set at the same path replaces the shared one. A project that sets none of these compiles the shared folder as
+// before (its jar is unchanged).
+def renames = project.ext.has('renames') ? project.ext.renames : [:]
+def patterns = project.ext.has('patterns') ? project.ext.patterns : [:]
+def dropMixins = project.ext.has('dropMixins') ? project.ext.dropMixins : []
+def extraMixins = project.ext.has('extraMixins') ? project.ext.extraMixins : []
+def rewriteLine = null
+def rewriteShared = !(renames.isEmpty() && patterns.isEmpty() && dropMixins.isEmpty() && extraMixins.isEmpty())
+def sharedJava = new File(shared, 'java')
+def sharedRes = new File(shared, 'resources')
+if (rewriteShared) {
+	def dropped = { String rel -> dropMixins.any { rel == "gg/playergency/pad/game/mixin/${it}.java".toString() } }
+	def overridden = { String rel ->
+		new File(ownCompat, rel).exists() || (baseCompat != null && new File(baseCompat, rel).exists())
+	}
+	rewriteLine = { String line ->
+		renames.each { k, v -> line = line.replaceAll("\\b${java.util.regex.Pattern.quote(k)}\\b", v) }
+		patterns.each { k, v -> line = line.replaceAll(k, v) }
+		line
+	}
+	def copiedShared = layout.buildDirectory.dir('shared-src').get().asFile
+	def copySharedJava = tasks.register('copyShared', Sync) {
+		// The shared folder itself (not `sharedJava`, which points at this copy by the time the lazy task is configured).
+		from(new File(shared, 'java')) {
+			exclude { e -> !e.directory && (overridden(e.relativePath.pathString) || dropped(e.relativePath.pathString)) }
+		}
+		into copiedShared
+		inputs.property('rewrite', renames.toString() + patterns.toString() + dropMixins.toString())
+		filter { String line -> rewriteLine(line) }
+	}
+	tasks.named('compileJava') { dependsOn copySharedJava }
+	sharedJava = copiedShared
+	def copiedRes = layout.buildDirectory.dir('shared-res').get().asFile
+	def copySharedRes = tasks.register('copySharedRes', Sync) {
+		from(new File(shared, 'resources'))
+		into copiedRes
+		inputs.property('mixins', dropMixins.toString() + extraMixins.toString())
+		filesMatching('playergency_pad.mixins.json') {
+			filter { String line ->
+				if (dropMixins.any { line ==~ /\t\t"${it}",?/ }) {
+					return null
+				}
+				line == '\t"client": [' ? line + extraMixins.collect { "\n\t\t\"${it}\"," }.join('') : line
+			}
+		}
+	}
+	tasks.named('processResources') { dependsOn copySharedRes }
+	sharedRes = copiedRes
+}
+if (baseCompat != null) {
+	def copied = layout.buildDirectory.dir('base-compat-src').get().asFile
+	def sync = tasks.register('baseCompatSrc', Sync) {
+		from(baseCompat) {
+			exclude { e -> !e.directory && new File(ownCompat, e.relativePath.pathString).exists() }
+		}
+		into copied
+		// The renames and patterns apply to the base compat files too (they are written in 26.x's names).
+		if (rewriteShared) {
+			inputs.property('rewrite', renames.toString() + patterns.toString())
+			filter { String line -> rewriteLine(line) }
+		}
+	}
+	tasks.named('compileJava') { dependsOn sync }
+	sourceSets.main.java.srcDirs = [sharedJava, copied, ownCompat]
+} else {
+	sourceSets.main.java.srcDirs = [sharedJava, ownCompat]
+}
+
+sourceSets {
+	main {
+		resources.srcDirs = [sharedRes]
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.ext.game}"
+	implementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+	implementation project(':core')
+	implementation project(':input-sdl')
+	implementation project(':input-evdev')
+}
+
+processResources {
+	def version = project.version
+	def range = project.ext.gameRange
+	// fabric.mod.json's `fabricloader`: >=0.20.1 (the loader the jars were first built with), unless the project names
+	// its own `loaderRange` (fabric-26.3: Quilt's provided Fabric version).
+	def loader = project.ext.has('loaderRange') ? project.ext.loaderRange : '>=0.20.1'
+	inputs.property 'version', version
+	inputs.property 'gameRange', range
+	inputs.property 'loaderRange', loader
+	filesMatching('fabric.mod.json') {
+		expand 'version': version, 'minecraft': range, 'loader': loader
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 25
+	// JOML (the GUI's poses, ChatLinks) ships Java 1.2 class files with type annotations: javac's classfile lint
+	// warns on every use, which -Werror turns into an error.
+	options.compilerArgs += ['-Xlint:-classfile']
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+	from(project(':core').sourceSets.main.output)
+	from(project(':input-sdl').sourceSets.main.output)
+	from(project(':input-evdev').sourceSets.main.output)
+	duplicatesStrategy = DuplicatesStrategy.FAIL
+}

@@ -1,0 +1,47 @@
+{
+  "fabric.mod.json": {
+    "accessWidener": "immediatelyfast.classtweaker",
+    "authors": [
+      {
+        "contact": {
+          "homepage": "https://github.com/RaphiMC"
+        },
+        "name": "RK_01"
+      }
+    ],
+    "contact": {
+      "homepage": "https://github.com/RaphiMC/ImmediatelyFast",
+      "issues": "https://github.com/RaphiMC/ImmediatelyFast/issues",
+      "sources": "https://github.com/RaphiMC/ImmediatelyFast"
+    },
+    "custom": {
+      "modmenu": {
+        "links": {
+          "modmenu.curseforge": "https://www.curseforge.com/minecraft/mc-mods/immediatelyfast",
+          "modmenu.discord": "https://raphimc.net/discord",
+          "modmenu.donate": "https://raphimc.net/donate",
+          "modmenu.github_releases": "https://github.com/RaphiMC/ImmediatelyFast/releases",
+          "modmenu.kofi": "https://ko-fi.com/rk_01",
+          "modmenu.modrinth": "https://modrinth.com/mod/immediatelyfast"
+        }
+      }
+    },
+    "depends": {
+      "fabricloader": ">=0.20.0",
+      "java": ">=25",
+      "minecraft": "26.4.x"
+    },
+    "description": "Speed up and optimize immediate mode rendering in Minecraft",
+    "environment": "client",
+    "icon": "assets/immediatelyfast/icon.png",
+    "id": "immediatelyfast",
+    "license": "LGPL-3.0-or-later",
+    "mixins": [
+      "immediatelyfast-common.mixins.json",
+      "immediatelyfast-fabric.mixins.json"
+    ],
+    "name": "ImmediatelyFast",
+    "schemaVersion": 1,
+    "version": "1.18.0+26.4"
+  }
+}

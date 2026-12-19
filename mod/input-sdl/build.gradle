@@ -1,0 +1,14 @@
+// The game's own SDL3 (lwjgl-sdl, compile-only: the game ships it): device database, type, rumble, sensors.
+plugins {
+	id 'java-library'
+}
+
+dependencies {
+	api project(':core')
+	compileOnly "org.lwjgl:lwjgl:${rootProject.lwjgl_version}"
+	compileOnly "org.lwjgl:lwjgl-sdl:${rootProject.lwjgl_version}"
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 25
+}

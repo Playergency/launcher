@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata for Flathub (stage 4b; texts checked against Mojang's usage guidelines and Flathub's
+     requirements). Screenshots: placeholders until the public site
+     hosts real ones (release 1.0 stage 6). -->
+<component type="desktop-application">
+  <id>com.playergency.Launcher</id>
+  <name>Playergency Launcher</name>
+  <summary>Minecraft with a gamepad and split screen</summary>
+  <summary xml:lang="pl">Minecraft z padem i podzielonym ekranem</summary>
+  <developer id="com.playergency">
+    <name>Playergency</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <description>
+    <p>
+      A Minecraft: Java Edition launcher made for the sofa: play with a gamepad from the first menu to the last
+      block, on the Steam Deck in Gaming Mode or on a desktop, and share one screen with up to four players, each
+      with their own Microsoft account and their own controller.
+    </p>
+    <p xml:lang="pl">
+      Launcher Minecraft: Java Edition do grania z kanapy: pad od pierwszego menu po ostatni blok, na Steam Decku w
+      trybie gry albo na komputerze, i jeden ekran nawet dla czterech graczy, każdy z własnym kontem Microsoft i
+      własnym padem.
+    </p>
+    <ul>
+      <li>Sign in with a Microsoft account that owns Minecraft: Java Edition (no offline or cracked mode)</li>
+      <li>Full gamepad control in the launcher and in the game</li>
+      <li>Split screen for two to four players</li>
+      <li>Ready mod packs from Modrinth, game files and Java from Mojang's own servers</li>
+    </ul>
+    <p>
+      The launcher ships no Minecraft files: the game is downloaded from Mojang on your computer, and every download
+      is checked against its published hash. It talks to Microsoft and Xbox sign-in, Mojang, the mod loaders' own
+      servers, Modrinth, the modpack sources you choose and its own update host, over HTTPS only, and collects no
+      telemetry.
+    </p>
+    <p>
+      NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. Minecraft is a
+      trademark of Mojang Synergies AB.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.playergency.Launcher.desktop</launchable>
+  <!-- The app id (renamed before any Flathub release; the nightly remote end-of-lifes it with a
+       rebase to this id, flatpak/nightly.sh retire). -->
+  <replaces>
+    <id>gg.playergency.Launcher</id>
+  </replaces>
+  <url type="homepage">https://playergency.com/launcher</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#ef4444</color>
+    <color type="primary" scheme_preference="dark">#0d0f19</color>
+  </branding>
+  <content_rating type="oars-1.1">
+    <content_attribute id="violence-fantasy">mild</content_attribute>
+    <content_attribute id="social-chat">intense</content_attribute>
+    <content_attribute id="social-info">mild</content_attribute>
+  </content_rating>
+  <supports>
+    <control>gamepad</control>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Home</caption>
+      <image>https://playergency.com/flathub/home.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Split screen for two players</caption>
+      <image>https://playergency.com/flathub/split.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <!-- Stamped at build time from PGL_VERSION and PGL_RELEASE_DATE (the manifest's build-commands). -->
+    <release version="@PGL_VERSION@" date="@PGL_RELEASE_DATE@"/>
+  </releases>
+</component>

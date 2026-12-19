@@ -1,0 +1,419 @@
+{
+  "fabric.mod.json": {
+    "accessWidener": "vivecraft.accesswidener",
+    "authors": [
+      "fayer3",
+      "Ferri_Arnus",
+      "IMS",
+      "jrbudda",
+      "minecraft player",
+      "Techjar"
+    ],
+    "breaks": {
+      "sodium": [
+        "0.4.11+build.25",
+        "0.4.11+build.26"
+      ]
+    },
+    "contact": {
+      "homepage": "https://modrinth.com/mod/vivecraft",
+      "issues": "https://github.com/Vivecraft/VivecraftMod/issues",
+      "sources": "https://github.com/Vivecraft/VivecraftMod"
+    },
+    "custom": {
+      "mc-publish": {
+        "dependencies": [
+          "sodium(incompatible)#(ignore)"
+        ]
+      },
+      "modmenu": {
+        "links": {
+          "modmenu.discord": "https://discord.gg/jYyyv7zhSW",
+          "vivecraft.message.kofi": "https://ko-fi.com/vivecraft"
+        },
+        "update_checker": true
+      }
+    },
+    "depends": {
+      "fabricloader": ">=0.16.1",
+      "java": ">=25",
+      "minecraft": [
+        "26.3.x"
+      ]
+    },
+    "description": "The VR mod for any loader!",
+    "entrypoints": {
+      "main": [
+        "org.vivecraft.fabric.VivecraftMod"
+      ],
+      "mm:early_risers": [
+        "org.vivecraft.fabric.VivecraftEarlyEntryForOptifabric"
+      ],
+      "modmenu": [
+        "org.vivecraft.fabric.client.VivecraftModMenuApiImpl"
+      ]
+    },
+    "environment": "*",
+    "icon": "vivecraft_icon.png",
+    "id": "vivecraft",
+    "jars": [
+      {
+        "file": "META-INF/jars/Java-WebSocket-1.5.1.jar"
+      },
+      {
+        "file": "META-INF/jars/core-3.6.6.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-api-base-2.0.6+fcdff87f6e.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-command-api-v2-3.1.2+fcdff87f6e.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-networking-api-v1-6.3.8+fcdff87f6e.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-resource-loader-v0-3.3.26+4fc5413f6e.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-resource-loader-v1-3.0.4+fcdff87f6e.jar"
+      },
+      {
+        "file": "META-INF/jars/javaosc-core-0.9.jar"
+      },
+      {
+        "file": "META-INF/jars/lwjgl-openvr-3.3.6-natives-linux-arm64.jar"
+      },
+      {
+        "file": "META-INF/jars/lwjgl-openvr-3.3.6-natives-linux.jar"
+      },
+      {
+        "file": "META-INF/jars/lwjgl-openvr-3.3.6-natives-macos.jar"
+      },
+      {
+        "file": "META-INF/jars/lwjgl-openvr-3.3.6-natives-windows.jar"
+      },
+      {
+        "file": "META-INF/jars/lwjgl-openvr-3.3.6.jar"
+      },
+      {
+        "file": "META-INF/jars/tact-java-0.1.4.jar"
+      },
+      {
+        "file": "META-INF/jars/toml-3.6.6.jar"
+      }
+    ],
+    "license": "LGPLv3",
+    "mixins": [
+      "vivecraft.mixins.json",
+      "vivecraft.fabric.mixins.json",
+      "vivecraft.accessories.mixins.json",
+      "vivecraft.alexmobs.mixins.json",
+      "vivecraft.bedrockify.mixins.json",
+      "vivecraft.blur.mixins.json",
+      "vivecraft.cataclysm.mixins.json",
+      "vivecraft.dynamicfps.mixins.json",
+      "vivecraft.elementa.mixins.json",
+      "vivecraft.emf.mixins.json",
+      "vivecraft.epicfight.mixins.json",
+      "vivecraft.iris.mixins.json",
+      "vivecraft.mca.mixins.json",
+      "vivecraft.modmenu.mixins.json",
+      "vivecraft.optifine.mixins.json",
+      "vivecraft.rei.mixins.json",
+      "vivecraft.resolutioncontrol.mixins.json",
+      "vivecraft.sereneseasons.mixins.json",
+      "vivecraft.sodium.mixins.json",
+      "vivecraft.voxy.mixins.json",
+      "vivecraft.xaerosmimimap.mixins.json",
+      "vivecraft.xaerosworldmap.mixins.json"
+    ],
+    "name": "Vivecraft",
+    "schemaVersion": 1,
+    "version": "26.3-1.3.19"
+  },
+  "nested": {
+    "META-INF/jars/Java-WebSocket-1.5.1.jar": {
+      "fabric.mod.json": {
+        "custom": {
+          "fabric-loom:generated": true
+        },
+        "id": "org_java-websocket_java-websocket",
+        "name": "Java-WebSocket",
+        "schemaVersion": 1,
+        "version": "1.5.1"
+      }
+    },
+    "META-INF/jars/core-3.6.6.jar": {
+      "fabric.mod.json": {
+        "custom": {
+          "fabric-loom:generated": true
+        },
+        "id": "com_electronwill_night-config_core",
+        "name": "core",
+        "schemaVersion": 1,
+        "version": "3.6.6"
+      }
+    },
+    "META-INF/jars/fabric-api-base-2.0.6+fcdff87f6e.jar": {
+      "fabric.mod.json": {
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabricloader": ">=0.19.3"
+        },
+        "description": "Contains the essentials for Fabric API modules.",
+        "environment": "*",
+        "icon": "assets/fabric-api-base/icon.png",
+        "id": "fabric-api-base",
+        "license": "Apache-2.0",
+        "name": "Fabric API Base",
+        "schemaVersion": 1,
+        "version": "2.0.6+fcdff87f6e"
+      }
+    },
+    "META-INF/jars/fabric-command-api-v2-3.1.2+fcdff87f6e.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-command-api-v2.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabricloader": ">=0.19.3",
+          "minecraft": ">1.19-alpha.22.11.a"
+        },
+        "description": "Adds command-related hooks.",
+        "environment": "*",
+        "icon": "assets/fabric-command-api-v2/icon.png",
+        "id": "fabric-command-api-v2",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-command-api-v2.mixins.json",
+          {
+            "config": "fabric-command-api-v2.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Command API (v2)",
+        "schemaVersion": 1,
+        "version": "3.1.2+fcdff87f6e"
+      }
+    },
+    "META-INF/jars/fabric-networking-api-v1-6.3.8+fcdff87f6e.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-networking-api-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabricloader": ">=0.19.3"
+        },
+        "description": "Low-level, vanilla protocol oriented networking hooks.",
+        "entrypoints": {
+          "client": [
+            "net.fabricmc.fabric.impl.networking.client.ClientNetworkingImpl::clientInit"
+          ],
+          "main": [
+            "net.fabricmc.fabric.impl.networking.CommonPacketsImpl::init",
+            "net.fabricmc.fabric.impl.networking.NetworkingImpl::init"
+          ]
+        },
+        "environment": "*",
+        "icon": "assets/fabric-networking-api-v1/icon.png",
+        "id": "fabric-networking-api-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-networking-api-v1.mixins.json",
+          {
+            "config": "fabric-networking-api-v1.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Networking API (v1)",
+        "schemaVersion": 1,
+        "version": "6.3.8+fcdff87f6e"
+      }
+    },
+    "META-INF/jars/fabric-resource-loader-v0-3.3.26+4fc5413f6e.jar": {
+      "fabric.mod.json": {
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "deprecated"
+        },
+        "depends": {
+          "fabric-resource-loader-v1": "*",
+          "fabricloader": ">=0.19.3"
+        },
+        "description": "Asset and data resource loading.",
+        "environment": "*",
+        "icon": "assets/fabric-resource-loader-v0/icon.png",
+        "id": "fabric-resource-loader-v0",
+        "license": "Apache-2.0",
+        "name": "Fabric Resource Loader (v0)",
+        "schemaVersion": 1,
+        "version": "3.3.26+4fc5413f6e"
+      }
+    },
+    "META-INF/jars/fabric-resource-loader-v1-3.0.4+fcdff87f6e.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-resource-loader-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabricloader": ">=0.19.3"
+        },
+        "description": "Asset and data resource loading.",
+        "environment": "*",
+        "icon": "assets/fabric-resource-loader-v1/icon.png",
+        "id": "fabric-resource-loader-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-resource-loader-v1.mixins.json",
+          {
+            "config": "fabric-resource-loader-v1.client.mixins.json",
+            "environment": "client"
+          }
+        ],
+        "name": "Fabric Resource Loader (v1)",
+        "schemaVersion": 1,
+        "version": "3.0.4+fcdff87f6e"
+      }
+    },
+    "META-INF/jars/javaosc-core-0.9.jar": {
+      "fabric.mod.json": {
+        "custom": {
+          "fabric-loom:generated": true
+        },
+        "id": "com_illposed_osc_javaosc-core",
+        "name": "javaosc-core",
+        "schemaVersion": 1,
+        "version": "0.9"
+      }
+    },
+    "META-INF/jars/lwjgl-openvr-3.3.6-natives-linux-arm64.jar": {
+      "fabric.mod.json": {
+        "custom": {
+          "fabric-loom:generated": true
+        },
+        "id": "org_lwjgl_lwjgl-openvr_natives-linux-arm64",
+        "name": "lwjgl-openvr",
+        "schemaVersion": 1,
+        "version": "3.3.6"
+      }
+    },
+    "META-INF/jars/lwjgl-openvr-3.3.6-natives-linux.jar": {
+      "fabric.mod.json": {
+        "custom": {
+          "fabric-loom:generated": true
+        },
+        "id": "org_lwjgl_lwjgl-openvr_natives-linux",
+        "name": "lwjgl-openvr",
+        "schemaVersion": 1,
+        "version": "3.3.6"
+      }
+    },
+    "META-INF/jars/lwjgl-openvr-3.3.6-natives-macos.jar": {
+      "fabric.mod.json": {
+        "custom": {
+          "fabric-loom:generated": true
+        },
+        "id": "org_lwjgl_lwjgl-openvr_natives-macos",
+        "name": "lwjgl-openvr",
+        "schemaVersion": 1,
+        "version": "3.3.6"
+      }
+    },
+    "META-INF/jars/lwjgl-openvr-3.3.6-natives-windows.jar": {
+      "fabric.mod.json": {
+        "custom": {
+          "fabric-loom:generated": true
+        },
+        "id": "org_lwjgl_lwjgl-openvr_natives-windows",
+        "name": "lwjgl-openvr",
+        "schemaVersion": 1,
+        "version": "3.3.6"
+      }
+    },
+    "META-INF/jars/lwjgl-openvr-3.3.6.jar": {
+      "fabric.mod.json": {
+        "custom": {
+          "fabric-loom:generated": true
+        },
+        "id": "org_lwjgl_lwjgl-openvr",
+        "name": "lwjgl-openvr",
+        "schemaVersion": 1,
+        "version": "3.3.6"
+      }
+    },
+    "META-INF/jars/tact-java-0.1.4.jar": {
+      "fabric.mod.json": {
+        "custom": {
+          "fabric-loom:generated": true
+        },
+        "id": "com_github_bhaptics_tact-java",
+        "name": "tact-java",
+        "schemaVersion": 1,
+        "version": "0.1.4"
+      }
+    },
+    "META-INF/jars/toml-3.6.6.jar": {
+      "fabric.mod.json": {
+        "custom": {
+          "fabric-loom:generated": true
+        },
+        "id": "com_electronwill_night-config_toml",
+        "name": "toml",
+        "schemaVersion": 1,
+        "version": "3.6.6"
+      }
+    }
+  }
+}

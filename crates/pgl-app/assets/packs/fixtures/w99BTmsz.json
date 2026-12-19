@@ -1,0 +1,96 @@
+{
+  "fabric.mod.json": {
+    "authors": [
+      "xaero96"
+    ],
+    "breaks": {
+      "openpartiesandclaims": "<0.32.4",
+      "xaeroworldmap": "<1.47.1"
+    },
+    "contact": {
+      "homepage": "https://www.curseforge.com/minecraft/mc-mods/xaeros-minimap",
+      "issues": "https://www.curseforge.com/minecraft/mc-mods/xaeros-minimap/issues"
+    },
+    "depends": {
+      "fabric-api": ">=0.43.1",
+      "fabricloader": ">=0.13.0",
+      "minecraft": ">=26.4-rc.2 <26.5",
+      "xaerolib": ">=1.0"
+    },
+    "description": "The most vanilla-looking minimap for Minecraft.",
+    "entrypoints": {
+      "client": [
+        "xaero.minimap.XaeroMinimapFabric"
+      ],
+      "modmenu": [
+        "xaero.common.XaeroHudModMenu"
+      ],
+      "server": [
+        "xaero.minimap.XaeroMinimapFabric"
+      ]
+    },
+    "environment": "*",
+    "icon": "assets/xaerominimap/icon.png",
+    "id": "xaerominimap",
+    "jars": [
+      {
+        "file": "META-INF/jars/xaerolib-fabric-26.4-1.8.12.jar"
+      }
+    ],
+    "license": "All Rights Reserved",
+    "mixins": [
+      "xaerohud.mixins.json",
+      "xaerohud.fabric.mixins.json",
+      "xaerominimap.mixins.json",
+      "xaerominimap.fabric.mixins.json"
+    ],
+    "name": "Xaero's Minimap",
+    "schemaVersion": 1,
+    "suggests": {},
+    "version": "26.6.3"
+  },
+  "nested": {
+    "META-INF/jars/xaerolib-fabric-26.4-1.8.12.jar": {
+      "fabric.mod.json": {
+        "authors": [
+          "xaero96"
+        ],
+        "breaks": {
+          "xaerobetterpvp": "<24.0.1",
+          "xaerominimap": "<24.0.1",
+          "xaeroworldmap": "<1.39.0"
+        },
+        "contact": {},
+        "depends": {
+          "fabric-api": ">=0.43.1",
+          "fabricloader": ">=0.13.0",
+          "minecraft": ">=26.4-rc.2 <26.5"
+        },
+        "description": "A library containing shared code for Xaero's Minimap and World Map.",
+        "entrypoints": {
+          "client": [
+            "xaero.lib.XaeroLibFabric"
+          ],
+          "modmenu": [
+            "xaero.lib.mods.XaeroLibModMenu"
+          ],
+          "server": [
+            "xaero.lib.XaeroLibFabric"
+          ]
+        },
+        "environment": "*",
+        "icon": "assets/xaerolib/icon.png",
+        "id": "xaerolib",
+        "license": "All Rights Reserved",
+        "mixins": [
+          "xaerolib.mixins.json",
+          "xaerolib.fabric.mixins.json"
+        ],
+        "name": "XaeroLib",
+        "schemaVersion": 1,
+        "suggests": {},
+        "version": "1.8.12"
+      }
+    }
+  }
+}

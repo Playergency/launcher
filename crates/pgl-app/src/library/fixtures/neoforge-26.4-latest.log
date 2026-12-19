@@ -1,0 +1,22 @@
+[12Dec2026 04:14:07.109] [main/INFO] [net.neoforged.fml.startup.Entrypoint/]: JVM Uptime at startup: 937ms
+[12Dec2026 04:14:07.379] [main/INFO] [net.neoforged.fml.loading.FMLLoader/]: Starting FancyModLoader version 13.0.0 (CLIENT in PROD)
+[12Dec2026 04:14:07.379] [main/INFO] [net.neoforged.fml.loading.FMLLoader/]: Game directory: /rig/home/minecraft
+[12Dec2026 04:14:07.434] [main/INFO] [net.neoforged.fml.loading.EarlyServiceDiscovery/]: Found 2 early service jars (out of 95) in 32ms
+[12Dec2026 04:14:07.435] [main/INFO] [net.neoforged.fml.loading.FMLLoader/]: Loading FML Early Services:
+[12Dec2026 04:14:07.435] [main/INFO] [net.neoforged.fml.loading.FMLLoader/]:  - /pgl-mc/libraries/net/neoforged/fancymodloader/earlydisplay/13.0.0/earlydisplay-13.0.0.jar
+[12Dec2026 04:14:07.436] [main/INFO] [net.neoforged.fml.loading.FMLLoader/]:  - /pgl-mc/libraries/net/neoforged/fancymodloader/loader/13.0.0/loader-13.0.0.jar
+[12Dec2026 04:14:07.440] [main/INFO] [net.neoforged.fml.loading.ImmediateWindowHandler/]: Loading ImmediateWindowProvider fmlearlywindow
+[12Dec2026 04:14:07.915] [main/INFO] [net.neoforged.fml.earlydisplay.render.backend.opengl.GlRenderer/]: GL info: NVIDIA GeForce RTX 3050 Laptop GPU/PCIe/SSE2 GL version 3.3.0 NVIDIA 620.73.04, NVIDIA Corporation
+[12Dec2026 04:14:07.932] [ForkJoinPool.commonPool-worker-4/INFO] [net.neoforged.fml.loading.moddiscovery.locators.GameLocator/]: Marking unmodified client jar as claimed to prevent loading: /pgl-mc/versions/26.4/26.4.jar
+[12Dec2026 04:14:07.936] [ForkJoinPool.commonPool-worker-4/INFO] [net.neoforged.fml.loading.moddiscovery.locators.GameLocator/]: Failed to find common Minecraft classes and resources on the classpath. Assuming we're launching production.
+[12Dec2026 04:14:08.137] [ForkJoinPool.commonPool-worker-4/INFO] [net.neoforged.fml.loading.moddiscovery.locators.JarInJarDependencyLocator/]: Found 2 dependencies adding them to mods collection
+[12Dec2026 04:14:08.139] [ForkJoinPool.commonPool-worker-4/INFO] [net.neoforged.fml.loading.moddiscovery.ModDiscoverer/]: 
+     Mod List:
+		Name Version (Mod Id)
+
+		Minecraft 26.4 (minecraft)
+		NeoForge 26.4.0.21-beta (neoforge)
+		Playergency Pad 0.1.0+neoforge-26.4 (playergency_pad)
+[12Dec2026 04:14:08.254] [main/INFO] [mixin/]: SpongePowered MIXIN Subsystem Version=0.8.7 Source=file:/pgl-mc/libraries/net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar Service=FML Env=CLIENT
+[12Dec2026 04:14:08.271] [main/INFO] [net.neoforged.fml.loading.FMLLoader/]: Loading FML Plugins:
+[12Dec2026 04:14:08.271] [main/INFO] [net.neoforged.fml.loading.FMLLoader/]:  - ~libraries/net/neoforged/neoforge/26.4.0.21-beta/neoforge-26.4.0.21-beta-universal.jar > net.neoforged.neoforge-coremods-26.4.0.21-beta.jar

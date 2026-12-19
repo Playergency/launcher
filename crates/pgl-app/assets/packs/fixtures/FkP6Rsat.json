@@ -1,0 +1,156 @@
+{
+  "fabric.mod.json": {
+    "authors": [
+      "tr7zw"
+    ],
+    "breaks": {
+      "tlskincape": "*"
+    },
+    "contact": {
+      "homepage": "https://modrinth.com/mod/3dskinlayers",
+      "sources": "https://github.com/tr7zw/3d-skin-layers"
+    },
+    "custom": {
+      "modmenu": {
+        "links": {
+          "modmenu.discord": "https://discord.gg/UdfNaDtbwb"
+        }
+      }
+    },
+    "depends": {
+      "fabric-api": "*",
+      "minecraft": "~26.4"
+    },
+    "description": "Renders the player skin layer in 3d",
+    "entrypoints": {
+      "client": [
+        "dev.tr7zw.skinlayers.SkinLayersMod"
+      ],
+      "modmenu": [
+        "dev.tr7zw.skinlayers.config.SkinLayersModMenu"
+      ]
+    },
+    "icon": "icon.png",
+    "id": "skinlayers3d",
+    "jars": [
+      {
+        "file": "META-INF/jars/TRansition-1.0.29-26.4-fabric-SNAPSHOT.jar"
+      },
+      {
+        "file": "META-INF/jars/TRender-1.0.18-26.4-fabric-SNAPSHOT.jar"
+      }
+    ],
+    "license": "tr7zw Protective License",
+    "mixins": [
+      "skinlayers3d.mixins.json"
+    ],
+    "name": "3d-Skin-Layers",
+    "schemaVersion": 1,
+    "version": "1.12.0"
+  },
+  "nested": {
+    "META-INF/jars/TRansition-1.0.29-26.4-fabric-SNAPSHOT.jar": {
+      "fabric.mod.json": {
+        "authors": [
+          "tr7zw"
+        ],
+        "breaks": {
+          "tlskincape": "*"
+        },
+        "contact": {
+          "homepage": "https://github.com/tr7zw/TRansition",
+          "sources": "https://github.com/tr7zw/TRansition"
+        },
+        "custom": {
+          "modmenu": {
+            "badges": [
+              "library"
+            ],
+            "links": {
+              "modmenu.discord": "https://discord.gg/UdfNaDtbwb"
+            },
+            "parent": {
+              "description": "All of tr7zw's embedded library modules in one place!",
+              "icon": "tr_parent_icon.png",
+              "id": "tr7zw-api-parent",
+              "name": "tr7zw Library Modules"
+            },
+            "update_checker": false
+          }
+        },
+        "depends": {
+          "fabric-api": "*",
+          "minecraft": "~26.4"
+        },
+        "description": "Library to transition between Modloaders and Minecraft versions",
+        "entrypoints": {
+          "client": [
+            "dev.tr7zw.transition.ClientTRansitionMod"
+          ]
+        },
+        "icon": "icon.png",
+        "id": "transition",
+        "license": "MIT",
+        "mixins": [
+          "transition.mixins.json"
+        ],
+        "name": "TRansition",
+        "schemaVersion": 1,
+        "version": "1.0.29"
+      }
+    },
+    "META-INF/jars/TRender-1.0.18-26.4-fabric-SNAPSHOT.jar": {
+      "fabric.mod.json": {
+        "authors": [
+          "tr7zw"
+        ],
+        "breaks": {
+          "tlskincape": "*"
+        },
+        "contact": {
+          "homepage": "https://github.com/tr7zw/TRender",
+          "sources": "https://github.com/tr7zw/TRender"
+        },
+        "custom": {
+          "modmenu": {
+            "badges": [
+              "library"
+            ],
+            "links": {
+              "modmenu.discord": "https://discord.gg/UdfNaDtbwb"
+            },
+            "parent": {
+              "description": "All of tr7zw's embedded library modules in one place!",
+              "icon": "tr_parent_icon.png",
+              "id": "tr7zw-api-parent",
+              "name": "tr7zw Library Modules"
+            },
+            "update_checker": false
+          }
+        },
+        "depends": {
+          "fabric-api": "*",
+          "minecraft": "~26.4"
+        },
+        "description": "Multi version rendering library based on CottonMC LibGui",
+        "entrypoints": {
+          "client": [
+            "dev.tr7zw.trender.gui.impl.client.LibGuiClient"
+          ],
+          "modmenu": [
+            "dev.tr7zw.trender.gui.impl.modmenu.ModMenuSupport"
+          ]
+        },
+        "icon": "icon.png",
+        "id": "trender",
+        "license": "MIT",
+        "mixins": [
+          "trender.mixins.json"
+        ],
+        "name": "TRender",
+        "schemaVersion": 1,
+        "version": "1.0.18"
+      }
+    }
+  }
+}

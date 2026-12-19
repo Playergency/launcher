@@ -1,0 +1,32 @@
+// The pure core: Java 8 bytecode and API (--release 8), so Ornithe and older Fabric lines can reuse it.
+plugins {
+	id 'java-library'
+}
+
+dependencies {
+	testImplementation platform("org.junit:junit-bom:${rootProject.junit_version}")
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 8
+}
+
+// mod/build.sh art: PackArtTest writes the resource pack's PNGs instead of only comparing them.
+tasks.named('test') {
+	def packWrite = providers.gradleProperty('packWrite').getOrElse('')
+	inputs.property 'packWrite', packWrite
+	systemProperty 'playergency.packWrite', packWrite
+	inputs.files(fileTree('../fabric-26.3/src/main/resources/assets/playergency_pad/textures'))
+		.withPropertyName('packTextures')
+	// PackIconTest: every pack root's pack.png and the brand logo it is drawn from.
+	inputs.files('../fabric-26.3/src/main/resources/pack.png', '../../crates/pgl-app/assets/brand/logo-mark.svg')
+		.withPropertyName('packIcon').optional()
+	// OskScriptsTest: the on-screen keyboard's play-check scripts, written from the model.
+	inputs.files(fileTree('../../rig/measure/mc') { include 'osk_*.toml' }).withPropertyName('oskScripts')
+	// LayoutTest, PadPictureTest, PadArtTest: the layout tables, the words, and the launcher's pad pictures.
+	inputs.files('../layout.md').withPropertyName('layoutTable')
+	inputs.files(fileTree('../fabric-26.3/src/main/resources/assets/playergency_pad/lang')).withPropertyName('lang')
+	inputs.files(fileTree('../../crates/pgl-app/assets/pad')).withPropertyName('launcherPad')
+}

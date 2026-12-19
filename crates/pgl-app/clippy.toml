@@ -1,0 +1,12 @@
+# This file shadows the workspace's clippy.toml for pgl-app, so its two lines are repeated.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
+# The sign-in sequence (refresh, save the rotated token, verify, save) is pgl-core's alone:
+# the app calls only session::{auth_for, finish_login, sign_in_saved}, TokenStore::load and
+# TokenStore::clear. Tests seed an account through pgl_core::testing::save_account.
+disallowed-methods = [
+    { path = "pgl_core::auth::Auth::refresh", reason = "use pgl_core::session::sign_in_saved" },
+    { path = "pgl_core::auth::Auth::minecraft_session", reason = "use pgl_core::session::{finish_login, sign_in_saved}" },
+    { path = "pgl_core::tokens::TokenStore::save", reason = "only pgl_core::session saves an account" },
+]

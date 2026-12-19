@@ -1,0 +1,35 @@
+// Scans the built mod jar's class files (no class loading, no ArchUnit): the core stays free of Minecraft,
+// LWJGL and FFM and of Java above 8, and game.* keeps no static mutable state (split-screen readiness).
+plugins {
+	id 'java'
+}
+
+dependencies {
+	testImplementation platform("org.junit:junit-bom:${rootProject.junit_version}")
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 25
+}
+
+evaluationDependsOn(':fabric-26.3')
+def modJar = project(':fabric-26.3').tasks.named('jar')
+tasks.named('test') {
+	dependsOn modJar
+	inputs.files(modJar)
+	systemProperty 'pad.jar', modJar.get().archiveFile.get().asFile.absolutePath
+}
+
+// The old modules' pad pin rule and their words in the game's language (mod/legacy-src, pure: no game classes;
+// Words reads legacy-src's legacy_lang tables, so those resources too) are tested here, where the rest of
+// legacy-src (compiled only against a game's Feather names) stays out.
+def legacySrc = file('../legacy-src/java')
+sourceSets.test.java.srcDir legacySrc
+sourceSets.test.java.exclude { e -> e.file.toPath().startsWith(legacySrc.toPath()) && !e.isDirectory() && !(e.name in ['PadPin.java', 'Words.java', 'PlayLead.java']) }
+// PadPin reads the split pad file through core's PadFile (pure): that one core class too.
+def coreSplit = file('../core/src/main/java')
+sourceSets.test.java.srcDir coreSplit
+sourceSets.test.java.exclude { e -> e.file.toPath().startsWith(coreSplit.toPath()) && !e.isDirectory() && !(e.name in ['PadFile.java', 'Pad.java', 'StickConfig.java', 'Curve.java']) }
+sourceSets.test.resources.srcDir '../legacy-src/resources'

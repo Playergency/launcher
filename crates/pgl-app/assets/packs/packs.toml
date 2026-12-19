@@ -1,0 +1,194 @@
+# The ready packs of Gotowe paczki: Modrinth projects for Minecraft 26.4 with Fabric (moved from 26.3; the packs always follow the newest version and installed copies move
+# with them, pgl_core::packmove). Left out on 26.4 for want of a build that lists 26.4 on Modrinth, back in an update
+# when one comes: Voxy, AppleSkin, Shulker Box Tooltip (5.4.4+26.4 is tagged 26.3 only), FerriteCore, BetterF3
+# .
+# Each id was checked to have a 26.3 version for its loader (fabric; iris for shader packs)
+# through /v2/project/<id>/version. Order is install order: Iris before anything that needs Sodium, so Iris's
+# pinned Sodium build is the one installed; dependencies (Fabric API, Cloth Config) come with their projects.
+# `minecraft` and `loader` (fabric or vanilla) are what the pack's own instance is made on (multi-instance).
+# `kind`: mod, shader or resourcepack. `line`: the text card's one short line (at most 30 characters; Polish,
+# English). `chips`: a few key items for the text card (Polish, English); a real in-game
+# shot may come later as assets/packs/<id>.png (absent = the text card; packs v2: the AI pictures went).
+# `options`: options.txt lines written once, when the pack's game is first activated (never over a later change).
+# `shader_options`: the shader's own settings (Iris's shaderpacks/<file>.txt), written with the shader choice.
+# `settings`: mods' own settings, per file below the game folder (.json or .toml), per dotted key, the value a JSON or
+# TOML literal; written with every new pin set or choice, like the shader choice (pgl_core::packact).
+# `retired`: packs no longer shipped; an installed game of one becomes the player's own, keeping its title.
+# `pins`: the tested set, Modrinth version id per project id (dependencies included), installed where a pin fits;
+# written by `scripts/pack-bumps --write` (then `scripts/rig-pack-sets`: the rig's pack-<id> sets, suite sessions D, E, J) (the launcher's solver on Modrinth's newest compatible versions), checked
+# offline from assets/packs/fixtures/<version id>.json by library/packs.rs. Packs with Iris hold
+# the Sodium Iris's pinned build accepts (Sodium 0.9.2 with Iris 1.11.7; 0.9.3 breaks Iris <=1.12.0).
+# `betas`: the projects whose pinned version is Modrinth's beta (no release for the game), written with `pins`;
+# the pack's question says „beta”. Simple Voice Chat has only betas for Fabric 26.3.
+# assets/packs/version_types.json holds Modrinth's `version_type` of every pinned version (api.modrinth.com/v2/versions); the pinned-set test checks `betas` against it, so a pin change refreshes it in the same commit.
+# `shader`: the shader pack Iris uses, `resourcepacks`: the resource packs switched on, the highest priority (the
+# screen's top) first – both project ids of the pack's items, written into the game's settings on install and when
+# the pins change, never at other times (pgl_core::packact).
+# Every pack: our pad mod (launcher-owned, never an item here), Simple Voice Chat (our server
+# supports it) with Fabric API listed before it (voicechat breaks fabric-api <0.160.5+26.3; Modrinth lists no
+# required dependency). Packs v2: three packs; Complementary Unbound (realistic water, its default profile) in
+# Najlepsza grafika, Mellow (light, with its own water) in Płynne shadery.
+
+[[pack]]
+id = "shadery"
+minecraft = "26.4"
+loader = "fabric"
+pins = { 1bokaNcj = "w99BTmsz", 1eAoo2KR = "f3Fh91cl", 4I1XuqiY = "FkjrJvB8", 50dA9Sha = "xfE3qfr5", 5ZwdcRci = "VMPIPJjH", 9eGKb6K1 = "w85ffdYQ", 9s6osm5g = "k4CorR1W", AANobbMI = "Q5eO2uNw", BVzZfTc1 = "qAMhn3ui", Ha28R6CL = "5gm6MHc3", MPCX6s5C = "I7yBq24r", NNAgCjsB = "kPeEL9g4", NcUtCpym = "sWIT96Fv", P7dR8mSH = "QTMtwM7B", R6NEzAwj = "6R8q1g3h", Wb5oqrBJ = "yJAlTDN6", YL57xq9U = "ZPKMScvh", aC3cM3Vq = "pzdze2tj", eXts2L7r = "JQNA7QrS", gvQqBUqZ = "TeGISspc", mOgUt4GM = "hlDwy5VJ", nvQzSEkH = "b5M4b86v", r4GILswZ = "fP5oL5SI", w7ThoJFB = "4zz5dAAC", zV5r3pPn = "FkP6Rsat" }
+betas = ["9eGKb6K1", "mOgUt4GM"]
+shader = "R6NEzAwj"
+resourcepacks = ["50dA9Sha", "r4GILswZ"]
+title = ["Najlepsza grafika", "Best graphics"]
+description = ["Shadery, mapa, animacje i tekstury 64x – na mocny komputer.", "Shaders, a map, animations and 64x textures – for a strong PC."]
+line = ["Na mocny komputer", "For a strong PC"]
+# The heaviest pack (shaders, 64x textures, a far view) asks for a 4 GB heap: on machines with 12 GB or more (first set for Distant Horizons, which warned below 4 GB); below 12 GB the card says „Zalecane 16 GB RAM”
+# and the question suggests Płynne shadery (packs::short_of_ram).
+heap_floor_mb = 4096
+# Water reflections (the water „przeskakuje” when the camera turns).
+# Unbound's default is screen-space reflections: a reflected tree or shore that leaves the frame vanishes from the
+# water at once. World-space reflections only (traced through Complementary's voxel volume, which needs its colored
+# lighting; 256 = 128 blocks each way) follow the world, not the screen. TV PC 1080p: p50 223 → 177 FPS.
+# Voxy's far terrain had the shader's own Voxy programs (Complementary r5.10's VOXY defines); Voxy is out on 26.4.
+# Reflections at full resolution (Unbound's default is half): the half-resolution reflection's blocky edges shimmered
+# on the water whenever the camera turned (scripts/clip-flicker over the clip's pond: about half the shimmering
+# pixels gone, at about 0.2-0.5 ms a frame on an RX 9070 XT at 1600x900).
+shader_options = { COLORED_LIGHTING = "256", WORLD_SPACE_REFLECTIONS = "1", WORLD_SPACE_REF_MODE = "1", REFLECTION_RES = "1.0" }
+# Mods' settings (written with every new pin set or choice; pgl_core::packact::Activation::settings), from the TV PC's
+# split crash: Sodium 0.9.2 makes a no-error GL context
+# on Linux whatever its own Mesa workaround says, so an invalid texture bind kills the game in Mesa instead of being
+# a GL error (Distant Horizons' chat messages from its render thread were the likely trigger; Voxy replaced it).
+settings = { "config/sodium-options.json" = { "performance.use_no_error_g_l_context" = "false" } }
+# Distant Horizons' leftovers (Voxy replaced it; the strict sync removed its jar): its settings and
+# its per-world databases (DistantHorizons.sqlite with -shm/-wal in every dimension's data/, seen on the TV PC),
+# removed once with the activation, in the game folder and in each split player's folder (pgl_core::packact::
+# Activation::remove). Nothing else in a world folder is touched.
+remove = ["config/DistantHorizons.toml", "saves/*/dimensions/*/*/data/DistantHorizons.sqlite*"]
+chips = [["Shadery", "Mapa", "Animacje", "Tekstury 64x"], ["Shaders", "Map", "Animations", "64x textures"]]
+items = [
+  { id = "YL57xq9U", name = "Iris Shaders", kind = "mod" },
+  { id = "AANobbMI", name = "Sodium", kind = "mod" },
+  { id = "R6NEzAwj", name = "Complementary Unbound", kind = "shader" },
+  { id = "P7dR8mSH", name = "Fabric API", kind = "mod" },
+  { id = "BVzZfTc1", name = "Entity Texture Features", kind = "mod" },
+  { id = "4I1XuqiY", name = "Entity Model Features", kind = "mod" },
+  { id = "50dA9Sha", name = "Fresh Animations", kind = "resourcepack" },
+  { id = "r4GILswZ", name = "Faithful 64x", kind = "resourcepack" },
+  { id = "MPCX6s5C", name = "Not Enough Animations", kind = "mod" },
+  { id = "1eAoo2KR", name = "YetAnotherConfigLib", kind = "mod" },
+  { id = "w7ThoJFB", name = "Zoomify", kind = "mod" },
+  { id = "1bokaNcj", name = "Xaero's Minimap", kind = "mod" },
+  { id = "NcUtCpym", name = "Xaero's World Map", kind = "mod" },
+  { id = "nvQzSEkH", name = "Jade", kind = "mod" },
+  { id = "aC3cM3Vq", name = "Mouse Tweaks", kind = "mod" },
+  { id = "Wb5oqrBJ", name = "Chat Heads", kind = "mod" },
+  { id = "zV5r3pPn", name = "3D Skin Layers", kind = "mod" },
+  { id = "gvQqBUqZ", name = "Lithium", kind = "mod" },
+  { id = "5ZwdcRci", name = "ImmediatelyFast", kind = "mod" },
+  { id = "NNAgCjsB", name = "Entity Culling", kind = "mod" },
+  { id = "9s6osm5g", name = "Cloth Config API", kind = "mod" },
+  { id = "mOgUt4GM", name = "Mod Menu", kind = "mod" },
+  { id = "9eGKb6K1", name = "Simple Voice Chat", kind = "mod" },
+]
+
+[[pack]]
+id = "shadery-plynne"
+minecraft = "26.4"
+loader = "fabric"
+pins = { 1bokaNcj = "w99BTmsz", 5ZwdcRci = "VMPIPJjH", 9eGKb6K1 = "w85ffdYQ", 9s6osm5g = "k4CorR1W", AANobbMI = "Q5eO2uNw", BUxf36AP = "PBhzx8fG", NNAgCjsB = "kPeEL9g4", NcUtCpym = "sWIT96Fv", P7dR8mSH = "QTMtwM7B", Wb5oqrBJ = "yJAlTDN6", YL57xq9U = "ZPKMScvh", aC3cM3Vq = "pzdze2tj", eXts2L7r = "JQNA7QrS", gvQqBUqZ = "TeGISspc", mOgUt4GM = "hlDwy5VJ", nvQzSEkH = "b5M4b86v", zV5r3pPn = "FkP6Rsat" }
+betas = ["9eGKb6K1", "mOgUt4GM"]
+shader = "BUxf36AP"
+# Mellow (MIT; shaders.properties and lib/settings.glsl of v3.5.1): its defaults – Dynamic Shadows off, the FANCY
+# profile's flipped-image water reflections – plus Grass Shadows off, Shadow Filter Auto (3, its default), the
+# „Visually Vibrant” colour scheme (4) and Fancy temporal anti-aliasing (TAA_MODE 3; the default is off): without it
+# distant terrain and the water shimmer as the camera turns. Measured with scripts/clip-flicker on
+# rig/cine-mod/clips/shadery-plynne-flicker.toml: it cuts the shimmering pixels about four times on both. The
+# FABULOUS profile's keys, Denoise-only TAA with SMAA and Super Resolution did less; image sharpening on top adds
+# shimmer back; raytraced, untextured water changes the water's look, not the shimmer. Iris stores booleans as
+# `NAME=false` and keeps only non-default
+# values; the profile name is not written (Iris shows the one the keys match, here Custom).
+shader_options = { GRASS_SHADOWS = "false", SHADOW_FILTER = "3", COLOR_SCHEME = "4", TAA_MODE = "3" }
+options = { renderDistance = "8", simulationDistance = "6" }
+title = ["Płynne shadery", "Smooth shaders"]
+description = ["Lekkie shadery Mellow z piękną wodą – płynnie także na Steam Decku.", "Light Mellow shaders with beautiful water – smooth on the Steam Deck too."]
+line = ["Płynnie także na Steam Decku", "Smooth on the Steam Deck too"]
+chips = [["Shadery Mellow", "Mapa", "Steam Deck"], ["Mellow shaders", "Map", "Steam Deck"]]
+items = [
+  { id = "YL57xq9U", name = "Iris Shaders", kind = "mod" },
+  { id = "AANobbMI", name = "Sodium", kind = "mod" },
+  { id = "BUxf36AP", name = "Mellow", kind = "shader" },
+  { id = "P7dR8mSH", name = "Fabric API", kind = "mod" },
+  { id = "1bokaNcj", name = "Xaero's Minimap", kind = "mod" },
+  { id = "NcUtCpym", name = "Xaero's World Map", kind = "mod" },
+  { id = "nvQzSEkH", name = "Jade", kind = "mod" },
+  { id = "aC3cM3Vq", name = "Mouse Tweaks", kind = "mod" },
+  { id = "Wb5oqrBJ", name = "Chat Heads", kind = "mod" },
+  { id = "zV5r3pPn", name = "3D Skin Layers", kind = "mod" },
+  { id = "gvQqBUqZ", name = "Lithium", kind = "mod" },
+  { id = "5ZwdcRci", name = "ImmediatelyFast", kind = "mod" },
+  { id = "NNAgCjsB", name = "Entity Culling", kind = "mod" },
+  { id = "9s6osm5g", name = "Cloth Config API", kind = "mod" },
+  { id = "mOgUt4GM", name = "Mod Menu", kind = "mod" },
+  { id = "9eGKb6K1", name = "Simple Voice Chat", kind = "mod" },
+]
+
+[[pack]]
+id = "split"
+minecraft = "26.4"
+loader = "fabric"
+pins = { 1bokaNcj = "w99BTmsz", 51shyZVL = "cBIRPdu5", 5ZwdcRci = "VMPIPJjH", 9eGKb6K1 = "w85ffdYQ", 9s6osm5g = "k4CorR1W", AANobbMI = "Q5eO2uNw", NNAgCjsB = "kPeEL9g4", NcUtCpym = "sWIT96Fv", P7dR8mSH = "QTMtwM7B", Wb5oqrBJ = "yJAlTDN6", aC3cM3Vq = "pzdze2tj", eXts2L7r = "JQNA7QrS", gvQqBUqZ = "TeGISspc", mOgUt4GM = "hlDwy5VJ", nvQzSEkH = "b5M4b86v" }
+betas = ["51shyZVL", "9eGKb6K1", "mOgUt4GM"]
+title = ["Lekka", "Light"]
+description = ["Wygląd bez zmian: podzielony ekran, Steam Deck, słabsze komputery.", "The look unchanged: split screen, the Steam Deck, weaker PCs."]
+line = ["Na słabsze komputery", "For weaker PCs"]
+chips = [["Bez shaderów", "Mapa", "Podzielony ekran"], ["No shaders", "Map", "Split screen"]]
+items = [
+  { id = "AANobbMI", name = "Sodium", kind = "mod" },
+  { id = "gvQqBUqZ", name = "Lithium", kind = "mod" },
+  { id = "5ZwdcRci", name = "ImmediatelyFast", kind = "mod" },
+  { id = "NNAgCjsB", name = "Entity Culling", kind = "mod" },
+  { id = "51shyZVL", name = "More Culling", kind = "mod" },
+  { id = "9s6osm5g", name = "Cloth Config API", kind = "mod" },
+  { id = "P7dR8mSH", name = "Fabric API", kind = "mod" },
+  { id = "1bokaNcj", name = "Xaero's Minimap", kind = "mod" },
+  { id = "NcUtCpym", name = "Xaero's World Map", kind = "mod" },
+  { id = "nvQzSEkH", name = "Jade", kind = "mod" },
+  { id = "aC3cM3Vq", name = "Mouse Tweaks", kind = "mod" },
+  { id = "Wb5oqrBJ", name = "Chat Heads", kind = "mod" },
+  { id = "mOgUt4GM", name = "Mod Menu", kind = "mod" },
+  { id = "9eGKb6K1", name = "Simple Voice Chat", kind = "mod" },
+]
+
+# The VR pack: Vivecraft (LGPL-3.0, OpenVR through LWJGL; its jar carries the Fabric API
+# parts it needs and lwjgl-openvr natives for Linux x86_64/aarch64 and Windows) with Sodium, which Vivecraft supports
+# (its README; it carries Sodium mixins). Light on purpose: it also runs on the Steam Frame (aarch64). `vr = true`:
+# shown only in the Library's VR section, only with Ustawienia's „Wsparcie VR” on and an OpenVR runtime (SteamVR)
+# found (pgl_core::vr); our pad mod never goes in (Vivecraft binds the VR controllers itself) and split screen is not
+# offered. `pinned`: why the pack stays on its `minecraft` although the other packs follow the newest version; while it
+# is set no installed copy is moved (library::packs::pinned, packmove). Remove it with the bump to 26.4.
+[[pack]]
+id = "vr"
+minecraft = "26.3"
+loader = "fabric"
+vr = true
+pinned = "Vivecraft has no 26.4 build yet (26.3-1.3.19 of 10 Dec 2026 is its newest): the owner let the VR pack stay on 26.3 until it has one (13 Dec 2026)."
+pins = { AANobbMI = "WpLMZKBh", wGoQDPN5 = "CnGJjhJv" }
+title = ["VR", "VR"]
+description = ["Minecraft w goglach VR z Vivecraft: rozglądasz się głową, kopiesz i walczysz kontrolerami. Potrzebny SteamVR.", "Minecraft in a VR headset with Vivecraft: look around with your head, mine and fight with the controllers. Needs SteamVR."]
+line = ["Gogle VR i SteamVR", "A VR headset and SteamVR"]
+chips = [["Vivecraft", "Sodium", "Minecraft 26.3"], ["Vivecraft", "Sodium", "Minecraft 26.3"]]
+items = [
+  { id = "AANobbMI", name = "Sodium", kind = "mod" },
+  { id = "wGoQDPN5", name = "Vivecraft", kind = "mod" },
+]
+
+# Retired (packs v2): a game installed from one of these becomes the player's own, keeping its title.
+[[retired]]
+id = "wydajnosc"
+title = ["Wydajność", "Performance"]
+
+[[retired]]
+id = "deck"
+title = ["Steam Deck i pad", "Steam Deck and pad"]
+
+[[retired]]
+id = "vanilla-plus"
+title = ["Vanilla+", "Vanilla+"]

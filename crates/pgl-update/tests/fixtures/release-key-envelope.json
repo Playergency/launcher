@@ -1,0 +1,4 @@
+{
+  "manifest": "{\"format\":1,\"channel\":\"test\",\"version\":\"0.0.0-fixture\",\"min_from\":\"0.0.0\",\"target\":\"linux-x86_64\",\"url\":\"https://updates.example/b\",\"sha256\":\"51a1f05af85e342e3c849b47d387086476282d5f50dc240c19216d6edfb1eb5a\",\"size\":3,\"changelog\":{\"pl\":\"Próba\",\"en\":\"Fixture\"},\"published\":\"\"}",
+  "minisig": "untrusted comment: signature from the Playergency release key\nRUT4Q3YlABQqrxOBHeeZ4FNzkGilHJayIXrGI0Kn8m0JiqAAUch9IE/yuVhy8CETuPCe+p9LFdyGmTvHixT31UP+3jpqvu4V9gg=\ntrusted comment: timestamp:1796044752\tfile:fixture-manifest.json\nq/VD2SFNff4eK7kctaaN1/rFtsF/arB1di28Tq0mwfGZCs98XekkjSsbJRyFVOGfOoO3KFfbkx21ts2fSbgVBQ=="
+}

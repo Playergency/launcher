@@ -1,0 +1,278 @@
+[
+ {
+  "game_versions": [
+   "26.3"
+  ],
+  "loaders": [
+   "fabric"
+  ],
+  "environment": "client_only",
+  "id": "XhA2gbcw",
+  "project_id": "nJ2Rn3SV",
+  "author_id": "phFSAaar",
+  "featured": false,
+  "name": "3.4 [26.3]",
+  "version_number": "3.4",
+  "changelog": "# FPS Modpack 3.4\n\n- Updated to Minecraft 26.3",
+  "changelog_url": null,
+  "date_published": "2026-09-24T15:35:21.417905Z",
+  "downloads": 155031,
+  "version_type": "release",
+  "status": "listed",
+  "requested_status": null,
+  "files": [
+   {
+    "id": "dfj1hVrX",
+    "hashes": {
+     "sha512": "e276a939c2d5af54a6552168dd0f2ecc938bfbfa96e4a3bbe0c2d03afbb1e1b8317d2c47c886f14437626922a0b15ac04343d62a19a21c773e9e5acca0df6dc5",
+     "sha1": "fd7ab01c117616dc4c0bf6b70ee1bd0a428c5c59"
+    },
+    "url": "https://cdn.modrinth.com/data/nJ2Rn3SV/versions/XhA2gbcw/FPS%20Modpack.mrpack",
+    "filename": "FPS Modpack.mrpack",
+    "primary": true,
+    "size": 4701,
+    "file_type": null
+   }
+  ],
+  "dependencies": [
+   {
+    "version_id": "bAZQdGpg",
+    "project_id": "AANobbMI",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "ewg6u30j",
+    "project_id": "Bh37bMuy",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "bNnaTiuM",
+    "project_id": "P7dR8mSH",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "sSoXjAqP",
+    "project_id": "VSNURh3q",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "fg2uyxOW",
+    "project_id": "9s6osm5g",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "te2y9qZn",
+    "project_id": "PtjYWJkn",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "kyy7dbrZ",
+    "project_id": "mOgUt4GM",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "3MP9UR23",
+    "project_id": "5ZwdcRci",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "bAdKrpw8",
+    "project_id": "YL57xq9U",
+    "file_name": null,
+    "dependency_type": "embedded"
+   }
+  ]
+ },
+ {
+  "game_versions": [
+   "26.2"
+  ],
+  "loaders": [
+   "fabric"
+  ],
+  "environment": "client_only",
+  "id": "8pWEm3Fu",
+  "project_id": "nJ2Rn3SV",
+  "author_id": "phFSAaar",
+  "featured": false,
+  "name": "3.3 [26.2]",
+  "version_number": "3.3",
+  "changelog": "# FPS Modpack 3.3\n\n- Updated to Minecraft 26.2\n- Updated all mods",
+  "changelog_url": null,
+  "date_published": "2026-09-24T15:08:33.323914Z",
+  "downloads": 22587,
+  "version_type": "release",
+  "status": "listed",
+  "requested_status": null,
+  "files": [
+   {
+    "id": "gGs4IpP6",
+    "hashes": {
+     "sha512": "56d82111915c4b711edba06b72f64f282b521f742526fa8b6a2661d8a0ba586d807199b3da808bb86e41c78b5eee6b6b38f8ef18f3e7cdd397dcee7d5d15634f",
+     "sha1": "d3d5b898d08fe56c41e436e3546047b3b73a8e75"
+    },
+    "url": "https://cdn.modrinth.com/data/nJ2Rn3SV/versions/8pWEm3Fu/FPS%20Modpack.mrpack",
+    "filename": "FPS Modpack.mrpack",
+    "primary": true,
+    "size": 4693,
+    "file_type": null
+   }
+  ],
+  "dependencies": [
+   {
+    "version_id": "kGXOsmfx",
+    "project_id": "PtjYWJkn",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "pMWERcSu",
+    "project_id": "5ZwdcRci",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "gxZWWnKH",
+    "project_id": "YL57xq9U",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "ewUK83HI",
+    "project_id": "P7dR8mSH",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "nnz8j4Hu",
+    "project_id": "Bh37bMuy",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "WdLLrOzD",
+    "project_id": "mOgUt4GM",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "LmKTn6Yc",
+    "project_id": "VSNURh3q",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "xJZxADzI",
+    "project_id": "AANobbMI",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "Nv3xnWXd",
+    "project_id": "9s6osm5g",
+    "file_name": null,
+    "dependency_type": "embedded"
+   }
+  ]
+ },
+ {
+  "game_versions": [
+   "26.1.2"
+  ],
+  "loaders": [
+   "fabric"
+  ],
+  "environment": "client_only",
+  "id": "kedIKix5",
+  "project_id": "nJ2Rn3SV",
+  "author_id": "phFSAaar",
+  "featured": false,
+  "name": "3.2 [26.1.2]",
+  "version_number": "3.2",
+  "changelog": "",
+  "changelog_url": null,
+  "date_published": "2026-05-31T20:30:51.061660Z",
+  "downloads": 268896,
+  "version_type": "release",
+  "status": "listed",
+  "requested_status": null,
+  "files": [
+   {
+    "id": "yyH1SVa0",
+    "hashes": {
+     "sha512": "8056e311fcbc626fc3f5cf2dc1a16c7ae0e7f9066356f895966607992fe468280b130418d872773f9783d9787d63c6a73f2d9dada908a9f632bddededff04fef",
+     "sha1": "21dd48335a0a46cb7e9c4f69bea75f85b499843f"
+    },
+    "url": "https://cdn.modrinth.com/data/nJ2Rn3SV/versions/kedIKix5/FPS%20Modpack-3.2.mrpack",
+    "filename": "FPS Modpack-3.2.mrpack",
+    "primary": true,
+    "size": 5332,
+    "file_type": null
+   }
+  ],
+  "dependencies": [
+   {
+    "version_id": "lRuSLf0Y",
+    "project_id": "5ZwdcRci",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "p88Tf9YM",
+    "project_id": "Bh37bMuy",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "iFyIEVsG",
+    "project_id": "VSNURh3q",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "MwcLS51S",
+    "project_id": "YL57xq9U",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "GFM8zh9J",
+    "project_id": "9s6osm5g",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "p7gjPPpV",
+    "project_id": "mOgUt4GM",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "E1mjhYMF",
+    "project_id": "P7dR8mSH",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "1bz3AMCV",
+    "project_id": "PtjYWJkn",
+    "file_name": null,
+    "dependency_type": "embedded"
+   },
+   {
+    "version_id": "eRJU33Hp",
+    "project_id": "AANobbMI",
+    "file_name": null,
+    "dependency_type": "embedded"
+   }
+  ]
+ }
+]

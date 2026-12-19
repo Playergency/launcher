@@ -1,0 +1,11 @@
+// Minecraft 26.3 + Fabric 0.20.1: the shared 26.x game module (fabric-26.gradle) with 26.3's compat classes.
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+ext.game = project.findProperty('padGame26') ?: rootProject.minecraft_version
+ext.gameRange = '>=26.3-pre.3 <26.4-alpha'
+// Quilt Loader (0.29-0.31) provides Fabric Loader 0.19.5: the 26.3 jar asks for that, so it loads on Quilt as on Fabric
+// (the jar uses no Fabric Loader API newer than that – sessions).
+ext.loaderRange = '>=0.19.5'
+apply from: rootProject.file('fabric-26.gradle')

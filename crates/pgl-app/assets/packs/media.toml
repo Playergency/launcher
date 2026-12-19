@@ -1,0 +1,28 @@
+# The recommended packs' clips (scripts/pack-clips --write-media; do not edit by hand). Each file is served
+# from `base` under its `file` name (content-addressed) and checked against `sha256` before use; a
+# clip is shown for its pack; when none matches the pack's current version, its newest one (until reshot).
+base = "https://github.com/Playergency/launcher/releases/download/updates"
+
+[[clip]]
+pack = "shadery"
+minecraft = "26.4"
+seed = "-4574673692709112722"
+still = { file = "shadery-still-cce7065ca70f.png", sha256 = "cce7065ca70f3ec0816e12db61020f70d0badb02049581fac0b40f8d725cc9a0", bytes = 2230400 }
+tile = { file = "shadery-tile-90c9adf86cdd.webm", sha256 = "90c9adf86cddca593fc080dd8d2e1c729f7190f0960fa455d572960b117f9d7b", bytes = 2154661 }
+hero = { file = "shadery-hero-2a3c5b24fb7c.webm", sha256 = "2a3c5b24fb7cb1d7d4201e537103050125e01230cbc87796cc8f28bd1177e747", bytes = 22554095 }
+
+[[clip]]
+pack = "shadery-plynne"
+minecraft = "26.4"
+seed = "5526601570127519687"
+still = { file = "shadery-plynne-still-019e22f7d2d9.png", sha256 = "019e22f7d2d912a647f092bd8dc3efbe3f238fe3fb27cfde9926eff01e696c4e", bytes = 1552815 }
+tile = { file = "shadery-plynne-tile-76bb1218bddb.webm", sha256 = "76bb1218bddbadb04a3f17a5a499c14df562a5f854ad2284e997dba3e47f32c4", bytes = 2229629 }
+hero = { file = "shadery-plynne-hero-ce4d434e679b.webm", sha256 = "ce4d434e679b999655ffedcf848be20b900fa68f444bc85ffff0f95533b224ac", bytes = 13719203 }
+
+[[clip]]
+pack = "split"
+minecraft = "26.4"
+seed = "9064150133272194"
+still = { file = "split-still-fc5d8747f54a.png", sha256 = "fc5d8747f54a134a5b1467d27b6cf1c6aa5d9c622321eee26010d5cfa97c224e", bytes = 1861901 }
+tile = { file = "split-tile-0604c989e746.webm", sha256 = "0604c989e74610678ea38ec5e9e6a81cc88aed606dced8678a67759b90dc1c72", bytes = 2347515 }
+hero = { file = "split-hero-0aa5c054333f.webm", sha256 = "0aa5c054333f197dfa7be6ac2203b1a77b43170db2a21df67461468d720d8ac6", bytes = 22367921 }

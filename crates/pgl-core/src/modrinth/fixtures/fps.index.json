@@ -1,0 +1,147 @@
+{
+    "formatVersion": 1,
+    "game": "minecraft",
+    "versionId": "3.4",
+    "name": "FPS Modpack",
+    "files": [
+        {
+            "path": "mods/ImmediatelyFast-Fabric-1.17.1+26.3.jar",
+            "hashes": {
+                "sha1": "f565bbeb201f2305e81761429d3f1f47e1c3a321",
+                "sha512": "8e139589fd995bce3d485a34d92a07243964212f7ed2e4fc2f6de5b9a74d0f59b03252e7ce40c64e006cf3e21bed5de27b830d33ef048b286e041f6178ad8428"
+            },
+            "env": {
+                "client": "required",
+                "server": "unsupported"
+            },
+            "downloads": [
+                "https://cdn.modrinth.com/data/5ZwdcRci/versions/3MP9UR23/ImmediatelyFast-Fabric-1.17.1%2B26.3.jar"
+            ],
+            "fileSize": 99586
+        },
+        {
+            "path": "mods/c2me-fabric-mc26.3-0.4.2-alpha.0.88.jar",
+            "hashes": {
+                "sha1": "f70cc0b389a080e740ac40f9bd23803c6e07fad3",
+                "sha512": "bb741d118c88ea6d9577fed1affacc1f1f0a7b725a619ee933437cc5e403c8f1474a708ab9bd402d154efde3ce66ef4d83ed950c0cf4f7dc656e525837239226"
+            },
+            "env": {
+                "client": "required",
+                "server": "required"
+            },
+            "downloads": [
+                "https://cdn.modrinth.com/data/VSNURh3q/versions/sSoXjAqP/c2me-fabric-mc26.3-0.4.2-alpha.0.88.jar"
+            ],
+            "fileSize": 3950102
+        },
+        {
+            "path": "mods/cloth-config-fabric-26.3.159.jar",
+            "hashes": {
+                "sha1": "9a5cce069380a2047250831dcb19f4ef1b15872d",
+                "sha512": "8924e19d41845096724fa10f3717bc51964a0edbbbcad0ff1e6c6187a398b08f356e49579a657c2dc44a7f92e3850771f3ca70bf8c1f654de60425163b91dbb1"
+            },
+            "env": {
+                "client": "required",
+                "server": "required"
+            },
+            "downloads": [
+                "https://cdn.modrinth.com/data/9s6osm5g/versions/fg2uyxOW/cloth-config-fabric-26.3.159.jar"
+            ],
+            "fileSize": 1135009
+        },
+        {
+            "path": "mods/fabric-api-0.161.0+26.3.jar",
+            "hashes": {
+                "sha1": "53f9ee02c3702734d90520aa8c9719bf0e1c8d4f",
+                "sha512": "ed6b2586d6fde11fde8472f5a527c51e99b67026e46f94d4bfd85e7e28ce5ee299173ee16ad576ceb51f39f98d30a811086a6deb1a86a524859cc16e12da109d"
+            },
+            "env": {
+                "client": "required",
+                "server": "required"
+            },
+            "downloads": [
+                "https://cdn.modrinth.com/data/P7dR8mSH/versions/bNnaTiuM/fabric-api-0.161.0%2B26.3.jar"
+            ],
+            "fileSize": 2620967
+        },
+        {
+            "path": "mods/iris-fabric-1.11.6+mc26.3.jar",
+            "hashes": {
+                "sha1": "63493cf8c58754bf6b9db297b895aeb17393e4df",
+                "sha512": "cd0fdc5a275a851b3d72e3e699c957671f293f5c87951736ad83adcdabaa58f533e9791110a227c7817b312269c32c063121b183a39d8c11a22e55d2c76cdb25"
+            },
+            "env": {
+                "client": "optional",
+                "server": "unsupported"
+            },
+            "downloads": [
+                "https://cdn.modrinth.com/data/YL57xq9U/versions/bAdKrpw8/iris-fabric-1.11.6%2Bmc26.3.jar"
+            ],
+            "fileSize": 2849091
+        },
+        {
+            "path": "mods/modmenu-21.0.0.jar",
+            "hashes": {
+                "sha1": "66ec40f1cd0c037ddca2b5fc6b4b976d479c18e8",
+                "sha512": "588c0c557963f4778572ee81bfafc190b332c26d5926c5fe7e3e1614dcf8e14f58e3bc80a97694521dd05907e9753a7c8575048ea769e4dbf40a3db74a4e2606"
+            },
+            "env": {
+                "client": "required",
+                "server": "unsupported"
+            },
+            "downloads": [
+                "https://cdn.modrinth.com/data/mOgUt4GM/versions/kyy7dbrZ/modmenu-21.0.0.jar"
+            ],
+            "fileSize": 856779
+        },
+        {
+            "path": "mods/reeses-sodium-options-fabric-2.2.4+mc26.3.jar",
+            "hashes": {
+                "sha1": "19cc0e4fb99a65daeca20214d3e140f23eddd8ac",
+                "sha512": "02cc939b7620b92dcfa4308ec04bdaaec85f9bcc0cf73815e79cae09bd5a600bc329b8396ff62157fc5343eaf50de2563bdf365ca17d6696342f96792125bbfc"
+            },
+            "env": {
+                "client": "required",
+                "server": "unsupported"
+            },
+            "downloads": [
+                "https://cdn.modrinth.com/data/Bh37bMuy/versions/ewg6u30j/reeses-sodium-options-fabric-2.2.4%2Bmc26.3.jar"
+            ],
+            "fileSize": 245281
+        },
+        {
+            "path": "mods/sodium-extra-fabric-0.9.4+mc26.3.jar",
+            "hashes": {
+                "sha1": "ff2056f222b751fe161123e71e55afd5b2f41da4",
+                "sha512": "a2e8d8416a556b7a351460a06407119eaba62f06636377001720bbda9b797dc881b2bb4528fb75a0459fee34475db529858633b6b86b545a72d0f13cf3c2b7bb"
+            },
+            "env": {
+                "client": "required",
+                "server": "unsupported"
+            },
+            "downloads": [
+                "https://cdn.modrinth.com/data/PtjYWJkn/versions/te2y9qZn/sodium-extra-fabric-0.9.4%2Bmc26.3.jar"
+            ],
+            "fileSize": 465553
+        },
+        {
+            "path": "mods/sodium-fabric-0.9.2+mc26.3.jar",
+            "hashes": {
+                "sha1": "9acfe851e36f4fb27d7c5baa224e8bd4e0334283",
+                "sha512": "f3f260f204b8ce5e8777c2c73f537956755ec61f3817b0b78b5e5568e8aa40f14891f146475075109747665c7c88a45ca0ca9a8df3c68d79c58ecdaa8d8c4b93"
+            },
+            "env": {
+                "client": "required",
+                "server": "unsupported"
+            },
+            "downloads": [
+                "https://cdn.modrinth.com/data/AANobbMI/versions/bAZQdGpg/sodium-fabric-0.9.2%2Bmc26.3.jar"
+            ],
+            "fileSize": 1908068
+        }
+    ],
+    "dependencies": {
+        "fabric-loader": "0.19.5",
+        "minecraft": "26.3"
+    }
+}

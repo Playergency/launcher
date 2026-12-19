@@ -1,0 +1,6 @@
+# Written by mod/neoforge-26.4/build.sh --lock: the NeoForge 26.4 Playergency Pad jar that pgl-core embeds.
+version = "0.1.0"
+minecraft = "26.4"
+loader = "26.4.0.21-beta"
+file = "playergency-pad-0.1.0+neoforge-26.4.jar"
+sha256 = "f787417cb6b18f233d635083c90ca037f82dac4ae103357a0e5ff7e2b3f51a41"

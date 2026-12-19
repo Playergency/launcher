@@ -1,0 +1,58 @@
+# The split screen's nested compositor (flatpak proof): sway on wlroots' X11 backend tiles the
+# players' gamescopes at fixed rectangles (IPC criteria by pid). No Xwayland in sway: the players' gamescopes are
+# Wayland clients; each gamescope brings its own Xwayland for its game.
+name: sway
+buildsystem: meson
+config-opts:
+  - -Dswaybar=false
+  - -Dswaynag=false
+  - -Dtray=disabled
+  - -Dgdk-pixbuf=disabled
+  - -Dman-pages=disabled
+  - -Ddefault-wallpaper=false
+  - -Dfish-completions=false
+  - -Dzsh-completions=false
+  - -Dbash-completions=false
+sources:
+  - type: git
+    url: https://github.com/swaywm/sway.git
+    tag: '1.12'
+cleanup:
+  - /share/wayland-sessions
+  - /share/backgrounds
+  - /etc/sway
+modules:
+  - name: json-c
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DBUILD_STATIC_LIBS=OFF
+      - -DBUILD_TESTING=OFF
+      - -DDISABLE_EXTRA_LIBS=ON
+      - -DBUILD_APPS=OFF
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    sources:
+      - type: git
+        url: https://github.com/json-c/json-c.git
+        tag: json-c-0.18-20240915
+    cleanup:
+      - /include
+      - /lib/pkgconfig
+      - /lib/cmake
+  - name: wlroots
+    buildsystem: meson
+    config-opts:
+      - -Dbackends=x11
+      - -Dxwayland=disabled
+      - -Dsession=disabled
+      - -Drenderers=gles2,vulkan
+      - -Dallocators=gbm
+      - -Dexamples=false
+      - -Dcolor-management=disabled
+      - -Dlibliftoff=disabled
+    sources:
+      - type: git
+        url: https://gitlab.freedesktop.org/wlroots/wlroots.git
+        tag: 0.20.2
+    cleanup:
+      - /include
+      - /lib/pkgconfig

@@ -1,0 +1,157 @@
+{
+ "hits": [
+  {
+   "title": "Fabulously Optimized",
+   "slug": "fabulously-optimized",
+   "project_id": "1KVo5zza",
+   "author": "robotkoer",
+   "description": "Beautiful graphics, speedy performance and familiar features in a simple package. Wilderness Bound beta!",
+   "icon_url": "https://cdn.modrinth.com/data/1KVo5zza/d8152911f8fd5d7e9a8c499fe89045af81fe816e_96.webp",
+   "downloads": 19716334,
+   "project_type": "modpack",
+   "categories": [
+    "fabric",
+    "lightweight",
+    "multiplayer",
+    "optimization"
+   ],
+   "display_categories": [
+    "lightweight",
+    "multiplayer",
+    "optimization"
+   ],
+   "versions": [
+    "26.1.2",
+    "26.2",
+    "26.3"
+   ],
+   "gallery": [
+    "https://cdn.modrinth.com/data/1KVo5zza/images/ce41746dbf8f3d2a9661875c18b5667778233ccf_350.webp",
+    "https://cdn.modrinth.com/data/1KVo5zza/images/044a5b9cb85394be95656a1ebcfe135466420da9.png",
+    "https://cdn.modrinth.com/data/1KVo5zza/images/9d5ddd3392ce89295caa1030ca930f71f5c6b49a_350.webp",
+    "https://cdn.modrinth.com/data/1KVo5zza/images/f9168d6fa21a53865de8e86a1e730f3bd32a4371_350.webp",
+    "https://cdn.modrinth.com/data/1KVo5zza/images/d37b5277d1309c51d4d032543dded49f6c805b76_350.webp",
+    "https://cdn.modrinth.com/data/1KVo5zza/images/486ccc239c9e54f93ecbd2fb258d96d19a1d572b_350.webp",
+    "https://cdn.modrinth.com/data/1KVo5zza/images/61f57fc2b1791edc74232d70fe1079ef89a70247_350.webp",
+    "https://cdn.modrinth.com/data/1KVo5zza/images/12d6802eeb5e0114b75624be4ae3cd062fe4634a_350.webp"
+   ],
+   "featured_gallery": "https://cdn.modrinth.com/data/1KVo5zza/images/38f70f307f1a0b17d8ed4526d1636317e8c12d1d_350.webp",
+   "latest_version": "KARNmH1O",
+   "date_modified": "2026-11-29T12:16:40.081583+00:00",
+   "client_side": "required",
+   "server_side": "unsupported"
+  },
+  {
+   "title": "Fresh & Smooth",
+   "slug": "fresh-smooth",
+   "project_id": "ICQPO4fX",
+   "author": "EnderPacks",
+   "description": "Making Minecraft As Animated, and As Fresh As possible while remaining fully client-based (similar to Actions & Stuff pack)",
+   "icon_url": "https://cdn.modrinth.com/data/ICQPO4fX/695efeeb8691d1e5d2a44729563b11d8f55d075a_96.webp",
+   "downloads": 1590488,
+   "project_type": "modpack",
+   "categories": [
+    "adventure",
+    "fabric",
+    "lightweight",
+    "multiplayer",
+    "neoforge",
+    "optimization"
+   ],
+   "display_categories": [
+    "adventure",
+    "lightweight",
+    "optimization"
+   ],
+   "versions": [
+    "26.1.2",
+    "26.2",
+    "26.3"
+   ],
+   "gallery": [
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/9e54f2a4dce3a95f2890246e8eafa01adae2ffb9.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/decdada4c3600486239d7e4a4b0f9280f9b54c26.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/3cd751d9250d71b127d716da6279640a832b3b12.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/3f80ec51717dce5f9f525a3a74a6285e7f1405ab_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/bdd675b75a4e8f2e47d3b1af6e759459ab9a74bb_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/86d5ba7aa4c07520ae10ccaec1a3a193f0e8333c_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/66c822fa757fe9ad7d1532e4cc241f671c9668eb_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/e35b95b43c71b46419a10d7d12a3797bc83f78e3_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/f88b4285a5e66d166964ad3393a3a5f7271912ca_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/53e7ba330042d31149f38c28370795498d72ddfe.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/d1c20fc0c9b20bd9984c819163ebf1d23b0091fd.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/e23911d88c792063c2525777dd59a170af0d7040.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/671d6af591a737bfcad52a57302f3854a69b0bc5.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/b90936300d4384f49fdb6e85341fe98d00d56eca_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/f095f4013023ead0209ff87b91ada2ce84fe78f1.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/4d44ec0a9733a8d9cdfc49f8b7fde589b04dbfb6.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/737fa30097d2dd312320ab2c5bbe70cf19220fdd.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/7f40e039cfc1d51333130e1df5711e9aa6b8c177_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/a80026ea2a90473d110432b070080090ec954e03_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/142f3f5559e336562dd33e09bc9524abd940621a_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/555940a894488f10a76f761f469c0917ab0b65fe_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/0b564991847a87f70213c62cf4e41dd7a78ea6a2_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/b8dbb2cb714392a20c23d198bc5e2d5c131eed2d_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/832a408abc020042f04bd134c0c54e7fe728d8bd_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/baf2d3052f688590d3d8b83ab3ae5609393ceb57_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/5359a4b5a7c79e40aa6e1a26f43795c3f943fbc8.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/dbb6673907741870dd66e00e31f3f127073f46d6_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/3abb9d277583885631bd4ddbc529e9758b2398ce.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/de0031a117a291a06359fae81ce2eb62c7a50de7_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/a960aa0ae0ec4d90f652c3b286b3f4daf6c35848_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/bd8b33875c4e1828f7c6726b5d65a9ff114c8296.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/aa04dee008400c316c8cd9ab8e514de215ee81f2_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/186a561425ca6df7033cc4f67f47cd91bf1341a5.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/d839432dd2a4d5aa1c6967a7d698dd18d2b42803.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/26b28169e08b06effe28b2ab9b2bded27c4ce764.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/e865b8c1c4bd4d00f7dae0d80c77c9674473a9ae.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/a514e776e2d0d5ba2c22a321c6fa7a892854b150_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/167410d87100c0130d72db6ad95beab6b6134500.gif",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/1f37415406f97cf1db33c8e5dc37cc07e1297ade_350.webp",
+    "https://cdn.modrinth.com/data/ICQPO4fX/images/0b7f3b3194856a92ea6ade3d2f370a5ca465f1f4.gif"
+   ],
+   "featured_gallery": "https://cdn.modrinth.com/data/ICQPO4fX/images/e1efdf4cb9091259da01cb198dc48f6d95c359af.gif",
+   "latest_version": "v7dxXdWE",
+   "date_modified": "2026-11-24T16:45:38.305951+00:00",
+   "client_side": "required",
+   "server_side": "unsupported"
+  },
+  {
+   "title": "Create+",
+   "slug": "create_plus",
+   "project_id": "t1tOiUHZ",
+   "author": "Sshmoob",
+   "description": "A simple, optimized, Vanilla+ pack, with the special exception of Create (and its addons). Now with Create: Aeronautics!",
+   "icon_url": "https://cdn.modrinth.com/data/t1tOiUHZ/02e664d639c9ad8fed670148dbcc22a26d59e992_96.webp",
+   "downloads": 1534207,
+   "project_type": "modpack",
+   "categories": [
+    "adventure",
+    "forge",
+    "lightweight",
+    "multiplayer",
+    "neoforge",
+    "optimization",
+    "technology"
+   ],
+   "display_categories": [
+    "lightweight",
+    "multiplayer",
+    "technology"
+   ],
+   "versions": [
+    "1.19.2",
+    "1.21.1"
+   ],
+   "gallery": [],
+   "featured_gallery": null,
+   "latest_version": "BSg2ZS8u",
+   "date_modified": "2026-06-15T00:34:52.138582+00:00",
+   "client_side": "required",
+   "server_side": "required"
+  }
+ ],
+ "offset": 0,
+ "limit": 3,
+ "total_hits": 1081
+}

@@ -1,0 +1,43 @@
+{
+  "fabric.mod.json": {
+    "authors": [
+      "dzwdz",
+      "Fourmisain"
+    ],
+    "contact": {
+      "sources": "https://github.com/dzwdz/chat_heads"
+    },
+    "custom": {
+      "modupdater": {
+        "projectID": 407206,
+        "strategy": "curseforge"
+      }
+    },
+    "depends": {
+      "fabricloader": ">=0.20.1",
+      "minecraft": "26.4"
+    },
+    "description": "See who are you chatting with!\nThis mod adds player heads next to their chat messages.",
+    "entrypoints": {
+      "client": [
+        "dzwdz.chat_heads.fabric.ChatHeadsFabric"
+      ],
+      "modmenu": [
+        "dzwdz.chat_heads.fabric.config.ModMenuImpl"
+      ]
+    },
+    "environment": "client",
+    "icon": "assets/chat_heads/icon.png",
+    "id": "chat_heads",
+    "license": "MPL-2.0",
+    "mixins": [
+      "chat_heads.mixins.json"
+    ],
+    "name": "Chat Heads",
+    "schemaVersion": 1,
+    "suggests": {
+      "cloth-config": "*"
+    },
+    "version": "1.3.4"
+  }
+}

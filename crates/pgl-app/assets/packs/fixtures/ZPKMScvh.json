@@ -1,0 +1,244 @@
+{
+  "fabric.mod.json": {
+    "accessWidener": "iris.accesswidener",
+    "authors": [
+      "coderbot",
+      "IMS212",
+      "Justsnoopy30",
+      "FoundationGames"
+    ],
+    "breaks": {
+      "batchedentityrendering": "*",
+      "bedrockwaters": "<=1.6.0",
+      "canvas": "*",
+      "colormatic": "<=3.0.0",
+      "distanthorizons": "<=3.3.4",
+      "embeddium": "*",
+      "immersive_portals": "<=1.4.2",
+      "iris-explorer": "*",
+      "optifabric": "*",
+      "originsenhanced": "<=1.3.2",
+      "physicsmod": "<=3.0.13",
+      "super_resolution": "<=0.9.2-alpha.2",
+      "worldeditcui": "<1.18.1"
+    },
+    "contact": {
+      "homepage": "https://github.com/IrisShaders/Iris",
+      "issues": "https://github.com/IrisShaders/Iris/issues",
+      "sources": "https://github.com/IrisShaders/Iris.git"
+    },
+    "custom": {
+      "loom:injected_interfaces": {
+        "com/mojang/blaze3d/pipeline/RenderTarget": [
+          "net/irisshaders/iris/mixinterface/RenderTargetInterface"
+        ],
+        "com/mojang/renderpearl/api/commands/RenderPass": [
+          "net/irisshaders/iris/mixinterface/RenderPassInterface"
+        ],
+        "com/mojang/renderpearl/api/textures/GpuTexture": [
+          "net/irisshaders/iris/mixinterface/GpuTextureInterface"
+        ],
+        "com/mojang/renderpearl/backend/api/RenderPassBackend": [
+          "net/irisshaders/iris/mixinterface/RenderPassInterface"
+        ],
+        "net/minecraft/client/renderer/ItemInHandRenderer": [
+          "net/irisshaders/iris/mixinterface/ItemInHandInterface"
+        ],
+        "net/minecraft/client/renderer/rendertype/RenderType": [
+          "net/irisshaders/iris/mixinterface/RenderTypeInterface"
+        ]
+      },
+      "mc-publish": {
+        "loaders": [
+          "fabric",
+          "quilt"
+        ]
+      },
+      "sodium:options": {
+        "mixin.features.render.world.sky": false
+      }
+    },
+    "depends": {
+      "fabricloader": ">=0.19.0",
+      "sodium": [
+        ">=0.9.3-"
+      ]
+    },
+    "description": "A modern shaders mod for Minecraft intended to be compatible with existing OptiFine shader packs",
+    "entrypoints": {
+      "modmenu": [
+        "net.irisshaders.iris.compat.modmenu.ModMenuIntegration"
+      ],
+      "sodium:config_api_user": [
+        "net.irisshaders.iris.compat.sodium.config.IrisConfig"
+      ]
+    },
+    "environment": "client",
+    "icon": "assets/iris/textures/gui/iris-logo.png",
+    "id": "iris",
+    "jars": [
+      {
+        "file": "META-INF/jars/antlr4-runtime-4.13.1.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-api-base-2.1.2+59cb0b3ba2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-key-mapping-api-v1-2.1.4+43822102a2.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-screen-api-v1-6.0.8+766e951ba2.jar"
+      },
+      {
+        "file": "META-INF/jars/glsl-transformer-3.0.0-pre3.jar"
+      },
+      {
+        "file": "META-INF/jars/jcpp-1.4.14.jar"
+      }
+    ],
+    "license": "LGPL-3.0-only",
+    "mixins": [
+      "mixins.iris.json",
+      "mixins.iris.fabric.json",
+      "mixins.iris.vertexformat.json",
+      "mixins.iris.bettermipmaps.json",
+      "mixins.iris.compat.sodium.json",
+      "mixins.iris.compat.dh.json",
+      "mixins.iris.fixes.maxfpscrash.json"
+    ],
+    "name": "Iris",
+    "schemaVersion": 1,
+    "version": "1.12.4+mc26.4"
+  },
+  "nested": {
+    "META-INF/jars/antlr4-runtime-4.13.1.jar": {
+      "fabric.mod.json": {
+        "custom": {
+          "fabric-loom:generated": true
+        },
+        "id": "org_antlr_antlr4-runtime",
+        "name": "antlr4-runtime",
+        "schemaVersion": 1,
+        "version": "4.13.1"
+      }
+    },
+    "META-INF/jars/fabric-api-base-2.1.2+59cb0b3ba2.jar": {
+      "fabric.mod.json": {
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Contains the essentials for Fabric API modules.",
+        "environment": "*",
+        "icon": "assets/fabric-api-base/icon.png",
+        "id": "fabric-api-base",
+        "license": "Apache-2.0",
+        "name": "Fabric API Base",
+        "schemaVersion": 1,
+        "version": "2.1.2+59cb0b3ba2"
+      }
+    },
+    "META-INF/jars/fabric-key-mapping-api-v1-2.1.4+43822102a2.jar": {
+      "fabric.mod.json": {
+        "accessWidener": "fabric-key-mapping-api-v1.classtweaker",
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabric-screen-api-v1": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Key Mapping registry API.",
+        "entrypoints": {
+          "client": [
+            "net.fabricmc.fabric.impl.client.keymapping.KeyMappingClientInitializer"
+          ]
+        },
+        "environment": "client",
+        "icon": "assets/fabric-key-mapping-api-v1/icon.png",
+        "id": "fabric-key-mapping-api-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-key-mapping-api-v1.mixins.json"
+        ],
+        "name": "Fabric Key Mapping API (v1)",
+        "schemaVersion": 1,
+        "version": "2.1.4+43822102a2"
+      }
+    },
+    "META-INF/jars/fabric-screen-api-v1-6.0.8+766e951ba2.jar": {
+      "fabric.mod.json": {
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Adds screen related hooks.",
+        "environment": "client",
+        "icon": "assets/fabric-screen-api-v1/icon.png",
+        "id": "fabric-screen-api-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-screen-api-v1.mixins.json"
+        ],
+        "name": "Fabric Screen API (v1)",
+        "schemaVersion": 1,
+        "version": "6.0.8+766e951ba2"
+      }
+    },
+    "META-INF/jars/glsl-transformer-3.0.0-pre3.jar": {
+      "fabric.mod.json": {
+        "custom": {
+          "fabric-loom:generated": true
+        },
+        "id": "io_github_douira_glsl-transformer",
+        "name": "glsl-transformer",
+        "schemaVersion": 1,
+        "version": "3.0.0-pre3"
+      }
+    },
+    "META-INF/jars/jcpp-1.4.14.jar": {
+      "fabric.mod.json": {
+        "custom": {
+          "fabric-loom:generated": true
+        },
+        "id": "org_anarres_jcpp",
+        "name": "jcpp",
+        "schemaVersion": 1,
+        "version": "1.4.14"
+      }
+    }
+  }
+}

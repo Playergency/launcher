@@ -1,0 +1,22 @@
+Nov 27, 2026 2:43:34 AM net.minecraft.launchwrapper.LogWrapper log
+INFO: Using tweak class name net.minecraft.launchwrapper.VanillaTweaker
+Nov 27, 2026 2:43:34 AM net.minecraft.launchwrapper.LogWrapper log
+INFO: Launching wrapped minecraft
+16 achievements
+151 recipes
+Turning of ImageIO disk-caching
+Loading current icons for window from: /rig/home/minecraft/resources/icons/icon_16x16.png and /rig/home/minecraft/resources/icons/icon_32x32.png
+Setting gameDir to: /rig/home/minecraft
+Nov 27, 2026 2:43:35 AM net.java.games.input.DefaultControllerEnvironment getControllers
+INFO: Loading: net.java.games.input.LinuxEnvironmentPlugin
+java.lang.NullPointerException
+
+Starting up SoundSystem...
+Initializing LWJGL OpenAL
+    (The LWJGL binding of OpenAL.  For more information, see http://www.lwjgl.org)
+AL lib: (EE) alsa_open_playback: Could not open playback device 'default': Host is down
+[ALSOFT] (EE) Failed to connect PipeWire event context (errno: 112)
+Error in class 'LibraryLWJGLOpenAL'
+    Unable to initialize OpenAL.  Probable cause: OpenAL not supported.
+    ERROR MESSAGE:
+        Could not locate OpenAL library.

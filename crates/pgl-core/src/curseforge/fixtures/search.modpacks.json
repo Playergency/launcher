@@ -1,0 +1,76 @@
+{
+ "data": [
+  {
+   "id": 100001,
+   "name": "Sample Pack",
+   "slug": "sample-pack",
+   "summary": "A made-up test modpack.",
+   "links": {
+    "websiteUrl": "https://www.curseforge.com/minecraft/modpacks/sample-pack"
+   },
+   "logo": {
+    "thumbnailUrl": "https://media.forgecdn.net/avatars/thumbnails/300/1/256/256/100001.png",
+    "url": "https://media.forgecdn.net/avatars/300/1/100001.png"
+   },
+   "authors": [
+    {
+     "name": "example-author"
+    }
+   ],
+   "downloadCount": 5000,
+   "classId": 4471,
+   "allowModDistribution": true,
+   "latestFilesIndexes": [
+    {
+     "gameVersion": "26.4",
+     "fileId": 200103,
+     "modLoader": 4
+    },
+    {
+     "gameVersion": "26.3",
+     "fileId": 200102,
+     "modLoader": 4
+    },
+    {
+     "gameVersion": "26.2",
+     "fileId": 200101,
+     "modLoader": 4
+    }
+   ]
+  },
+  {
+   "id": 100002,
+   "name": "Another Pack",
+   "slug": "another-pack",
+   "summary": "A second made-up test modpack.",
+   "links": {
+    "websiteUrl": "https://www.curseforge.com/minecraft/modpacks/another-pack"
+   },
+   "logo": {
+    "thumbnailUrl": "https://media.forgecdn.net/avatars/thumbnails/300/2/256/256/100002.png",
+    "url": "https://media.forgecdn.net/avatars/300/2/100002.png"
+   },
+   "authors": [
+    {
+     "name": "other-author"
+    }
+   ],
+   "downloadCount": 500,
+   "classId": 4471,
+   "allowModDistribution": true,
+   "latestFilesIndexes": [
+    {
+     "gameVersion": "26.3",
+     "fileId": 200201,
+     "modLoader": 4
+    }
+   ]
+  }
+ ],
+ "pagination": {
+  "index": 0,
+  "pageSize": 2,
+  "resultCount": 2,
+  "totalCount": 67
+ }
+}
