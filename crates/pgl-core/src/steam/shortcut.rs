@@ -1,5 +1,5 @@
 //! Our entry in Steam's `shortcuts.vdf`: the appid, finding and updating the entry in place,
-//! and writing it plus the library artwork on the Steam account signed in last (`loginusers::targets`).
+//! and writing it plus the library artwork on every Steam account of the device (`loginusers::targets`).
 
 use super::install::{InstallKind, SteamInstall, user_dirs};
 use super::vdf::{MAX_INPUT, Shortcuts, Value, VdfError};
@@ -574,9 +574,8 @@ pub enum UserProblem {
     Io(String),
 }
 
-/// Writes our shortcut and artwork on each account folder of `accounts`. `Full` makes an entry, so its caller passes
-/// only the account signed in last (`loginusers::targets`), never every account of the install: on a shared PC the
-/// others are other people's. `ArtworkOnly` touches only an account that has our entry, so it may be given every
+/// Writes our shortcut and artwork on each account folder of `accounts`. `Full` makes an entry; its caller passes
+/// every account of the native installs (`loginusers::targets`). `ArtworkOnly` touches only an account that has our entry, so it may be given every
 /// account (`loginusers::all_accounts`; an older launcher wrote to all of them). A Flatpak Steam's folders are never
 /// passed. The caller must make sure Steam is not running for `Full`
 /// (`steam_running`): Steam rewrites `shortcuts.vdf` on exit and would drop our change.

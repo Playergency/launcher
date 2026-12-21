@@ -2470,7 +2470,7 @@ async fn the_diagnostics_report_gets_the_steam_lines_without_names() {
     let world = super::steam_tests::World::new();
     let good = world.native("424242421");
     let bad = world.native("535353531");
-    // The damaged one is the account signed in last (the one written to); the other is never touched.
+    // Both accounts are written to: the damaged one is reported, the other gets its entry.
     world.name_accounts(
         &[("424242421", "Blokowy Kuba"), ("535353531", "Ania_MC")],
         Some("535353531"),
@@ -2481,9 +2481,9 @@ async fn the_diagnostics_report_gets_the_steam_lines_without_names() {
     let BackendEvent::Steam(SteamOutcome::Applied { accounts, .. }) = next(&events).await else {
         panic!("not applied");
     };
-    assert_eq!(accounts.len(), 1);
-    assert_eq!(accounts[0].name.as_deref(), Some("Ania_MC"));
-    assert!(!super::steam_tests::vdf_of(&good).exists());
+    assert_eq!(accounts.len(), 2);
+    assert_eq!(accounts[1].name.as_deref(), Some("Ania_MC"));
+    assert!(super::steam_tests::vdf_of(&good).exists());
     let home = world.env.home.clone().unwrap();
     let home = home.to_str().unwrap();
     let lines = crate::diag::steam_log_lines(&world.layout, Some(home));

@@ -433,10 +433,9 @@ async fn close_steam(env: &SteamEnv, log: &(dyn Fn(&str) + Sync)) -> Option<bool
     Some(closed)
 }
 
-/// Adds the launcher to Steam on the account signed in last (`loginusers::targets`; never every account: on a shared
-/// PC the others are other people's): the launcher is copied to its fixed place, then the shortcut and the artwork are
-/// written, with Steam closed first (and started again afterwards) when `restart` allows it. Several accounts and none
-/// known to be the last one: nothing is written and Steam is left alone ([`SteamOutcome::AccountUnknown`]). A Flatpak
+/// Adds the launcher to Steam on every Steam account of the device (`loginusers::targets`): the
+/// launcher is copied to its fixed place, then the shortcut and the artwork are
+/// written, with Steam closed first (and started again afterwards) when `restart` allows it. A Flatpak
 /// Steam is not supported: nothing is written under it.
 pub(crate) async fn add(
     env: &SteamEnv,

@@ -258,21 +258,24 @@ fn applied(outcome: SteamOutcome) -> (Vec<pgl_core::steam::shortcut::UserReport>
 
 #[cfg(unix)]
 #[tokio::test]
-async fn adds_the_shortcut_and_five_pictures_on_the_account_signed_in_last_only() {
+async fn adds_the_shortcut_and_five_pictures_on_every_account() {
     let world = World::new();
-    // Two accounts on the device (a shared PC, a family's Deck): only the one signed in last is ours to write to.
-    let other = world.native("11111111");
-    let users = [world.native("22222222")];
+    // Two accounts on the device: every account gets the entry, whichever signed in last.
+    let users = [world.native("11111111"), world.native("22222222")];
     world.name_accounts(
         &[("11111111", "Ania_MC"), ("22222222", "Blokowy Kuba")],
         Some("22222222"),
     );
     let (reports, flatpak) = applied(world.add(false).await.unwrap());
     assert!(!flatpak);
-    assert_eq!(reports.len(), 1);
-    assert_eq!(reports[0].user_dir, users[0]);
+    assert_eq!(
+        reports
+            .iter()
+            .map(|r| r.user_dir.clone())
+            .collect::<Vec<_>>(),
+        users
+    );
     assert!(reports.iter().all(|r| r.problem.is_none() && r.created));
-    assert_untouched(&other);
 
     // The launcher was copied to its fixed place, which is what Steam starts.
     let bin = world.layout.bin_path();
@@ -311,101 +314,81 @@ async fn adds_the_shortcut_and_five_pictures_on_the_account_signed_in_last_only(
         assert_eq!(&std::fs::read(vdf_of(user)).unwrap(), bytes);
         assert!(!user.join("config/shortcuts.vdf.pgl-bak").exists());
     }
-    assert_untouched(&other);
 }
 
-/// Nothing of ours under another account's folder: its `config/` as `World::native` made it (empty), and no Steam
-/// Input layout under `Steam Controller Configs/<id>`.
-fn assert_untouched(user: &Path) {
-    let config: Vec<_> = std::fs::read_dir(user.join("config"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    assert!(config.is_empty(), "{} got {config:?}", user.display());
-    let id = user.file_name().unwrap();
-    let root = user.parent().unwrap().parent().unwrap();
-    assert!(
-        !root
-            .join("steamapps/common/Steam Controller Configs")
-            .join(id)
-            .exists()
-    );
-}
-
-/// Several accounts and none signed in last (no `loginusers.vdf`, or one without `MostRecent`): nothing is written
-/// anywhere and a running Steam is not even asked to close. One account needs no file.
+/// Two accounts and a `loginusers.vdf` as current Steam clients write it (`AutoLogin`, lowercase `timestamp`, no
+/// `MostRecent`): one-account guessing wrote nothing here. Every account gets the entry, with or without
+/// the file, and a running Steam is closed and started again for it. No account's name reaches the log.
 #[cfg(unix)]
 #[tokio::test]
-async fn several_accounts_and_none_signed_in_last_write_nothing() {
+async fn several_accounts_without_a_last_sign_in_all_get_the_entry() {
     let world = World::new();
     let users = [world.native("11111111"), world.native("22222222")];
-    world.steam_runs();
-    assert_eq!(world.add(true).await.unwrap(), SteamOutcome::AccountUnknown);
-    world.name_accounts(
-        &[("11111111", "Ania_MC"), ("22222222", "Blokowy Kuba")],
-        None,
-    );
-    assert_eq!(world.add(true).await.unwrap(), SteamOutcome::AccountUnknown);
-    // MostRecent names an account with no folder here: someone else's, not one of these.
-    world.name_accounts(&[("33333333", "Gość")], Some("33333333"));
-    assert_eq!(world.add(true).await.unwrap(), SteamOutcome::AccountUnknown);
-    assert_eq!(world.calls(), "", "Steam left alone");
-    for user in &users {
-        assert_untouched(user);
-    }
-    assert!(
-        world.log().contains("none signed in last"),
-        "{}",
-        world.log()
-    );
-    assert!(!world.log().contains("Kuba"));
-    assert_eq!(
-        super::add_report(&SteamOutcome::AccountUnknown).1,
-        super::add_exit::ACCOUNT_UNKNOWN
-    );
-}
-
-/// A shared Windows PC: the install's last sign-in (`MostRecent`) was another Windows user's; this user's own Steam
-/// signs in as `AccountName` "kuba_login" (`AutoLoginUser`), so the entry goes to that account only. With this user's
-/// Steam signed in now (`ActiveUser`) that account wins. The registry is behind `SteamEnv::hints` (fixed here).
-#[cfg(unix)]
-#[tokio::test]
-async fn this_windows_users_own_account_beats_the_installs_last_sign_in() {
-    let mut world = World::new();
-    let (kuba, ania, gosc) = (
-        world.native("11111111"),
-        world.native("22222222"),
-        world.native("33333333"),
-    );
     let config = world.at("home/.local/share/Steam/config");
     std::fs::create_dir_all(&config).unwrap();
     let base = pgl_core::steam::loginusers::STEAMID64_BASE;
-    std::fs::write(
-        config.join("loginusers.vdf"),
-        format!(
-            "\"users\"\n{{\n\t\"{}\"\n\t{{\n\t\t\"AccountName\"\t\t\"kuba_login\"\n\t\t\"MostRecent\"\t\t\"0\"\n\t}}\n\t\"{}\"\n\t{{\n\t\t\"AccountName\"\t\t\"ania_login\"\n\t\t\"MostRecent\"\t\t\"1\"\n\t}}\n}}\n",
-            base + 11111111,
-            base + 22222222
-        ),
-    )
-    .unwrap();
-    world.env.hints = steam::HintSource::Fixed(pgl_core::steam::loginusers::Hints {
-        active_user: None,
-        auto_login_user: Some("Kuba_Login".into()),
-    });
+    let mut text = String::from("\"users\"\n{\n");
+    for (id, login, name) in [
+        (11111111u64, "ania_login", "Ania_MC"),
+        (22222222, "kuba_login", "Blokowy Kuba"),
+    ] {
+        text.push_str(&format!(
+            "\t\"{}\"\n\t{{\n\t\t\"AccountName\"\t\t\"{login}\"\n\t\t\"PersonaName\"\t\t\"{name}\"\n\t\t\"RememberPassword\"\t\t\"1\"\n\t\t\"WantsOfflineMode\"\t\t\"0\"\n\t\t\"SkipOfflineModeWarning\"\t\t\"0\"\n\t\t\"AutoLogin\"\t\t\"1\"\n\t\t\"timestamp\"\t\t\"1797880000\"\n\t}}\n",
+            base + id
+        ));
+    }
+    text.push_str("}\n");
+    std::fs::write(config.join("loginusers.vdf"), text).unwrap();
     let (reports, _) = applied(world.add(false).await.unwrap());
-    assert_eq!(reports.len(), 1);
-    assert_eq!(reports[0].user_dir, kuba);
-    assert_untouched(&ania);
-    assert_untouched(&gosc);
+    assert_eq!(
+        reports
+            .iter()
+            .map(|r| r.user_dir.clone())
+            .collect::<Vec<_>>(),
+        users
+    );
+    for user in &users {
+        assert_eq!(shortcuts(user).entries().len(), 1);
+    }
+    // Without the file, and with Steam running: still every account, Steam restarted.
+    std::fs::remove_file(config.join("loginusers.vdf")).unwrap();
+    world.steam_runs();
+    let SteamOutcome::Applied {
+        accounts,
+        restarted,
+        ..
+    } = world.add(true).await.unwrap()
+    else {
+        panic!("not applied");
+    };
+    assert!(restarted);
+    assert_eq!(accounts.len(), 2);
+    assert!(!world.log().contains("Kuba"), "{}", world.log());
+    assert!(!world.log().contains("none signed in last"));
+}
+
+/// The Windows hints (`ActiveUser`, `AutoLoginUser`) no longer narrow the add: every account gets the entry.
+#[cfg(unix)]
+#[tokio::test]
+async fn windows_hints_do_not_narrow_the_add_to_one_account() {
+    let mut world = World::new();
+    let users = [
+        world.native("11111111"),
+        world.native("22222222"),
+        world.native("33333333"),
+    ];
     world.env.hints = steam::HintSource::Fixed(pgl_core::steam::loginusers::Hints {
         active_user: Some(33333333),
         auto_login_user: Some("kuba_login".into()),
     });
     let (reports, _) = applied(world.add(false).await.unwrap());
-    assert_eq!(reports.len(), 1);
-    assert_eq!(reports[0].user_dir, gosc);
-    assert_untouched(&ania);
+    assert_eq!(
+        reports
+            .iter()
+            .map(|r| r.user_dir.clone())
+            .collect::<Vec<_>>(),
+        users
+    );
 }
 
 #[cfg(unix)]
@@ -419,40 +402,29 @@ async fn a_lone_account_is_written_without_loginusers() {
     assert_eq!(shortcuts(&user).entries().len(), 1);
 }
 
-/// "Already in Steam" (the first start's offer skipped) is the target account's: an entry an older launcher wrote
-/// into another person's account never stands for this one. That old entry still gets its pictures refreshed.
+/// "Already in Steam" (the first start's offer skipped): an entry of ours in any account. Every account's entry gets
+/// its pictures refreshed. With several accounts the offer names none (it writes to all of them).
 #[cfg(unix)]
 #[tokio::test]
-async fn the_entry_that_counts_is_the_target_accounts_and_old_entries_elsewhere_keep_their_pictures()
- {
+async fn the_entry_in_any_account_counts_and_every_entry_keeps_its_pictures() {
     let world = World::new();
     let (mine, theirs) = (world.native("11111111"), world.native("22222222"));
     world.name_accounts(
         &[("11111111", "Blokowy Kuba"), ("22222222", "Ania_MC")],
         Some("22222222"),
     );
-    // An older launcher wrote to every account: give both an entry.
-    applied(world.add(false).await.unwrap());
-    world.name_accounts(
-        &[("11111111", "Blokowy Kuba"), ("22222222", "Ania_MC")],
-        Some("11111111"),
-    );
     applied(world.add(false).await.unwrap());
     assert!(steam::entry_exists(&world.env, &world.layout));
-    // Now only theirs holds one (ours removed by hand): this account is not in Steam yet.
+    // One account's entry removed by hand: the other still holds one.
     std::fs::write(vdf_of(&mine), Shortcuts::empty().to_bytes().unwrap()).unwrap();
-    assert!(!steam::entry_exists(&world.env, &world.layout));
-    // Its pictures are still ours to keep fresh.
+    assert!(steam::entry_exists(&world.env, &world.layout));
     let appid = shortcuts(&theirs).entries()[0].get_u32("appid").unwrap();
     std::fs::remove_dir_all(theirs.join("config/grid")).unwrap();
     world.refresh_artwork().await;
     assert_pictures(&theirs, appid);
-    // The name the offer shows is the target's, and only with several accounts.
-    assert_eq!(
-        steam::target_name(&world.env).as_deref(),
-        Some("Blokowy Kuba")
-    );
-    std::fs::remove_dir_all(&theirs).unwrap();
+    assert_eq!(steam::target_name(&world.env), None);
+    // One account left: one account needs no name either.
+    std::fs::remove_dir_all(&mine).unwrap();
     assert_eq!(steam::target_name(&world.env), None);
 }
 
@@ -763,15 +735,14 @@ async fn an_old_entry_beside_ours_is_kept_and_counted() {
         after.entries()[2].get_str("Exe"),
         Some(&b"\"/home/someone/old/playergency-launcher\""[..])
     );
-    // A clean account has none.
+    // A clean account beside it has none.
     let clean = world.native("22222222");
-    world.name_accounts(&[("22222222", "Blokowy Kuba")], Some("22222222"));
     let SteamOutcome::Applied { accounts, .. } = world.add(false).await.unwrap() else {
         panic!("not applied");
     };
-    assert_eq!(accounts.len(), 1);
-    assert_eq!(accounts[0].report.user_dir, clean);
-    assert_eq!(accounts[0].duplicates, 0);
+    assert_eq!(accounts.len(), 2);
+    assert_eq!(accounts[1].report.user_dir, clean);
+    assert_eq!(accounts[1].duplicates, 0);
 }
 
 /// Each account comes with the name Steam shows for it (a fixture name here), which is
@@ -786,14 +757,10 @@ async fn accounts_carry_their_steam_name_never_logged() {
     let SteamOutcome::Applied { accounts, .. } = world.add(false).await.unwrap() else {
         panic!("not applied");
     };
-    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts.len(), 2);
     assert_eq!(accounts[0].name.as_deref(), Some("Blokowy Kuba"));
-    // A target Steam names nothing for: no name.
-    world.name_accounts(&[("11", "Blokowy Kuba"), ("22", "")], Some("22"));
-    let SteamOutcome::Applied { accounts, .. } = world.add(false).await.unwrap() else {
-        panic!("not applied");
-    };
-    assert_eq!(accounts[0].name, None);
+    // An account Steam names nothing for: no name.
+    assert_eq!(accounts[1].name, None);
     assert!(!format!("{accounts:?}").contains("Kuba"));
     assert!(!world.log().contains("Kuba"), "{}", world.log());
 }
@@ -896,13 +863,14 @@ async fn a_flatpak_steam_is_named_and_left_alone() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn a_damaged_file_is_reported_logged_and_left_and_no_other_account_stands_in() {
+async fn a_damaged_file_is_reported_logged_and_left_and_the_other_account_still_gets_its_entry() {
     let world = World::new();
     let (bad, other) = (world.native("11111111"), world.native("22222222"));
     world.name_accounts(&[("11111111", "a"), ("22222222", "b")], Some("11111111"));
     std::fs::write(vdf_of(&bad), b"not a shortcuts file").unwrap();
     let (reports, _) = applied(world.add(false).await.unwrap());
-    assert_eq!(reports.len(), 1);
+    assert_eq!(reports.len(), 2);
+    assert!(reports[1].problem.is_none() && reports[1].created);
     assert!(matches!(
         reports[0].problem,
         Some(UserProblem::CorruptVdf(_))
@@ -912,7 +880,7 @@ async fn a_damaged_file_is_reported_logged_and_left_and_no_other_account_stands_
         b"not a shortcuts file"
     );
     assert!(!bad.join("config/grid").exists());
-    assert_untouched(&other);
+    assert_eq!(shortcuts(&other).entries().len(), 1);
     assert!(world.log().contains("cannot be read"), "{}", world.log());
 }
 

@@ -521,14 +521,14 @@ strings! {
     SteamPadHintNotAdded => "dodaj go: Ustawienia → Dodaj do Steam", "add it: Settings → Add to Steam";
     SteamPadHintHide => "Nie pokazuj więcej", "Don’t show again";
     SteamOfferNever => "Nie pytaj ponownie", "Don’t ask again";
-    // Only the account signed in last gets the shortcut: never every account, which on a shared PC
-    // are other people's. With several accounts the text names it (`steam_offer_text`).
+    // Every Steam account of this device gets the shortcut. The named variant is kept for a
+    // caller that names one account (`steam_offer_text`).
     SteamOfferText =>
-        "Launcher pojawi się w\u{a0}bibliotece Steam z\u{a0}okładką i\u{a0}ikoną, na koncie Steam zalogowanym ostatnio, więc uruchomisz go też w\u{a0}trybie gry. Jeśli Steam działa, launcher najpierw zapyta, czy może go zamknąć.",
-        "The launcher appears in the Steam library with its cover and icon, on the Steam account signed in last, so you can start it in gaming mode too. If Steam is running, the launcher asks first whether it may close it.";
+        "Launcher pojawi się w\u{a0}bibliotece Steam z\u{a0}okładką i\u{a0}ikoną, na każdym koncie Steam na tym urządzeniu, więc uruchomisz go też w\u{a0}trybie gry. Jeśli Steam działa, launcher najpierw zapyta, czy może go zamknąć.",
+        "The launcher appears in the Steam library with its cover and icon, on every Steam account on this device, so you can start it in gaming mode too. If Steam is running, the launcher asks first whether it may close it.";
     SteamOfferTextNamed =>
-        "Launcher pojawi się w\u{a0}bibliotece Steam z\u{a0}okładką i\u{a0}ikoną, na koncie Steam „{}” (zalogowanym ostatnio), więc uruchomisz go też w\u{a0}trybie gry. Jeśli Steam działa, launcher najpierw zapyta, czy może go zamknąć.",
-        "The launcher appears in the Steam library with its cover and icon, on the Steam account “{}” (signed in last), so you can start it in gaming mode too. If Steam is running, the launcher asks first whether it may close it.";
+        "Launcher pojawi się w\u{a0}bibliotece Steam z\u{a0}okładką i\u{a0}ikoną, na koncie Steam „{}”, więc uruchomisz go też w\u{a0}trybie gry. Jeśli Steam działa, launcher najpierw zapyta, czy może go zamknąć.",
+        "The launcher appears in the Steam library with its cover and icon, on the Steam account “{}”, so you can start it in gaming mode too. If Steam is running, the launcher asks first whether it may close it.";
     Add => "Dodaj", "Add";
     Later => "Później", "Later";
     SteamRestartTitle => "Zamknąć Steam?", "Close Steam?";
@@ -539,11 +539,11 @@ strings! {
     Cancel => "Anuluj", "Cancel";
     SteamAddTitle => "Dodaj launcher do Steam", "Add the launcher to Steam";
     SteamIntro =>
-        "Launcher doda się do biblioteki Steam jako „Playergency Launcher”, z\u{a0}okładką i\u{a0}ikoną, na koncie Steam zalogowanym ostatnio. Potem uruchomisz go także w\u{a0}trybie gry.",
-        "The launcher adds itself to the Steam library as “Playergency Launcher”, with its cover and icon, for the Steam account signed in last. After that you can start it in gaming mode too.";
+        "Launcher doda się do biblioteki Steam jako „Playergency Launcher”, z\u{a0}okładką i\u{a0}ikoną, na każdym koncie Steam na tym urządzeniu. Potem uruchomisz go także w\u{a0}trybie gry.",
+        "The launcher adds itself to the Steam library as “Playergency Launcher”, with its cover and icon, for every Steam account on this device. After that you can start it in gaming mode too.";
     SteamIntroNamed =>
-        "Launcher doda się do biblioteki Steam jako „Playergency Launcher”, z\u{a0}okładką i\u{a0}ikoną, na koncie Steam „{}” (zalogowanym ostatnio). Potem uruchomisz go także w\u{a0}trybie gry.",
-        "The launcher adds itself to the Steam library as “Playergency Launcher”, with its cover and icon, for the Steam account “{}” (signed in last). After that you can start it in gaming mode too.";
+        "Launcher doda się do biblioteki Steam jako „Playergency Launcher”, z\u{a0}okładką i\u{a0}ikoną, na koncie Steam „{}”. Potem uruchomisz go także w\u{a0}trybie gry.",
+        "The launcher adds itself to the Steam library as “Playergency Launcher”, with its cover and icon, for the Steam account “{}”. After that you can start it in gaming mode too.";
     SteamIntroRestart =>
         "Jeśli Steam działa, trzeba go będzie na chwilę zamknąć – launcher najpierw zapyta.",
         "If Steam is running, it has to be closed for a moment – the launcher asks first.";
@@ -2817,34 +2817,30 @@ mod tests {
     }
 
     /// The Steam offer and the Steam screen name the account they add to when one is given (several accounts on the
-    /// device), and never speak of every account.
+    /// device); without a name they speak of every account, which is where the shortcut goes.
     #[test]
     fn the_steam_offer_names_the_account_it_adds_to() {
         assert!(
             steam_offer_text(Lang::Pl, Some("Blokowy Kuba"))
-                .contains("na koncie Steam „Blokowy Kuba” (zalogowanym ostatnio)")
+                .contains("na koncie Steam „Blokowy Kuba”, więc")
         );
         assert!(
             steam_offer_text(Lang::En, Some("Blokowy Kuba"))
-                .contains("on the Steam account “Blokowy Kuba” (signed in last)")
+                .contains("on the Steam account “Blokowy Kuba”, so")
         );
         assert!(
-            steam_intro(Lang::Pl, Some("Ania_MC"))
-                .contains("na koncie Steam „Ania_MC” (zalogowanym ostatnio)")
+            steam_intro(Lang::Pl, Some("Ania_MC")).contains("na koncie Steam „Ania_MC”. Potem")
         );
         assert!(
             steam_intro(Lang::En, Some("Ania_MC"))
-                .contains("for the Steam account “Ania_MC” (signed in last)")
+                .contains("for the Steam account “Ania_MC”. After")
         );
         for lang in LANGS {
             assert_eq!(steam_offer_text(lang, None), t(lang, Str::SteamOfferText));
             assert_eq!(steam_intro(lang, None), t(lang, Str::SteamIntro));
             for text in [steam_offer_text(lang, None), steam_intro(lang, None)] {
                 assert!(!text.contains("{}"), "{text}");
-                assert!(
-                    !text.contains("każdym") && !text.contains("every"),
-                    "{text}"
-                );
+                assert!(text.contains("każdym") || text.contains("every"), "{text}");
             }
         }
     }

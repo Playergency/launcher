@@ -1002,9 +1002,10 @@ async fn the_release_scripts_github_layout_is_what_the_updater_reads() {
     );
     let pubkey = std::fs::read_to_string(out.path().join("release.pub")).unwrap();
     // The signed checksums verify with minisign's own rules (the minisign-verify crate, not the scripts' openssl).
+    // One SHA256SUMS for the release, listing the downloads only (the updater's files are on `updates`).
     let rel = dl.join("v9.9.12");
-    let sums = std::fs::read(rel.join("SHA256SUMS-linux-x86_64")).unwrap();
-    let sig = std::fs::read_to_string(rel.join("SHA256SUMS-linux-x86_64.minisig")).unwrap();
+    let sums = std::fs::read(rel.join("SHA256SUMS")).unwrap();
+    let sig = std::fs::read_to_string(rel.join("SHA256SUMS.minisig")).unwrap();
     let key_line = pubkey
         .lines()
         .find(|l| !l.starts_with("untrusted comment:"))
@@ -1016,21 +1017,18 @@ async fn the_release_scripts_github_layout_is_what_the_updater_reads() {
             &minisign_verify::Signature::decode(&sig).unwrap(),
             false,
         )
-        .expect("SHA256SUMS-linux-x86_64 is signed by the release key");
+        .expect("SHA256SUMS is signed by the release key");
     let listed = String::from_utf8(sums).unwrap();
-    for asset in [
-        "playergency-launcher-linux-x86_64",
-        "playergency-launcher-9.9.12-linux-x86_64.tar.gz",
-    ] {
-        let line = listed
-            .lines()
-            .find(|l| l.ends_with(&format!("  {asset}")))
-            .unwrap_or_else(|| panic!("{asset} not in SHA256SUMS: {listed}"));
-        let sha = hex::encode(<Sha256 as sha2::Digest>::digest(
-            std::fs::read(rel.join(asset)).unwrap(),
-        ));
-        assert!(line.starts_with(&sha), "{asset}: {line}");
-    }
+    assert_eq!(listed.lines().count(), 1, "{listed}");
+    let asset = "playergency-launcher-9.9.12-linux-x86_64.tar.gz";
+    let line = listed
+        .lines()
+        .find(|l| l.ends_with(&format!("  {asset}")))
+        .unwrap_or_else(|| panic!("{asset} not in SHA256SUMS: {listed}"));
+    let sha = hex::encode(<Sha256 as sha2::Digest>::digest(
+        std::fs::read(rel.join(asset)).unwrap(),
+    ));
+    assert!(line.starts_with(&sha), "{asset}: {line}");
     let dir = tempfile::tempdir().unwrap();
     let mut up = s.updater(dir.path(), &Key::new(7), "0.1.0");
     up.key = PublicKey::parse(&pubkey).unwrap();
@@ -1044,7 +1042,7 @@ async fn the_release_scripts_github_layout_is_what_the_updater_reads() {
     let staged = up.download(&offer, &pause, &|_, _| {}).await.unwrap();
     assert_eq!(
         std::fs::read(&staged.path).unwrap(),
-        std::fs::read(dl.join("v9.9.12/playergency-launcher-linux-x86_64")).unwrap()
+        std::fs::read(dl.join("updates/playergency-launcher-9.9.12-linux-x86_64")).unwrap()
     );
     assert!(install::media_missing(&up.paths, &offer.media).is_empty());
     s.no_token_anywhere().await;

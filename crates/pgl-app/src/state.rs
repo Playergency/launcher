@@ -1653,7 +1653,7 @@ impl AppState {
             self.steam_start = SteamStart::Desktop;
             self.steam_setup_done = !first_start;
             self.steam_added = !first_start;
-            // A device with several Steam accounts: the offer names the one it adds to (a fixture name).
+            // The offer names no account: „Dodaj do Steam” writes to every one.
             self.steam_target = scenario
                 .steam_target()
                 .map(|n| SteamTargetName(n.to_string()));

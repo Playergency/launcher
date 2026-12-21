@@ -5,9 +5,8 @@
 //!
 //! The names are for the screen only: they are never logged or written anywhere.
 //!
-//! The same file says which account signed in last (`MostRecent`): „Dodaj do Steam” writes only to that account
-//! ([`target`]), never to every account of the install – on a shared PC (one Steam for several Windows users, or a
-//! family's Deck) the others are other people's.
+//! The same file says which account signed in last (`MostRecent`, [`target`]); „Dodaj do Steam” still writes to every
+//! account of the install ([`targets`]).
 
 use super::install::{InstallKind, SteamInstall, user_dirs};
 use std::path::{Path, PathBuf};
@@ -218,24 +217,21 @@ pub fn target(install: &SteamInstall, hints: &dyn AccountHints) -> Target {
     choose(&user_dirs(install), text.as_deref(), hints)
 }
 
-/// The accounts a new shortcut goes to: [`target`] of each native install (a Flatpak Steam is never written to), and
-/// whether an install with accounts had none [`Target::Account`] (then the caller says so instead of writing there).
+/// The accounts a new shortcut goes to: every account folder of each native install (a Flatpak Steam is never written
+/// to): „Dodaj do Steam” adds the launcher to every Steam account here, so whoever signs in finds it. Guessing one
+/// account is not reliable: a `loginusers.vdf` may have no `MostRecent` at all, and with two accounts nothing would be
+/// written. `undetermined` stays for the callers and is never set.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Targets {
     pub accounts: Vec<PathBuf>,
     pub undetermined: bool,
 }
 
-pub fn targets(installs: &[SteamInstall], hints: &dyn AccountHints) -> Targets {
-    let mut out = Targets::default();
-    for i in installs.iter().filter(|i| i.kind == InstallKind::Native) {
-        match target(i, hints) {
-            Target::Account(d) => out.accounts.push(d),
-            Target::Undetermined => out.undetermined = true,
-            Target::NoAccount => {}
-        }
+pub fn targets(installs: &[SteamInstall], _hints: &dyn AccountHints) -> Targets {
+    Targets {
+        accounts: all_accounts(installs),
+        undetermined: false,
     }
-    out
 }
 
 /// Every account folder of the native installs: where an entry of ours may already be (an older launcher wrote to every
@@ -657,16 +653,16 @@ mod tests {
             kind: InstallKind::Native,
         };
         assert_eq!(target(&native), Target::Undetermined);
-        assert_eq!(
-            targets(std::slice::from_ref(&native)),
-            Targets {
-                accounts: vec![],
-                undetermined: true
-            }
-        );
+        // „Dodaj do Steam” goes to every account, whether or not one is known as the last.
+        let every = Targets {
+            accounts: vec![root.join("userdata/11"), root.join("userdata/22")],
+            undetermined: false,
+        };
+        assert_eq!(targets(std::slice::from_ref(&native)), every);
         std::fs::create_dir_all(root.join("config")).unwrap();
         std::fs::write(root.join("config/loginusers.vdf"), LOGINUSERS).unwrap();
         assert_eq!(target(&native), Target::Account(root.join("userdata/11")));
+        assert_eq!(targets(std::slice::from_ref(&native)), every);
         // A Flatpak Steam is never a target, but its folders are not "all accounts" either.
         let flatpak = SteamInstall {
             root: root.clone(),

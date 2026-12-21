@@ -796,10 +796,10 @@ impl Scenario {
         all
     }
 
-    /// The name the Steam offer shows for the account it adds to, for the scenario of a device with several Steam
-    /// accounts: Kuba's, as the add's answer below (only the account signed in last gets the shortcut).
+    /// The name the Steam offer shows for one account it adds to: none, as on a real device since „Dodaj do Steam”
+    /// writes to every account (the offer then says so).
     pub fn steam_target(self) -> Option<&'static str> {
-        (self == Scenario::SteamOffer).then_some("Blokowy Kuba")
+        None
     }
 
     /// `Some` for the scenarios of the Steam flow: they play a start from the desktop,

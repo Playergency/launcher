@@ -93,8 +93,8 @@ pub enum Mode {
     /// line per account and exit (install.sh, after SteamOS's own "Add to Steam").
     SteamArtwork,
     /// „Dodaj do Steam” without a window (install.sh on a Linux that is not SteamOS): the launcher's entry and
-    /// pictures on the Steam account signed in last while Steam is closed; Steam is never closed for it
-    /// (`backend::steam_add`; exit 7: several accounts and none known, nothing written).
+    /// pictures on every Steam account while Steam is closed; Steam is never closed for it
+    /// (`backend::steam_add`).
     AddToSteam,
     /// Print this build's identity as `key=value` lines (`pgl_core::identity`; install.sh reads it: where the install
     /// goes, its menu entry) and exit.
