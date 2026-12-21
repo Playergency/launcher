@@ -16,7 +16,7 @@ click, pressing the thumbstick in is a right click.
    v=<version>
    mkdir -p ~/Downloads && cd ~/Downloads
    base=https://github.com/Playergency/launcher/releases/download/v$v
-   s=SHA256SUMS-linux-aarch64
+   s=SHA256SUMS
    curl -LO $base/playergency-launcher-$v-linux-aarch64.tar.gz -LO $base/$s -LO $base/$s.minisig
    key=RWT4Q3YlABQqr6Rqb/YmGd+Xb/Rav2qBgcyTz5d19kUbWaw89pJa5Wy4
    { printf '\060\052\060\005\006\003\053\145\160\003\041\000'; echo $key | base64 -d | tail -c 32; } > release.der

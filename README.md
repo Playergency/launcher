@@ -70,11 +70,14 @@ From [Releases](https://github.com/Playergency/launcher/releases). Install once,
 
 | | System | File |
 |---|---|---|
-| <img src="docs/img/os/windows.svg" width="20" height="20" alt=""> | Windows x64 | Coming soon |
-| <img src="docs/img/os/windows.svg" width="20" height="20" alt=""> | Windows ARM64 (experimental) | Coming soon |
+| <img src="docs/img/os/windows.svg" width="20" height="20" alt=""> | Windows x64 | `Playergency-Launcher-Setup-<version>.exe` or `…-windows-x86_64.zip` |
+| <img src="docs/img/os/windows.svg" width="20" height="20" alt=""> | Windows ARM64 (experimental) | `Playergency-Launcher-Setup-<version>-arm64-experimental.exe` |
 | <img src="docs/img/os/steamdeck.svg" width="20" height="20" alt=""> | Steam Deck, SteamOS, Linux x86_64 | `playergency-launcher-<version>-linux-x86_64.tar.gz` |
 | <img src="docs/img/os/linux.svg" width="20" height="20" alt=""> | Bazzite, Fedora Atomic and other immutable systems | Flatpak `com.playergency.Launcher` (below) |
 | <img src="docs/img/os/linux.svg" width="20" height="20" alt=""> | Linux ARM64, Steam Frame | `playergency-launcher-<version>-linux-aarch64.tar.gz` |
+
+**Windows:** run the installer, or unpack the zip anywhere. Until our code-signing certificate is approved, Windows
+Defender may warn that the app comes from an unknown publisher: click “More info”, then “Run anyway”.
 
 **Steam Deck / SteamOS:** take the x86_64 archive. In Desktop Mode, in a terminal in the folder with the download:
 
