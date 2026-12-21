@@ -863,11 +863,7 @@ fn write_overrides(
             (&mut f).take(1 << 20).read_to_end(&mut bytes).map_err(io)?;
             let mut old = Vec::new();
             old_f.read_to_end(&mut old).map_err(io)?;
-            let merged = merge_options(
-                &String::from_utf8_lossy(&old),
-                &String::from_utf8_lossy(&bytes),
-            )
-            .into_bytes();
+            let merged = merge_options(&old, &bytes);
             dir.write_atomic(name, &merged).map_err(io)?;
             out.insert(key(&o.rel), hex::encode(Sha512::digest(&merged)));
             continue;
@@ -899,26 +895,36 @@ fn write_overrides(
 }
 
 /// `options.txt` with the pack's keys over the player's: the player's other keys (controls, sound) stay, in
-/// their order, and the pack's new keys follow.
-pub fn merge_options(player: &str, pack: &str) -> String {
-    let key = |l: &str| l.split_once(':').map(|(k, _)| k.to_string());
-    let packed: Vec<(String, &str)> = (pack.lines()).filter_map(|l| Some((key(l)?, l))).collect();
+/// their order, and the pack's new keys follow. Bytes, never decoded: a line in a legacy code page (an old game on
+/// Windows) is kept exactly as it was, never turned into U+FFFD.
+pub fn merge_options(player: &[u8], pack: &[u8]) -> Vec<u8> {
+    let lines = |t: &'_ [u8]| -> Vec<Vec<u8>> {
+        let t = t.strip_suffix(b"\n").unwrap_or(t);
+        if t.is_empty() {
+            return Vec::new();
+        }
+        t.split(|b| *b == b'\n').map(<[u8]>::to_vec).collect()
+    };
+    let key = |l: &[u8]| l.iter().position(|b| *b == b':').map(|i| l[..i].to_vec());
+    let packed: Vec<(Vec<u8>, Vec<u8>)> = (lines(pack).into_iter())
+        .filter_map(|l| Some((key(&l)?, l)))
+        .collect();
     let mut used = std::collections::HashSet::new();
-    let mut out = String::new();
-    for line in player.lines() {
-        match key(line).and_then(|k| packed.iter().find(|(pk, _)| *pk == k)) {
+    let mut out = Vec::new();
+    for line in lines(player) {
+        match key(&line).and_then(|k| packed.iter().find(|(pk, _)| *pk == k)) {
             Some((k, l)) => {
                 used.insert(k.clone());
-                out.push_str(l);
+                out.extend_from_slice(l);
             }
-            None => out.push_str(line),
+            None => out.extend_from_slice(&line),
         }
-        out.push('\n');
+        out.push(b'\n');
     }
     for (k, l) in &packed {
         if used.insert(k.clone()) {
-            out.push_str(l);
-            out.push('\n');
+            out.extend_from_slice(l);
+            out.push(b'\n');
         }
     }
     out

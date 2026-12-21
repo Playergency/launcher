@@ -69,7 +69,19 @@ fn windows_resources() {
     }
     let dir =
         std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let icon = dir.join("assets").join("windows").join("playergency.ico");
+    // The test build (PGL_IDENTITY=test) carries the violet mark (scripts/make-test-art.sh).
+    println!("cargo:rerun-if-env-changed=PGL_IDENTITY");
+    let test = std::env::var("PGL_IDENTITY").as_deref() == Ok("test");
+    let icon = dir.join("assets").join("windows").join(if test {
+        "playergency-test.ico"
+    } else {
+        "playergency.ico"
+    });
+    let product = if test {
+        "Playergency Launcher Test"
+    } else {
+        "Playergency Launcher"
+    };
     println!("cargo:rerun-if-changed={}", icon.display());
     let version = std::env::var("PGL_VERSION")
         .ok()
@@ -94,12 +106,12 @@ BEGIN
     BLOCK "040904b0"
     BEGIN
       VALUE "CompanyName", "Bogusław Witek bwitek.dev"
-      VALUE "FileDescription", "Playergency Launcher"
+      VALUE "FileDescription", "{product}"
       VALUE "FileVersion", "{version}"
       VALUE "InternalName", "playergency-launcher"
       VALUE "LegalCopyright", "Copyright (C) 2026 Bogusław Witek (bwitek.dev). GPL-3.0-or-later."
       VALUE "OriginalFilename", "playergency-launcher.exe"
-      VALUE "ProductName", "Playergency Launcher"
+      VALUE "ProductName", "{product}"
       VALUE "ProductVersion", "{version}"
     END
   END

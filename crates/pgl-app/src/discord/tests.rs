@@ -177,16 +177,6 @@ fn every_start_command_is_known_and_nothing_else() {
             ours: false
         })
     );
-    assert_eq!(
-        Started::of(&Cmd::PlayOffline {
-            instance: "main".into()
-        }),
-        Some(Started::Game {
-            instance: "main".into(),
-            lan: false,
-            ours: false
-        })
-    );
     for cmd in [
         Cmd::PlayLan {
             instance: "klasyka".into(),

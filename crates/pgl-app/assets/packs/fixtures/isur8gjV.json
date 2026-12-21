@@ -1,0 +1,52 @@
+{
+  "fabric.mod.json": {
+    "authors": [
+      "squeek502"
+    ],
+    "breaks": {
+      "roughlyenoughitems": "<6.0.306-alpha"
+    },
+    "contact": {
+      "homepage": "https://modrinth.com/mod/appleskin",
+      "issues": "https://github.com/squeek502/AppleSkin/issues",
+      "sources": "https://github.com/squeek502/AppleSkin"
+    },
+    "custom": {
+      "configured": {
+        "providers": [
+          "squeek.appleskin.gui.ConfiguredConfigProvider"
+        ]
+      }
+    },
+    "depends": {
+      "fabric-api": "*",
+      "fabricloader": ">=0.15.10"
+    },
+    "description": "Adds various food-related HUD improvements",
+    "entrypoints": {
+      "client": [
+        "squeek.appleskin.AppleSkin"
+      ],
+      "main": [
+        "squeek.appleskin.AppleSkinCommon"
+      ],
+      "modmenu": [
+        "squeek.appleskin.gui.ModMenuIntegration"
+      ]
+    },
+    "environment": "*",
+    "icon": "assets/appleskin/appleskin.png",
+    "id": "appleskin",
+    "license": "Unlicense",
+    "mixins": [
+      "appleskin.mixins.json",
+      {
+        "config": "appleskin.jei.mixins.json",
+        "environment": "client"
+      }
+    ],
+    "name": "AppleSkin",
+    "schemaVersion": 1,
+    "version": "3.0.10+mc26.4"
+  }
+}

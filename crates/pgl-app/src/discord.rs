@@ -81,7 +81,7 @@ impl Started {
             ours: false,
         };
         Some(match cmd {
-            Cmd::Play { instance } | Cmd::PlayOffline { instance } => game(instance, false),
+            Cmd::Play { instance } => game(instance, false),
             Cmd::PlayLan { instance, .. } | Cmd::JoinLan { instance, .. } => game(instance, true),
             Cmd::JoinServer { instance, address } => Started::Game {
                 instance: instance.clone(),
@@ -127,14 +127,14 @@ pub struct Game {
 pub fn activity(lang: Lang, game: Option<&Game>) -> Activity {
     let mut a = Activity {
         large_image: Some(image::LOGO),
-        large_text: Some(crate::APP_TITLE.to_string()),
+        large_text: Some(crate::PRODUCT_NAME.to_string()),
         buttons: vec![(t(lang, Str::DiscordButton).to_string(), launcher_page(lang))],
         ..Activity::default()
     };
     let Some(g) = game else {
         a.details = Some(t(lang, Str::DiscordInLauncher).to_string());
         a.small_image = Some(image::BADGE);
-        a.small_text = Some(crate::APP_TITLE.to_string());
+        a.small_text = Some(crate::PRODUCT_NAME.to_string());
         return a;
     };
     a.details = Some(if g.minecraft.is_empty() {
@@ -170,7 +170,7 @@ pub fn activity(lang: Lang, game: Option<&Game>) -> Activity {
             } else if g.pad {
                 (image::PAD, t(lang, Str::DiscordPad).to_string())
             } else {
-                (image::BADGE, crate::APP_TITLE.to_string())
+                (image::BADGE, crate::PRODUCT_NAME.to_string())
             }
         }
     };

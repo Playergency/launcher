@@ -8,13 +8,16 @@ use pgl_update::{Channel, Version};
 
 use crate::i18n::Lang;
 
-/// The product's name: the program folder, the shortcut, the "Installed apps" entry, the version resource.
-pub const PRODUCT: &str = "Playergency Launcher";
+/// The product's name: the program folder, the shortcut, the "Installed apps" entry, the version resource. The test
+/// build's („Playergency Launcher Test”, `pgl_core::identity`) is its own everywhere, so the two install side by side.
+pub const PRODUCT: &str = crate::IDENTITY.name;
+/// The program folder's name (`Programs\<this>`): the identity's own.
+pub const PROGRAM_DIR: &str = crate::IDENTITY.windows_dir;
 /// Who publishes it ("Installed apps", the version resource): the footer's name.
 pub const PUBLISHER: &str = "Bogusław Witek bwitek.dev";
 /// The AppUserModelID of the launcher's window and of its shortcuts, so the taskbar groups the running launcher with
 /// its pinned shortcut (CompanyName.ProductName, as Microsoft's guidance asks).
-pub const APP_USER_MODEL_ID: &str = "bwitek.dev.PlayergencyLauncher";
+pub const APP_USER_MODEL_ID: &str = crate::IDENTITY.windows_aumid;
 /// The program's own file in the install folder (the same name the updater swaps and Steam starts).
 pub const EXE: &str = "playergency-launcher.exe";
 /// The install record beside the program: the self-updater reads `kind` and `channel` from it.
@@ -27,10 +30,27 @@ pub const TRADEMARKS_FILE: &str = "TRADEMARKS.txt";
 pub const NOTICES_FILE: &str = "THIRD-PARTY-NOTICES.txt";
 /// The updater's folder in the install folder (state, staging, cached channel files).
 pub const UPDATE_DIR: &str = ".update";
-/// The Start menu's and the desktop's shortcut.
-pub const SHORTCUT: &str = "Playergency Launcher.lnk";
-/// Under HKCU: the "Installed apps" entry.
-pub const UNINSTALL_KEY: &str =
+/// The Start menu's and the desktop's shortcut: the identity's own name.
+pub const SHORTCUT: &str = if crate::IDENTITY.is_test() {
+    TEST_SHORTCUT
+} else {
+    STABLE_SHORTCUT
+};
+/// The test build's shortcut.
+pub const TEST_SHORTCUT: &str = "Playergency Launcher Test.lnk";
+/// Production's shortcut (the test build's old place had it until 1.0.0-test.10; `crate::testsplit_win`).
+pub const STABLE_SHORTCUT: &str = "Playergency Launcher.lnk";
+/// Under HKCU: the "Installed apps" entry, the identity's own.
+pub const UNINSTALL_KEY: &str = if crate::IDENTITY.is_test() {
+    TEST_UNINSTALL_KEY
+} else {
+    STABLE_UNINSTALL_KEY
+};
+/// The test build's entry.
+pub const TEST_UNINSTALL_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\PlayergencyLauncherTest";
+/// Production's entry (the test build's old place had it until 1.0.0-test.10; `crate::testsplit_win`).
+pub const STABLE_UNINSTALL_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Uninstall\PlayergencyLauncher";
 /// The site "Installed apps" links to.
 pub const ABOUT_URL: &str = "https://playergency.com";
@@ -178,7 +198,7 @@ fn uninstall_args(args: &[String]) -> Result<UninstallArgs, String> {
 /// The default install folder: `%LOCALAPPDATA%\Programs\Playergency Launcher` (per user, no UAC; where Windows'
 /// own per-user installs go).
 pub fn default_dir(local_app_data: &Path) -> PathBuf {
-    local_app_data.join("Programs").join(PRODUCT)
+    local_app_data.join("Programs").join(PROGRAM_DIR)
 }
 
 /// The install folder for a folder the player picked: the product's own folder inside it, unless the pick already
@@ -187,11 +207,11 @@ pub fn chosen_dir(picked: &Path) -> PathBuf {
     let named = picked
         .file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(|n| n.eq_ignore_ascii_case(PRODUCT));
+        .is_some_and(|n| n.eq_ignore_ascii_case(PROGRAM_DIR));
     if named {
         picked.to_path_buf()
     } else {
-        picked.join(PRODUCT)
+        picked.join(PROGRAM_DIR)
     }
 }
 
@@ -356,12 +376,36 @@ pub enum FailCause {
     InUse,
     /// ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL.
     DiskFull,
+    /// An older test install still in production's place ([`OLD_TEST_INSTALL`]).
+    OldTestInstall,
     Other,
+}
+
+/// The start of setup's refusal while an older test install (1.0.0-test.10 and older, in production's place) has not
+/// moved to the test build's own place yet (`crate::testsplit_win`): production would take its data over, a test
+/// setup would make a second install beside it.
+pub const OLD_TEST_INSTALL: &str = "an older test install is in production's place";
+
+/// Whether the install in `dir` (production's place) is an older test install that has not moved yet: its record says
+/// the test channel or its program is a test build, and no switch was committed there.
+pub fn is_old_test_install(dir: &Path) -> bool {
+    let exe = dir.join(EXE);
+    if !exe.is_file() || dir.join(crate::testsplit_win::MOVED).is_file() {
+        return false;
+    }
+    let record = std::fs::read_to_string(dir.join(RECORD)).unwrap_or_default();
+    match pgl_core::testsplit::exe_identity(&exe) {
+        Some(c) => c == pgl_core::identity::TEST.channel,
+        None => record_channel(&record) == Some(Channel::Test),
+    }
 }
 
 /// The cause of a failure from its text: the `(os error N)` std writes after the system's (localized) message, or the
 /// HRESULT a registry call reports (`0x80070005`). The numbers are the same in every language.
 pub fn fail_cause(error: &str) -> FailCause {
+    if error.starts_with(OLD_TEST_INSTALL) {
+        return FailCause::OldTestInstall;
+    }
     let code = error.rsplit_once("(os error ").and_then(|(_, rest)| {
         rest.split(')')
             .next()
@@ -380,6 +424,62 @@ pub fn fail_cause(error: &str) -> FailCause {
         _ if hresult(32) || hresult(33) => FailCause::InUse,
         _ if hresult(39) || hresult(112) => FailCause::DiskFull,
         _ => FailCause::Other,
+    }
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+
+    #[test]
+    fn an_older_test_install_in_production_s_place_is_known() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        let rec = |c: &str| {
+            std::fs::write(
+                dir.join(RECORD),
+                record_text(Channel::from_code(c).unwrap(), "1"),
+            )
+            .unwrap()
+        };
+        assert!(!is_old_test_install(dir), "nothing installed");
+        // 1.0.0-test.10: no mark, the record says test.
+        std::fs::write(dir.join(EXE), b"MZ old").unwrap();
+        rec("test");
+        assert!(is_old_test_install(dir));
+        rec("stable");
+        assert!(!is_old_test_install(dir), "an older production install");
+        // test.11 swapped in (its mark), whatever the record says; production's mark never.
+        std::fs::write(dir.join(EXE), b"MZ pgl-identity-is-test").unwrap();
+        assert!(is_old_test_install(dir));
+        std::fs::write(dir.join(EXE), b"MZ pgl-identity-is-stable").unwrap();
+        rec("test");
+        assert!(!is_old_test_install(dir));
+        // Moved already (switch committed): the clean-up's business, not setup's.
+        std::fs::write(dir.join(EXE), b"MZ pgl-identity-is-test").unwrap();
+        std::fs::write(dir.join(crate::testsplit_win::MOVED), b"").unwrap();
+        assert!(!is_old_test_install(dir));
+        assert_eq!(
+            fail_cause(&format!("{OLD_TEST_INSTALL}: C:\\x")),
+            FailCause::OldTestInstall
+        );
+    }
+
+    #[test]
+    fn the_names_follow_the_identity() {
+        let id = crate::IDENTITY;
+        assert_eq!(PRODUCT, id.name);
+        assert_eq!(SHORTCUT, format!("{}.lnk", id.windows_dir));
+        assert!(UNINSTALL_KEY.ends_with(&format!(r"\{}", id.uninstall_key)));
+        assert!(STABLE_UNINSTALL_KEY.ends_with(r"\PlayergencyLauncher"));
+        assert_eq!(
+            STABLE_SHORTCUT,
+            format!("{}.lnk", pgl_core::identity::STABLE.windows_dir)
+        );
+        assert_eq!(
+            default_dir(Path::new(r"C:\L")),
+            Path::new(r"C:\L").join("Programs").join(id.windows_dir)
+        );
     }
 }
 
@@ -493,18 +593,14 @@ mod tests {
     #[test]
     fn the_place_is_the_products_own_folder() {
         let local = Path::new(r"C:\Users\a\AppData\Local");
-        assert_eq!(
-            default_dir(local),
-            local.join("Programs").join("Playergency Launcher")
-        );
+        // The build's own folder name: „Playergency Launcher”, the test build's „Playergency Launcher Test”.
+        assert_eq!(default_dir(local), local.join("Programs").join(PROGRAM_DIR));
         assert_eq!(
             chosen_dir(Path::new("/d/Games")),
-            Path::new("/d/Games/Playergency Launcher")
+            Path::new("/d/Games").join(PROGRAM_DIR)
         );
-        assert_eq!(
-            chosen_dir(Path::new("/d/playergency launcher")),
-            Path::new("/d/playergency launcher")
-        );
+        let own = PathBuf::from(format!("/d/{}", PROGRAM_DIR.to_lowercase()));
+        assert_eq!(chosen_dir(&own), own);
     }
 
     #[test]

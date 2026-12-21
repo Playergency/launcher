@@ -45,10 +45,14 @@ impl Shell {
         let family = padpic::family(&self.state.pads, self.init.host.is_steam_deck);
         let voice_chat = lib.instance_of(&lib.instance).is_some_and(|i| i.voice_chat);
         let picture = pad.picture(view_at, padpic::LAYOUT);
-        let (w, h) = (
+        // Narrower than the body (a window under the grid's minimum): the picture, its labels and their words at
+        // one smaller scale, so every label keeps its place and its wrap.
+        let k = self.fit_across(
             pad.width as f32 / PX_PER_REM,
-            pad.height as f32 / PX_PER_REM,
+            2.0 * theme::SAFE_X + super::SCROLL_STRIP_REM,
         );
+        let at = |px: f32| px / PX_PER_REM * k;
+        let (w, h) = (at(pad.width as f32), at(pad.height as f32));
         let image = picture
             .and_then(|p| p.files.get(family.key()))
             .and_then(|f| padpic::image(f));
@@ -63,18 +67,18 @@ impl Shell {
             .children(labels.iter().enumerate().map(|(i, label)| {
                 let lines = padpic::label_lines(label, lang, voice_chat);
                 // The lines' block centred on the box's middle (where the leader line ends).
-                let block = lines.len() as f32 * LABEL_LINE;
-                let middle = (label.y as f32 + label.h as f32 / 2.0) / PX_PER_REM;
+                let block = lines.len() as f32 * LABEL_LINE * k;
+                let middle = at(label.y as f32 + label.h as f32 / 2.0);
                 let el = div()
                     .debug_selector(move || pad_label(i))
                     .absolute()
-                    .left(rems(label.x as f32 / PX_PER_REM))
+                    .left(rems(at(label.x as f32)))
                     .top(rems(middle - block / 2.0))
-                    .w(rems(label.w as f32 / PX_PER_REM))
+                    .w(rems(at(label.w as f32)))
                     .flex()
                     .flex_col()
-                    .text(theme::CAPTION)
-                    .line_height(rems(LABEL_LINE))
+                    .text(theme::CAPTION.scaled(k))
+                    .line_height(rems(LABEL_LINE * k))
                     .text_color(rgb(theme::INK));
                 let el = match label.align {
                     Align::Right => el.items_end(),
@@ -89,18 +93,22 @@ impl Shell {
                 }))
             }));
         let view = &pad.views[view_at];
-        div()
-            .debug_selector(|| PAD_PAGE.into())
-            .size_full()
+        // The page's parts in a column as tall as they are, measured (`high_rem`), so a body lower than them scrolls
+        // to their foot: the body counts only the height it is laid out for.
+        let page = div()
+            .w_full()
             .flex()
             .flex_col()
             .items_center()
             .gap(space(3))
+            .child(high_mark(self.viewport))
             .child(
+                // The layout's name beside the tabs, under them where the two do not fit (a narrow window).
                 div()
                     .w(rems(w))
                     .max_w_full()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap(space(4))
@@ -136,7 +144,13 @@ impl Shell {
                         self.button(ids::BACK, crate::i18n::Str::Back, cx)
                             .flex_none(),
                     ),
-            )
+            );
+        div()
+            .debug_selector(|| PAD_PAGE.into())
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(page)
             .into_any_element()
     }
 
@@ -183,6 +197,41 @@ impl Shell {
                 chrome::glyph(NavInput::NextTab, style),
             ))
     }
+}
+
+thread_local! {
+    /// How tall the pad page's parts were drawn last, in px, and the window (its width and height) they were drawn
+    /// in: a measure taken in another window (another size, a test's window) is not this one's.
+    static HIGH_PX: std::cell::Cell<(f32, f32, f32)> = const { std::cell::Cell::new((0.0, 0.0, 0.0)) };
+}
+
+/// The pad page's height as drawn last in a window of `viewport`, in rem at `rem` px (0 before the first).
+pub fn high_rem(viewport: gpui::Size<gpui::Pixels>, rem: f32) -> f32 {
+    let (w, h, px) = HIGH_PX.with(std::cell::Cell::get);
+    if w == viewport.width.as_f32() && h == viewport.height.as_f32() {
+        px / rem
+    } else {
+        0.0
+    }
+}
+
+/// Records the page's drawn height; a new one draws the window again, so the body follows at once.
+fn high_mark(viewport: gpui::Size<gpui::Pixels>) -> impl gpui::IntoElement {
+    let (w, h) = (viewport.width.as_f32(), viewport.height.as_f32());
+    gpui::canvas(
+        move |b, window, _| {
+            let px = b.size.height.as_f32();
+            let (was_w, was_h, was) = HIGH_PX.with(std::cell::Cell::get);
+            if was_w != w || was_h != h || (was - px).abs() > 0.5 {
+                HIGH_PX.with(|c| c.set((w, h, px)));
+                // Not `refresh`: GPUI drops it while drawing.
+                window.on_next_frame(|window, _| window.refresh());
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
 }
 
 /// Whether `page` is drawn here rather than as a list.

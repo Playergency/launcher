@@ -54,6 +54,9 @@ windows-registry = "0.6"
 # rumble and gyro (`hidapi` exposes the gamepad sensor calls). zlib-licensed SDL, MIT bindings.
 # AllowSetForegroundWindow for the keyboard player's game in a split (safe Win32 bindings, MIT; `user` only).
 winsafe = { version = "0.0.29", default-features = false, features = ["user", "advapi"] }
+# The game's processes as one job object (`launch::GameJob`): what a game starts is followed after the game itself has
+# ended, through parents that have ended too (safe API over the `windows` crate already in the tree; MIT/Apache-2.0).
+win32job = "2.1"
 sdl3 = { version = "0.23.0", default-features = false, features = ["build-from-source-static", "hidapi"] }
 
 [build-dependencies]

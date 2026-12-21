@@ -486,6 +486,8 @@ async fn serve(
                 Incoming::Refused(msg) => {
                     if !refusal_told {
                         refusal_told = true;
+                        // The peer is any local process: its text without control characters (no forged log line).
+                        let msg: String = msg.chars().filter(|c| !c.is_control()).collect();
                         log(&format!("discord: activity refused: {msg}"));
                     }
                 }

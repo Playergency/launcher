@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- AppStream metadata for Flathub (stage 4b; texts checked against Mojang's usage guidelines and Flathub's
-     requirements). Screenshots: placeholders until the public site
-     hosts real ones (release 1.0 stage 6). -->
+<!-- AppStream metadata for Flathub and our own Flatpak repository (stage 4b; texts checked against Mojang's usage
+     guidelines and Flathub's requirements). Screenshots: 16:9 PNGs on the public site (playergency-launcher-page,
+     apps/web/public/flathub/). -->
 <component type="desktop-application">
   <id>com.playergency.Launcher</id>
   <name>Playergency Launcher</name>
@@ -63,16 +63,21 @@
   </supports>
   <screenshots>
     <screenshot type="default">
-      <caption>Home</caption>
+      <caption>The home screen with ready modpacks</caption>
+      <caption xml:lang="pl">Ekran główny z gotowymi paczkami</caption>
       <image>https://playergency.com/flathub/home.png</image>
     </screenshot>
     <screenshot>
-      <caption>Split screen for two players</caption>
+      <caption>Two players on one screen with shaders</caption>
+      <caption xml:lang="pl">Dwóch graczy na jednym ekranie z shaderami</caption>
       <image>https://playergency.com/flathub/split.png</image>
     </screenshot>
   </screenshots>
   <releases>
-    <!-- Stamped at build time from PGL_VERSION and PGL_RELEASE_DATE (the manifest's build-commands). -->
-    <release version="@PGL_VERSION@" date="@PGL_RELEASE_DATE@"/>
+    <!-- Stamped at build time from PGL_VERSION and PGL_RELEASE_DATE, and the line below replaced by the release's
+         notes (target/release-notes/description.xml from flatpak/release-notes.py; the manifest's build-commands). -->
+    <release version="@PGL_VERSION@" date="@PGL_RELEASE_DATE@">
+      @PGL_RELEASE_NOTES@
+    </release>
   </releases>
 </component>

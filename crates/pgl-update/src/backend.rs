@@ -243,11 +243,20 @@ mod own {
                     .ok_or(UpdateError::NotAvailable)
                     .and_then(|c| self.source(c))?;
                 let staged = self.paths.staged(&offer.version);
-                // Other versions' downloads go; this one's part is resumed.
+                // This version readied already (a later scheduled check in „Automatycznie” offers it again until the
+                // restart): the staged file is used again when it is exactly the manifest's program (size and
+                // sha256 hashed now, never taken on its name), so it is neither deleted nor downloaded again.
+                let ready = install::staged_matches(&staged, offer.size, &offer.sha256);
+                // Other versions' downloads go; this one's part is resumed, its finished file kept when it matches.
                 if let Ok(dir) = std::fs::read_dir(self.paths.staging_dir()) {
                     let keep = install::part_path(&staged);
                     for e in dir.flatten() {
-                        if e.path() != keep {
+                        let kept = if ready {
+                            e.path() == staged
+                        } else {
+                            e.path() == keep
+                        };
+                        if !kept {
                             let _ = std::fs::remove_file(e.path());
                         }
                     }
@@ -286,17 +295,21 @@ mod own {
                     }
                     base += m.size;
                 }
-                let at = |done: u64, _: u64| progress(base + done, total);
-                let part = install::part_path(&staged);
-                source
-                    .download(&offer.url, &part, offer.size, pause, &at)
-                    .await?;
-                let mut staged = install::finish_staging(
-                    &self.paths,
-                    &offer.version,
-                    offer.size,
-                    &offer.sha256,
-                )?;
+                let mut staged = if ready {
+                    progress(total, total);
+                    install::Staged {
+                        version: offer.version.clone(),
+                        path: staged,
+                        media_failed: Vec::new(),
+                    }
+                } else {
+                    let at = |done: u64, _: u64| progress(base + done, total);
+                    let part = install::part_path(&staged);
+                    source
+                        .download(&offer.url, &part, offer.size, pause, &at)
+                        .await?;
+                    install::finish_staging(&self.paths, &offer.version, offer.size, &offer.sha256)?
+                };
                 staged.media_failed = media_failed;
                 Ok(staged)
             })

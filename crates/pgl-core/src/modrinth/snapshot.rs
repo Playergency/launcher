@@ -15,6 +15,10 @@
 //! - `.pgl-previous/` files the snapshot's record names are put back when missing (a later change removes an
 //!   item's earlier previous file).
 //! - A snapshot that cannot be taken removes the one before it: it would bring back a state older than the change.
+//! - **The game's versions with it:** a change that also moves the game to another Minecraft version (a modpack's
+//!   update across versions) notes the game's versions as they were in the snapshot ([`keep_game`], `game.json`):
+//!   the content it holds runs on those only, so whoever restores it puts them back too ([`game_was`]). The first
+//!   note of a snapshot stays (the state before the first of the changes); it goes with the snapshot.
 
 use super::{
     Kind, Target,
@@ -45,6 +49,68 @@ pub struct SnapshotInfo {
     pub reason: String,
     /// A game reached its window on the set made after it.
     pub tested: bool,
+}
+
+/// `game.json` inside the snapshot.
+const GAME: &str = "game.json";
+
+/// The game's versions the snapshot's content ran on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameWas {
+    pub minecraft: String,
+    #[serde(default)]
+    pub loader: crate::instance::LoaderKind,
+    #[serde(default)]
+    pub fabric_loader: Option<String>,
+    #[serde(default)]
+    pub neoforge: Option<String>,
+    #[serde(default)]
+    pub forge: Option<String>,
+}
+
+/// The pack's record (`pgl-modpack.json`: which version of which pack the content is) inside the snapshot.
+const PACK: &str = "pgl-modpack.json";
+
+/// Notes in the snapshot of the instance whose folder is `dir` the versions its content ran on, and the pack's
+/// record of that content, before a change that moves the game to others. Nothing without a snapshot, and a note
+/// already there stays.
+pub fn keep_game(dir: &Path, was: &GameWas) -> Result<()> {
+    let at = dir.join(SNAPSHOT_DIR).join(GAME);
+    if info_in(dir).is_none() || at.exists() {
+        return Ok(());
+    }
+    let record = dir.join(super::mrpack::INSTALLED_FILE);
+    if record.is_file() {
+        let dest = dir.join(SNAPSHOT_DIR).join(PACK);
+        fs::copy(&record, &dest).map_err(io(&dest))?;
+    }
+    let body = serde_json::to_vec_pretty(was).map_err(|source| Error::Parse {
+        what: GAME.into(),
+        source,
+    })?;
+    write_atomic(&at, &body, 0o644)
+}
+
+/// Puts the pack's record noted with the game's versions ([`keep_game`]) back: after a restore the game is that
+/// version of its pack again (and is offered the newer one again). Nothing when none was noted.
+pub fn restore_pack_record(dir: &Path) -> Result<()> {
+    match fs::read(dir.join(SNAPSHOT_DIR).join(PACK)) {
+        Ok(bytes) => write_atomic(&dir.join(super::mrpack::INSTALLED_FILE), &bytes, 0o644),
+        Err(_) => Ok(()),
+    }
+}
+
+/// Removes the live `.pgl-previous/` of the instance whose folder is `dir`: after a move to another Minecraft the
+/// files it holds are the old version's („Przywróć poprzednią” would put one into the moved game). The snapshot
+/// keeps its own copy, which a restore puts back.
+pub fn drop_previous(dir: &Path) {
+    clear(&dir.join(PREVIOUS_DIR));
+}
+
+/// The versions the kept snapshot's content ran on, when a change after it moved the game ([`keep_game`]).
+pub fn game_was(dir: &Path) -> Option<GameWas> {
+    info_in(dir)?;
+    serde_json::from_slice(&fs::read(dir.join(SNAPSHOT_DIR).join(GAME)).ok()?).ok()
 }
 
 fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
@@ -343,6 +409,49 @@ mod tests {
             b"{\"format\":1,\"items\":[]}"
         );
         assert!(info(&t).is_some_and(|i| i.tested));
+    }
+
+    /// The game's versions noted with a snapshot: the first note stays, a restore keeps it, a new snapshot drops it.
+    #[test]
+    fn the_games_versions_are_noted_once_and_go_with_the_snapshot() {
+        let t0 = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let t = inst(&t0);
+        let was = |mc: &str| GameWas {
+            minecraft: mc.into(),
+            loader: crate::instance::LoaderKind::Quilt,
+            fabric_loader: Some("0.29.1".into()),
+            neoforge: None,
+            forge: None,
+        };
+        // No snapshot: nothing is noted.
+        keep_game(&t.dir, &was("26.3")).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(game_was(&t.dir), None);
+        write(&t.folder(Kind::Mod).join("a.jar"), b"a");
+        write(&t.dir.join(PREVIOUS_DIR).join("a-0.jar"), b"a0");
+        take(&t, "modpack update").unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(game_was(&t.dir), None);
+        let record = t.dir.join(crate::modrinth::mrpack::INSTALLED_FILE);
+        write(&record, b"pack v1");
+        keep_game(&t.dir, &was("26.3")).unwrap_or_else(|e| panic!("{e}"));
+        write(&record, b"pack v2");
+        keep_game(&t.dir, &was("26.4")).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(game_was(&t.dir), Some(was("26.3")));
+        // An untested snapshot is kept by the next change, its note with it.
+        take(&t, "update").unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(game_was(&t.dir), Some(was("26.3")));
+        // The moved game has no previous files; the restore brings back the snapshot's, and the pack's record
+        // of the restored content comes back on request.
+        drop_previous(&t.dir);
+        assert!(!t.dir.join(PREVIOUS_DIR).exists());
+        restore(&t).unwrap_or_else(|e| panic!("{e}"));
+        assert!(t.dir.join(PREVIOUS_DIR).join("a-0.jar").is_file());
+        restore_pack_record(&t.dir).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(fs::read(&record).unwrap_or_default(), b"pack v1");
+        // The restore kept the note.
+        assert_eq!(game_was(&t.dir), Some(was("26.3")));
+        // Tested now: the next change makes a new snapshot, without the note.
+        take(&t, "update").unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(game_was(&t.dir), None);
     }
 
     #[cfg(unix)]

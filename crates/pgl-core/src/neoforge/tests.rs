@@ -98,6 +98,11 @@ async fn lists_neoforge_versions_of_one_minecraft_newest_first() {
     assert_eq!(pinned("26.4"), Some(NEO));
     assert_eq!(r("26.4", "latest").await.unwrap(), NEO);
     assert_eq!(r("26.4", "26.4.0.30-beta").await.unwrap(), "26.4.0.30-beta");
+    // 26.4.1 has its own NeoForge pad jar, built on a 26.4.1 NeoForge: `latest` is that pin, so a listing without it
+    // refuses `latest`; a listed version is still taken by name.
+    assert!(pinned("26.4.1").is_some_and(|p| p.starts_with("26.4.1.")));
+    assert!(matches!(r("26.4.1", "latest").await, Err(Error::Config(_))));
+    assert_eq!(r("26.4.1", "26.4.1.2").await.unwrap(), "26.4.1.2");
     if pinned("26.3").is_none() {
         assert_eq!(r("26.3", "latest").await.unwrap(), "26.3.0.119");
     }
@@ -757,7 +762,7 @@ async fn a_neoforge_game_installs_with_its_processor_run() {
 }
 
 /// NeoForge is offered on every release NeoForge numbers its builds by (1.20.2 on, without our
-/// mod outside 26.3/26.4); anything else is refused before anything is fetched.
+/// mod outside 26.3, 26.4 and 26.4.1); anything else is refused before anything is fetched.
 #[tokio::test]
 async fn neoforge_where_neoforge_numbers_the_version() {
     for mc in [

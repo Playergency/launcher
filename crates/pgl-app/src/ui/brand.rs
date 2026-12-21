@@ -323,13 +323,13 @@ pub fn status_icon(size: Rems, colour: u32) -> Svg {
     support_icon(STATUS_ICON, size, colour)
 }
 
-/// The Playergency logo mark (the four red links in a white outline), `size` square.
+/// The Playergency logo mark (the four red links in a white outline; violet in the test build), `size` square.
 pub fn logo_mark(size: Rems) -> Div {
     div()
         .relative()
         .flex_none()
         .size(size)
-        .child(layer(&LOGO_MARK_RED, theme::BRAND))
+        .child(layer(&LOGO_MARK_RED, theme::LOGO_MARK))
         .child(layer(&LOGO_MARK_WHITE, LOGO_WHITE))
 }
 

@@ -9,7 +9,7 @@ use super::{ContentKind, Loader, Modpack, ModpackCatalog, PackItem, Text};
 const FILE: &str = include_str!("../../assets/packs/packs.toml");
 
 /// The Minecraft version the lists were chosen and checked for.
-pub const PACKS_MINECRAFT: &str = "26.4";
+pub const PACKS_MINECRAFT: &str = "26.4.1";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

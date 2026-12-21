@@ -1,6 +1,6 @@
 # Written by mod/build.sh --lock: the Playergency Pad jar that pgl-core embeds (checked at its build).
 version = "0.1.0"
-minecraft = "26.4-snapshot-9 26.4-snapshot-10 26.4-pre-1 26.4-pre-2 26.4-pre-3 26.4-rc-1 26.4-rc-2 26.4"
+minecraft = "26.4-snapshot-9 26.4-snapshot-10 26.4-pre-1 26.4-pre-2 26.4-pre-3 26.4-rc-1 26.4-rc-2 26.4 26.4.1"
 loader = "0.20.1"
 file = "playergency-pad-0.1.0+26.4.jar"
-sha256 = "2816b9b715532fe4a18b1b0175eb43114a07e1656cdd277376c840b232b882ac"
+sha256 = "4e695508a92766c422b0adbd2c50f0f3d6607caa2c3684d89c462b484b0c147d"

@@ -1627,6 +1627,54 @@ async fn a_lan_play_never_goes_offline() {
     }
 }
 
+/// Review 1.0 F1: narrow offline play only when the sign-in servers cannot be reached. The sign-in answers and a
+/// download host is down (a Modrinth 503, here every download answers 503): the Play fails as that network error,
+/// and never goes offline (Microsoft is asked, and answers).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_outage_with_the_sign_in_up_offers_no_offline_play() {
+    let rig = Rig::new(true).await;
+    testing::save_account(
+        &rig.layout,
+        "Steve",
+        testing::PROFILE_UUID,
+        testing::MS_REFRESH,
+    );
+    testing::mount_refresh(
+        &rig.server,
+        "",
+        testing::ms_tokens(testing::MS_ACCESS_ROTATED, testing::MS_REFRESH_ROTATED),
+    )
+    .await;
+    testing::mount_chain(&rig.server, "Steve").await;
+    // Every other request: 503, as a download host that is down (the sign-in's own mocks come first).
+    wiremock::Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(503))
+        .with_priority(u8::MAX)
+        .mount(&rig.server)
+        .await;
+    {
+        let cmd = Cmd::play(DEFAULT_INSTANCE);
+        let signed_in = rig.requests(testing::LOGIN_WITH_XBOX_PATH).await;
+        rig.backend.send(cmd.clone());
+        let seen = rig.until(ends_offline).await;
+        assert!(
+            matches!(seen.last(), Some(BackendEvent::Failed(Origin::Play, f)) if f.kind == ErrorKind::Network),
+            "{cmd:?}: {seen:?}"
+        );
+        assert!(!seen.contains(&BackendEvent::Offline), "{cmd:?}: {seen:?}");
+        assert!(
+            !seen.contains(&BackendEvent::GameStarted),
+            "{cmd:?}: {seen:?}"
+        );
+        assert_eq!(
+            rig.requests(testing::LOGIN_WITH_XBOX_PATH).await,
+            signed_in + 1,
+            "{cmd:?}: Microsoft is asked"
+        );
+    }
+    assert!(!rig.launcher_log().contains("offline play"));
+}
+
 fn ends_offline(e: &BackendEvent) -> bool {
     matches!(
         e,
@@ -2422,15 +2470,20 @@ async fn the_diagnostics_report_gets_the_steam_lines_without_names() {
     let world = super::steam_tests::World::new();
     let good = world.native("424242421");
     let bad = world.native("535353531");
-    world.name_accounts(&[("424242421", "Blokowy Kuba"), ("535353531", "Ania_MC")]);
+    // The damaged one is the account signed in last (the one written to); the other is never touched.
+    world.name_accounts(
+        &[("424242421", "Blokowy Kuba"), ("535353531", "Ania_MC")],
+        Some("535353531"),
+    );
     std::fs::write(super::steam_tests::vdf_of(&bad), b"damaged").unwrap();
     let (backend, events) = steam_backend(&world);
     backend.send(Cmd::SteamApply { restart: false });
     let BackendEvent::Steam(SteamOutcome::Applied { accounts, .. }) = next(&events).await else {
         panic!("not applied");
     };
-    assert_eq!(accounts[0].name.as_deref(), Some("Blokowy Kuba"));
-    assert!(super::steam_tests::vdf_of(&good).exists());
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0].name.as_deref(), Some("Ania_MC"));
+    assert!(!super::steam_tests::vdf_of(&good).exists());
     let home = world.env.home.clone().unwrap();
     let home = home.to_str().unwrap();
     let lines = crate::diag::steam_log_lines(&world.layout, Some(home));
@@ -2919,8 +2972,8 @@ async fn demo_answers_every_other_command() {
 #[test]
 fn warnings_travel_as_typed_values() {
     // The UI picks its text from the value; the backend never sends core's English text.
-    let e = BackendEvent::Warnings(vec![LaunchWarning::GamescopeMissing]);
-    assert_eq!(format!("{e:?}"), "Warnings([GamescopeMissing])");
+    let e = BackendEvent::Warnings(vec![LaunchWarning::WrapperMissing]);
+    assert_eq!(format!("{e:?}"), "Warnings([WrapperMissing])");
 }
 
 /// Adopted ruling F4: started from the desktop by another copy, the backend copies it to the
@@ -3046,8 +3099,9 @@ async fn eventually_async(rig: &Rig, path: &str, before: usize) {
     }
 }
 
-/// Final review minor: what the start could not set up (gamescope asked for, not installed)
-/// is told after the game, when the launcher has the screen again, not under the game.
+/// Final review minor: what the start could not set up (a „Polecenie startowe” the launcher refuses, written by hand)
+/// is told after the game, when the launcher has the screen again, not under the game. A file that still asks for
+/// gamescope (an older launcher's setting) starts without it and without a word, and is not rewritten.
 #[tokio::test(flavor = "multi_thread")]
 async fn launch_warnings_come_after_the_game() {
     let rig = Rig::new(true).await;
@@ -3058,6 +3112,7 @@ async fn launch_warnings_come_after_the_game() {
         unreachable!()
     };
     cfg.gamescope.enabled = true;
+    cfg.wrapper = vec!["pgl-no-such-wrapper".into()];
     instance::save(&rig.layout, &cfg).unwrap();
     rig.backend.send(Cmd::play(DEFAULT_INSTANCE));
     let seen = rig
@@ -3070,9 +3125,14 @@ async fn launch_warnings_come_after_the_game() {
     assert_eq!(seen.len(), exited + 2, "{seen:?}");
     assert_eq!(
         seen.last(),
-        Some(&BackendEvent::Warnings(vec![
-            LaunchWarning::GamescopeMissing
-        ]))
+        Some(&BackendEvent::Warnings(vec![LaunchWarning::OptionLeftOut]))
+    );
+    assert!(
+        instance::load(&rig.layout, DEFAULT_INSTANCE)
+            .unwrap()
+            .gamescope
+            .enabled,
+        "the file keeps what it said"
     );
 }
 
@@ -3240,6 +3300,145 @@ async fn the_profiles_skin_is_read_at_start_and_uploads_and_resets_answer() {
     assert!(log.contains("skin picture: HTTP 2xx"), "{log}");
     assert!(log.contains("skin upload: HTTP 429"), "{log}");
     assert!(log.contains("skin reset: HTTP 2xx"), "{log}");
+    for secret in testing::SECRETS {
+        assert!(!log.contains(secret), "{secret} in launcher.log");
+    }
+}
+
+/// A saved account at start: its owned capes are cached (list and pictures, from the textures host) and
+/// `Capes` said; a cape change sends one PUT and answers; an id the fresh profile does not list is never sent,
+/// answers „no longer owned” and the list is read again; „no cape” is one DELETE; nothing secret in the log.
+#[tokio::test(flavor = "multi_thread")]
+async fn owned_capes_are_cached_and_a_cape_is_worn_or_taken_off() {
+    use wiremock::Mock;
+    use wiremock::matchers::{method, path};
+    let dir = tempfile::tempdir().unwrap();
+    let layout = Layout::new(dir.path().join("data"));
+    std::fs::create_dir_all(layout.root()).unwrap();
+    std::fs::write(layout.config_file(), "client_id = \"cid\"\n").unwrap();
+    testing::save_account(&layout, "Steve", testing::PROFILE_UUID, testing::MS_REFRESH);
+    let server = MockServer::start().await;
+    testing::mount_refresh(
+        &server,
+        "",
+        testing::ms_tokens(testing::MS_ACCESS_ROTATED, testing::MS_REFRESH_ROTATED),
+    )
+    .await;
+    let cape = crate::library::skins::demo_cape(0x203040, 0xc0a040);
+    let picture = crate::library::skins::encode_cape(&cape).unwrap();
+    Mock::given(method("GET"))
+        .and(path("/minecraft/profile"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": testing::PROFILE_UUID, "name": "Steve",
+            "capes": [
+                {"id": "c-1", "state": "ACTIVE", "alias": "Migrator",
+                 "url": format!("{}/texture/c1", server.uri())},
+                {"id": "c-2", "state": "INACTIVE", "alias": "Pan",
+                 "url": format!("{}/texture/c2", server.uri())},
+            ],
+        })))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    testing::mount_chain(&server, "Steve").await;
+    for p in ["/texture/c1", "/texture/c2"] {
+        Mock::given(method("GET"))
+            .and(path(p))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(picture.clone()))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("PUT"))
+        .and(path("/minecraft/profile/capes/active"))
+        .and(wiremock::matchers::body_json(
+            serde_json::json!({"capeId": "c-2"}),
+        ))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/minecraft/profile/capes/active"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    let (backend, events) = CoreBackend::start_with(
+        ctx_for(&layout, &server.uri()),
+        host(),
+        Arc::new(AtomicBool::new(false)),
+        CoreOpts {
+            skin_at_start: true,
+            ..opts()
+        },
+    );
+    let rig = Rig {
+        _dir: dir,
+        server,
+        layout,
+        backend,
+        events,
+        paused: Arc::new(AtomicBool::new(false)),
+    };
+    let seen = rig
+        .until(|e| matches!(e, BackendEvent::Capes(Some(c)) if c.len() == 2))
+        .await;
+    let Some(BackendEvent::Capes(Some(capes))) = seen.last() else {
+        unreachable!()
+    };
+    assert_eq!((capes[0].id.as_str(), capes[0].active), ("c-1", true));
+    assert_eq!(capes[1].alias, "Pan");
+    assert_eq!(capes[1].texture.as_ref(), Some(&cape));
+    let cache = rig
+        .layout
+        .root()
+        .join("skin/profiles")
+        .join(testing::PROFILE_UUID);
+    assert_eq!(std::fs::read(cache.join("capes/c-2.png")).unwrap(), picture);
+
+    rig.backend.send(Cmd::CapeSet {
+        id: Some("c-2".into()),
+    });
+    let seen = rig.until(|e| matches!(e, BackendEvent::Skin(..))).await;
+    assert_eq!(
+        seen.last(),
+        Some(&BackendEvent::Skin(SkinAction::CapeSet, Ok(())))
+    );
+    // Pictures already cached are not fetched again.
+    assert_eq!(rig.requests("/texture/c2").await, 1);
+
+    let reads = rig.requests("/minecraft/profile").await;
+    rig.backend.send(Cmd::CapeSet {
+        id: Some("c-9".into()),
+    });
+    let seen = rig.until(|e| matches!(e, BackendEvent::Skin(..))).await;
+    assert_eq!(
+        seen.last(),
+        Some(&BackendEvent::Skin(
+            SkinAction::CapeSet,
+            Err(SkinFailure::CapeNotOwned)
+        ))
+    );
+    assert!(
+        rig.requests("/minecraft/profile").await >= reads + 2,
+        "the list is read again"
+    );
+    assert_eq!(
+        rig.requests("/minecraft/profile/capes/active").await,
+        1,
+        "c-9 never sent"
+    );
+
+    rig.backend.send(Cmd::CapeSet { id: None });
+    let seen = rig.until(|e| matches!(e, BackendEvent::Skin(..))).await;
+    assert_eq!(
+        seen.last(),
+        Some(&BackendEvent::Skin(SkinAction::CapeHide, Ok(())))
+    );
+    assert_eq!(rig.requests("/minecraft/profile/capes/active").await, 2);
+
+    let log = rig.launcher_log();
+    assert!(log.contains("cape picture: HTTP 2xx"), "{log}");
+    assert!(log.contains("skin cape: HTTP 2xx"), "{log}");
+    assert!(log.contains("skin cape off: HTTP 2xx"), "{log}");
     for secret in testing::SECRETS {
         assert!(!log.contains(secret), "{secret} in launcher.log");
     }

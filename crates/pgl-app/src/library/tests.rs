@@ -1259,78 +1259,6 @@ fn split_screen_first_step_is_players_layout_for_two_and_next() {
     );
 }
 
-fn inputs(lib: &LibraryState) -> Vec<SlotInput> {
-    lib.slot_inputs()
-}
-
-#[test]
-fn every_slot_takes_a_pad_or_the_keyboard_and_mouse_and_the_keyboard_goes_to_one_at_most() {
-    let pad = |n: &str| SlotInput::Pad(n.into());
-    let (a, b) = ("Steam Virtual Gamepad", "Xbox Wireless Controller");
-    let (mut lib, svc) = opened(Page::Split);
-    lib.players = 4;
-    // Chosen for them: the two pads, then the keyboard and mouse, then nothing.
-    assert_eq!(
-        inputs(&lib),
-        vec![pad(a), pad(b), SlotInput::KeyboardMouse, SlotInput::None]
-    );
-    // Taken by player 3, the keyboard is not among player 1's choices: pad a, nothing.
-    lib.adjust(Page::Split, ids::slot_input(0), true);
-    assert_eq!(inputs(&lib)[0], SlotInput::None);
-    lib.adjust(Page::Split, ids::slot_input(0), true);
-    assert_eq!(inputs(&lib)[0], pad(a));
-    // With two players it is free: player 1 takes it, and with four again player 3 takes
-    // player 1's pad instead.
-    lib.players = 2;
-    lib.adjust(Page::Split, ids::slot_input(0), true);
-    assert_eq!(inputs(&lib), vec![SlotInput::KeyboardMouse, pad(b)]);
-    lib.players = 4;
-    assert_eq!(
-        inputs(&lib),
-        vec![SlotInput::KeyboardMouse, pad(b), pad(a), SlotInput::None]
-    );
-    // Player 4 steps through what is free: never the keyboard, never another's pad.
-    for _ in 0..6 {
-        lib.adjust(Page::Split, ids::slot_input(3), true);
-        let all = inputs(&lib);
-        assert_eq!(all[3], SlotInput::None, "{all:?}");
-        let kbm = all
-            .iter()
-            .filter(|i| **i == SlotInput::KeyboardMouse)
-            .count();
-        assert_eq!(kbm, 1);
-    }
-    assert!(lib.take_requests().is_empty());
-    // Fewer players free what the others had: player 2 can now take the keyboard back.
-    lib.players = 2;
-    lib.slot_input[0] = Some(pad(a));
-    lib.adjust(Page::Split, ids::slot_input(1), true); // pad b → keyboard and mouse
-    assert_eq!(inputs(&lib), vec![pad(a), SlotInput::KeyboardMouse]);
-    // „Dalej” is a row now (the setup's cards replace the sample slots).
-    assert!(
-        lib.rows(Page::Split, BACK)
-            .concat()
-            .contains(&ids::SPLIT_START)
-    );
-    assert_eq!(lib.split_plan().players[1].input, SlotInput::KeyboardMouse);
-    let _ = svc;
-    // A pad unplugged since it was chosen: the slot takes what is free instead.
-    let mut info = lib.split.ready().cloned().unwrap();
-    info.pads.remove(0);
-    lib.split = Load::Ready(info);
-    assert_eq!(inputs(&lib), vec![pad(b), SlotInput::KeyboardMouse]);
-}
-
-#[test]
-fn split_tiles_cover_the_screen_without_overlap() {
-    for players in 1..=MAX_PLAYERS {
-        let tiles = split_tiles(players);
-        assert_eq!(tiles.len(), usize::from(players));
-        let area: f32 = tiles.iter().map(|(_, _, w, h)| w * h).sum();
-        assert!((area - 1.0).abs() < 1e-6, "{players}: {area}");
-    }
-}
-
 /// The real skin service over a fixture jar (plain colours, the game's file layout).
 fn game_skins(dir: &std::path::Path) -> Services {
     let jar = dir.join("26.3.jar");
@@ -1356,7 +1284,9 @@ fn skins_preview_picks_and_the_model_travels_to_apply() {
     lib.open(Page::Skins);
     settle(&mut lib, &svc, Some(Page::Skins));
     let rows = lib.rows(Page::Skins, BACK);
-    assert_eq!(rows[0], vec![ids::SKIN_MODEL]);
+    // „Skórka” and „Peleryna” on top, then the skins' own rows.
+    assert_eq!(rows[0], vec![ids::tab(0), ids::tab(1)]);
+    assert_eq!(rows[1], vec![ids::SKIN_MODEL]);
     assert_eq!(rows[rows.len() - 2], vec![ids::SKIN_FILE, ids::SKIN_APPLY]);
     // Nothing chosen yet: Steve first.
     assert_eq!(lib.previewed_skin().unwrap().id, "game:steve");
@@ -1424,7 +1354,11 @@ fn without_the_game_only_the_file_is_offered() {
     settle(&mut lib, &svc, Some(Page::Skins));
     assert_eq!(
         lib.rows(Page::Skins, BACK),
-        vec![vec![ids::SKIN_FILE], vec![BACK]]
+        vec![
+            vec![ids::tab(0), ids::tab(1)],
+            vec![ids::SKIN_FILE],
+            vec![BACK]
+        ]
     );
     assert!(!lib.skins.ready().unwrap().game_installed);
 }
@@ -4627,6 +4561,8 @@ fn a_card_exports_and_offers_its_packs_update() {
         Event::PackUpdates(vec![addgame::PackUpdate {
             instance: id.clone(),
             version: version.clone(),
+            minecraft: None,
+            stay: None,
         }]),
         Some(Page::Hub),
         BACK,
@@ -4648,13 +4584,15 @@ fn a_card_exports_and_offers_its_packs_update() {
             lib.take_requests(),
             vec![Request::Act(Act::UpdateModpack {
                 instance: id.clone(),
-                version: version.id.clone()
+                version: version.id.clone(),
+                moves: false,
             })]
         );
         let effects: Vec<Effect> = (svc
             .serve(Request::Act(Act::UpdateModpack {
                 instance: id.clone(),
                 version: version.id,
+                moves: false,
             }))
             .into_iter())
         .map(|e| lib.on_event(e, Some(Page::Hub), BACK))
@@ -4665,6 +4603,133 @@ fn a_card_exports_and_offers_its_packs_update() {
         );
         assert!(lib.pack_updates.is_empty());
     }
+}
+
+/// A pack's newer version for a newer Minecraft: the game's card is marked, the question says the move, „Tak” runs
+/// the moving update, the third answer the update on the game's own Minecraft; the marks are asked for again each
+/// time Biblioteka opens, one question at a time, and an answer replaces them.
+#[test]
+fn a_packs_update_to_a_newer_minecraft_is_marked_asked_and_run() {
+    let (mut lib, _svc) = opened(Page::Hub);
+    let id = lib.instance.clone();
+    let from = lib.instance_of(&id).unwrap().minecraft.clone();
+    // Biblioteka opened: the marks were asked for; opened again while the answer is on its way: not twice.
+    let asked = |lib: &mut LibraryState| {
+        (lib.take_requests().iter())
+            .filter(|r| **r == Request::PackUpdates)
+            .count()
+    };
+    lib.open(Page::Hub);
+    assert_eq!(asked(&mut lib), 1);
+    lib.open(Page::Hub);
+    assert_eq!(asked(&mut lib), 0);
+    assert_eq!(lib.pack_update_of(&id), None);
+    let version = |number: &str, mc: &str| addgame::PackVersion {
+        id: format!("v{number}"),
+        number: number.into(),
+        minecraft: vec![mc.into()],
+        installable: true,
+        loaders: vec!["fabric".into()],
+        date: "2026-12-01".into(),
+        beta: false,
+    };
+    let update = addgame::PackUpdate {
+        instance: id.clone(),
+        version: version("2.0", "99.1"),
+        minecraft: Some("99.1".into()),
+        stay: Some(version("1.9", &from)),
+    };
+    lib.on_event(
+        Event::PackUpdates(vec![update.clone()]),
+        Some(Page::Hub),
+        BACK,
+    );
+    assert_eq!(lib.pack_update_of(&id), Some(&update));
+    assert_eq!(lib.pack_update_of("another"), None);
+    // Answered: the next opening asks again.
+    lib.open(Page::Hub);
+    assert_eq!(asked(&mut lib), 1);
+    lib.on_event(
+        Event::PackUpdates(vec![update.clone()]),
+        Some(Page::Hub),
+        BACK,
+    );
+    let menu = lib.edit_menu(&id).unwrap();
+    // Its own line on the menu.
+    let at = menu
+        .items
+        .iter()
+        .position(|i| *i == CardItem::UpdatePack)
+        .unwrap();
+    assert!(menu.lines().0.contains(&vec![at]), "{:?}", menu.lines());
+    let Effect::Ask(c) = lib.card_chosen(&menu, CardItem::UpdatePack) else {
+        panic!("no question");
+    };
+    let Confirm::UpdateModpack { moves, stay, .. } = &c else {
+        panic!("{c:?}");
+    };
+    assert_eq!(moves.as_deref(), Some(&(from.clone(), "99.1".to_string())));
+    assert_eq!(stay.as_ref().map(|v| v.number.as_str()), Some("1.9"));
+    assert!(LibraryState::has_alt(&c));
+    lib.take_requests();
+    lib.confirmed(&c);
+    assert_eq!(
+        lib.take_requests(),
+        vec![Request::Act(Act::UpdateModpack {
+            instance: id.clone(),
+            version: "v2.0".into(),
+            moves: true,
+        })]
+    );
+    // The moved game is read again and said in the update's own words.
+    let act = Act::UpdateModpack {
+        instance: id.clone(),
+        version: "v2.0".into(),
+        moves: true,
+    };
+    let effect = lib.on_event(
+        Event::Answer(act, Outcome::Note("moved".into())),
+        Some(Page::Hub),
+        BACK,
+    );
+    assert_eq!(effect, Effect::InstancesSaid("moved".into()));
+    assert!(lib.take_requests().contains(&Request::Instances));
+    assert_eq!(lib.pack_update_of(&id), None);
+    // „Przywróć stan sprzed aktualizacji” with the game's versions: the older pack is back, so its update is asked
+    // for again at once (the card's mark returns without Biblioteka being opened again).
+    let effect = lib.on_event(
+        Event::Answer(
+            Act::RestoreSnapshot {
+                instance: id.clone(),
+            },
+            Outcome::Note("back".into()),
+        ),
+        Some(Page::Mods),
+        BACK,
+    );
+    assert_eq!(effect, Effect::InstancesSaid("back".into()));
+    assert_eq!(asked(&mut lib), 1);
+    // The third answer: the update that keeps the game's Minecraft.
+    lib.on_event(Event::PackUpdates(vec![update]), Some(Page::Hub), BACK);
+    lib.take_requests();
+    lib.confirmed_alt(&c);
+    assert_eq!(
+        lib.take_requests(),
+        vec![Request::Act(Act::UpdateModpack {
+            instance: id.clone(),
+            version: "v1.9".into(),
+            moves: false,
+        })]
+    );
+    // An update without a move has two answers only.
+    let plain = Confirm::UpdateModpack {
+        instance: id,
+        name: Text::new("Gra", "Game"),
+        version: version("1.9", &from),
+        moves: None,
+        stay: None,
+    };
+    assert!(!LibraryState::has_alt(&plain));
 }
 
 /// alpha8: a pre-1.3 game's worlds offer „Otwórz na LAN” (Play with our server for that world, open to the LAN), its
@@ -4902,8 +4967,8 @@ fn a_ready_packs_game_lists_what_is_still_missing() {
         .filter(|m| m.pending)
         .map(|m| m.name.as_str())
         .collect();
-    // The samples have Sodium, Lithium and Fabric API among others; Lekka's More Culling is not among them.
-    assert!(pending.contains(&"More Culling"), "{pending:?}");
+    // The samples have Sodium, Lithium and Fabric API among others; Lekka's Mouse Tweaks is not among them.
+    assert!(pending.contains(&"Mouse Tweaks"), "{pending:?}");
     assert!(!pending.contains(&"Sodium"), "{pending:?}");
     assert!(list("main").iter().all(|m| !m.pending));
 }
@@ -5899,7 +5964,10 @@ fn a_cards_menu_is_one_kind_to_a_line_and_removal_apart() {
     ]);
     assert_eq!(
         full.lines(),
-        (vec![vec![0, 1, 2], vec![3, 4, 5], vec![6, 7, 8]], Some(9))
+        (
+            vec![vec![0, 1, 2], vec![3, 4], vec![5], vec![6, 7, 8]],
+            Some(9)
+        )
     );
     // A slider card's menu: Graj with the star, then the copies; Odinstaluj apart.
     let card = menu(vec![
@@ -6097,4 +6165,38 @@ fn dolacz_starts_the_set_game_into_the_rows_server_where_its_version_can() {
         Effect::Open(Page::ServerForm)
     );
     let _ = svc;
+}
+
+/// The shot state `real-mods-loaded` shows what it is for: Mody's rows of its game carry the last game's marks, the
+/// three mods with raw new lines in their description loaded, the jar that is no mod said so.
+#[test]
+fn the_mods_loaded_shot_state_has_its_marks() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = mods_loaded_game(dir.path()).unwrap();
+    let services = Services::real(
+        instances::GameDirs::core(layout),
+        Arc::new(|| None),
+        false,
+        None,
+    );
+    let events = services.serve(Request::Mods {
+        instance: "main".into(),
+        kind: ContentKind::Mod,
+    });
+    let rows = events
+        .iter()
+        .find_map(|e| match e {
+            Event::Mods {
+                result: Ok(rows), ..
+            } => Some(rows),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{events:?}"));
+    let loaded = |m: &&InstalledMod| m.loaded == Some(loaded::LoadMark::Loaded);
+    assert_eq!(rows.len(), 5, "{rows:?}");
+    assert_eq!(rows.iter().filter(loaded).count(), 4, "{rows:?}");
+    assert!(rows.iter().any(|m| m.loaded
+        == Some(loaded::LoadMark::Failed(loaded::Reason::NotFor(
+            loaded::Game::Fabric
+        )))));
 }

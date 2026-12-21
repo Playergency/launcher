@@ -19,7 +19,7 @@ use crate::library::{self, GameMode, LibraryState, Loader, ModsTab, Page, SkinMo
 use crate::state::{Msg, ids};
 use crate::theme::{self, TextStyleExt as _, Tone, space};
 use crate::ui::brand;
-use crate::ui::screens::settings;
+use crate::ui::screens::{account, settings};
 use crate::ui::widgets::{self, Notice, RowText};
 
 /// The width of the list beside a preview, in rem.
@@ -43,6 +43,12 @@ const PAD_NAME: &str = "Playergency Pad";
 use library::skin3d::PICTURE_REM as SKIN_PICTURE_REM;
 /// The debug selector of the skin preview (the picture with its name).
 pub const SKIN_PREVIEW: &str = "skin-preview";
+/// The width of Skórka's preview panel, in rem: the picture and its lines (the longest, how to turn it, on one line
+/// in both languages). Fixed, so the panel and the list beside it stand where they are whatever skin or cape is
+/// named in it.
+pub const SKIN_PREVIEW_REM: f32 = 24.0;
+/// The debug selector of the preview's line that names the cape on the figure.
+pub const SKIN_PREVIEW_CAPE: &str = "skin-preview-cape";
 /// A slider card's least width (with the gap), in rem; its picture's height is Home's.
 const SLIDE_REM: f32 = 16.0;
 /// The margin a scrolling slider keeps on each side for its arrow, in rem.
@@ -402,6 +408,33 @@ pub(super) fn confirm_text(lang: Lang, c: &library::Confirm) -> (Notice, Str, St
                 }
             }
         }
+        Confirm::UpdateModpack {
+            name,
+            version,
+            moves: Some(moves),
+            stay,
+            ..
+        } => {
+            let (from, to) = &**moves;
+            let number = pack_number(&version.number);
+            let mut text = fill(
+                t(lang, Str::LibUpdatePackMoveText),
+                &[name.get(lang), &number, from, to, from, from],
+            );
+            if let Some(stay) = stay {
+                text.push('\n');
+                text.push_str(&fill(
+                    t(lang, Str::LibUpdatePackStayText),
+                    &[&pack_number(&stay.number), from],
+                ));
+            }
+            (
+                Notice::Warning,
+                Str::LibUpdatePackMoveTitle,
+                text,
+                Str::LibUpdatePack,
+            )
+        }
         Confirm::UpdateModpack { name, version, .. } => (
             Notice::Info,
             Str::LibUpdatePackTitle,
@@ -694,6 +727,44 @@ pub(super) fn card_line_rich(lang: Lang, inst: &library::Instance, now: u64) -> 
         .then(played(lang, days), Tone::Plain)
 }
 
+/// A pack version's number as a label shows it: a long one (CurseForge's file names) cut with „…”.
+pub fn pack_number(number: &str) -> String {
+    const MAX: usize = 24;
+    if number.chars().count() <= MAX {
+        return number.to_string();
+    }
+    let cut: String = number.chars().take(MAX - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+/// Edytuj's „Aktualizuj paczkę” with what it leads to: the pack's version, and the Minecraft versions when the game
+/// moves („Aktualizuj paczkę do 2.0 (Minecraft 26.3 → 26.4)”).
+pub fn pack_update_label(lang: Lang, from: &str, update: &library::addgame::PackUpdate) -> String {
+    let number = pack_number(&update.version.number);
+    match &update.minecraft {
+        Some(to) => fill(t(lang, Str::LibUpdatePackToMoving), &[&number, from, to]),
+        None => fill(t(lang, Str::LibUpdatePackTo), &[&number]),
+    }
+}
+
+/// The debug selector of a tile's „Aktualizacja” mark.
+pub const PACK_UPDATE_MARK: &str = "lib-pack-update-mark";
+
+/// The mark on a game whose pack has a newer version: in the attention colour, the one emphasis of its name's line.
+pub(super) fn pack_update_chip(lang: Lang) -> Div {
+    div()
+        .debug_selector(|| PACK_UPDATE_MARK.into())
+        .flex_none()
+        .px(space(2))
+        .rounded(theme::radius())
+        .border(theme::thin())
+        .border_color(rgb(theme::TEXT_WARN))
+        .text(theme::CAPTION)
+        .text_color(rgb(theme::TEXT_WARN))
+        .whitespace_nowrap()
+        .child(t(lang, Str::LibPackUpdateMark))
+}
+
 /// Now, in Unix seconds (an instance's last game is measured from it).
 fn unix_now() -> u64 {
     std::time::SystemTime::now()
@@ -714,6 +785,8 @@ pub fn lib_tile(i: usize) -> String {
 }
 /// The Library's tiles in a row.
 pub const TILES_PER_ROW: usize = library::TILES_PER_ROW;
+/// The window width, in rem, under which a tile's buttons take smaller letters (`Shell::tile_button_text`).
+pub const TILE_WORDS_COMPACT_REM: f32 = 60.0;
 /// The window width, in rem, under which Home's header drops the lettering for its tabs. With
 /// the six tabs (Podzielony ekran, Profil added) the mark, the lettering, the bar
 /// and the safe margins take about 92 rem: the Deck's 80 cut the bar off in the release build
@@ -1024,21 +1097,20 @@ impl Shell {
         } else {
             Str::VerbInstall
         };
+        // Halves of the tile; in a narrow window as wide as their words, in smaller letters with less padding, so
+        // „Zainstaluj” stays in its button beside „Edytuj” (the two side by side, as the focus rows have them).
+        let fit = |b: Stateful<Div>| match self.tile_button_text() {
+            Some((text, pad)) => b.flex_auto().min_w_0().px(pad).text(text),
+            None => b.flex_1().min_w_0(),
+        };
         let buttons = div()
             .w_full()
             .flex()
             .gap(space(2))
-            .child(
-                self.button(lid::tile_set(i), set_label, cx)
-                    .flex_1()
-                    .min_w_0(),
-            )
+            .child(fit(self.button(lid::tile_set(i), set_label, cx)))
             // Every tile: a ready pack not installed shows its list before the install.
-            .child(
-                self.button(lid::tile_edit(i), Str::LibEdit, cx)
-                    .flex_1()
-                    .min_w_0(),
-            );
+            .child(fit(self.button(lid::tile_edit(i), Str::LibEdit, cx)));
+        let narrow = self.narrow();
         let badge = current.then(|| {
             div()
                 .flex_none()
@@ -1078,14 +1150,24 @@ impl Shell {
                         })
                         .map(|g| logo_lead(&g.id, &g.icon, false)),
                     )
-                    .child(
-                        div()
+                    .child({
+                        // In a narrow window a long name goes on to a second line before it is cut.
+                        let title = div()
                             .flex_1()
                             .min_w_0()
                             .text(theme::LABEL)
-                            .text_color(rgb(theme::INK))
-                            .truncate()
-                            .child(name),
+                            .text_color(rgb(theme::INK));
+                        let title = if narrow {
+                            title.line_clamp(2).text_ellipsis()
+                        } else {
+                            title.truncate()
+                        };
+                        title.child(name)
+                    })
+                    // Its pack has a newer version (Edytuj → Aktualizuj paczkę).
+                    .children(
+                        game.filter(|g| lib.pack_update_of(&g.id).is_some())
+                            .map(|_| pack_update_chip(lang)),
                     ),
             )
             .child(
@@ -1103,6 +1185,8 @@ impl Shell {
                     .w_full()
                     .min_w_0()
                     .flex()
+                    // In a narrow window „Najnowsza” goes under the version rather than cut it to „Mi…”.
+                    .when(narrow, |d| d.flex_wrap())
                     .items_center()
                     .gap(space(2))
                     .child(
@@ -1116,86 +1200,17 @@ impl Shell {
                     .child(div().flex_1())
                     .children(badge),
             )
-            .child(buttons)
+            // Level with the row's other tiles' buttons when a name or a version took a second line.
+            .child(if narrow { buttons.mt_auto() } else { buttons })
             .into_any_element()
     }
 
-    /// A shell page's body: the sample-data line, then the list (with a preview beside it on
-    /// the split-screen and skin pages).
-    pub(super) fn library_page(&self, page: Page, cx: &mut Context<Self>) -> AnyElement {
-        if super::pad_ui::draws(page) {
-            return self.pad_page(cx);
-        }
-        if page == Page::Split
-            && let Some(setup) = &self.state.split_setup
-        {
-            return self.split_setup_page(setup, cx);
-        }
+    /// The line over a Biblioteka page's list (what a page is for, how far a job is), where it has one.
+    pub(super) fn page_note(&self, page: Page) -> Option<(Notice, String)> {
         let lang = self.state.lang;
-        let rows = self.library_rows(page, cx);
-        // A preview stands beside the list while both fit the body; the list gives way first (down to
-        // `LIST_BESIDE_MIN_REM`), then the split preview shrinks (to `PREVIEW_MIN_SHARE` of its size), and in a body
-        // narrower still the preview goes under the list (usable at every size).
-        let (width, preview_w, stacked) = self.beside_layout(page);
-        let preview = match page {
-            Page::Split => Some(self.split_preview(preview_w)),
-            Page::Skins => self.skin_preview(cx),
-            Page::ModpackPage => self.pack_preview(),
-            Page::Screenshots => self.shot_preview(preview_w),
-            Page::ManualFiles => self.manual_preview(),
-            _ => None,
-        };
-        let width = if preview.is_some() {
-            width
-        } else {
-            settings::ROWS_REM
-        };
-        // The page scrolls as one, Wstecz its last row (UI polish, items 1, 3, 5: a Wstecz pinned under the list and the
-        // rows above it left two rows of Mody on a TV and one and a half at 960x540). The bar's Wstecz hint is a button
-        // for the mouse and touch (a long list never hides the way back), and the focused row scrolls into view.
-        let has_back =
-            (self.state.focus.root().rows().iter()).any(|row| row.first() == Some(&ids::BACK));
-        // The wheel near a search list's end asks for its next page (audit item 19).
-        let searches = matches!(page, Page::Mods | Page::Modpacks);
-        let list = settings::list("library", width, &self.scroll)
-            .debug_selector(|| LIBRARY_LIST.into())
-            .when(searches, |d| {
-                d.on_scroll(cx.listener(|shell, _: &gpui::ScrollEvent, window, cx| {
-                    let (shown, more) = (
-                        shell.scroll.bounds().size.height.as_f32(),
-                        shell.scroll.max_offset().y.as_f32(),
-                    );
-                    if more > 0.0 && -shell.scroll.offset().y.as_f32() >= more - shown / 2.0 {
-                        // The page is the wheel's before the next page is served (the shell's own wheel listener,
-                        // the root's, hears this event only after this one).
-                        shell.page_free.set(true);
-                        shell.dispatch(Msg::ListEnd, window, cx);
-                    }
-                }))
-            })
-            .children(rows)
-            // Wstecz's row says what the list says above its button (`library_row`).
-            .children((!has_back).then(|| self.list_message(page)).flatten());
-        // Every list shows its scrollbar when it goes on (§9: never a list that hides that it goes on).
-        let list = {
-            div()
-                .relative()
-                .w(rems(width))
-                .max_w_full()
-                .max_h_full()
-                .flex()
-                .child(list.w_full().pr(space(5)))
-                // Beside the list, not its first child: list child N stays focus row N for `scroll_to_item` and
-                // `scroll_to_top_of_item` (inside, it shifted them by one).
-                .child(self.list_mark())
-                .children(widgets::scrollbar(&self.scroll, &self.page_free))
-                .into_any_element()
-        };
-        let note = match page {
-            _ if library::is_sample(page) => {
-                Some((Notice::Info, t(lang, Str::LibSample).to_string()))
-            }
-            // What „Zastosuj” does, only while there is a Zastosuj (a skin chosen; audit item 8).
+        match page {
+            // What „Zastosuj” does, only while there is a Zastosuj (a skin chosen; audit item 8). The same line on
+            // both of Skórka's lists, so the switch under it never moves.
             Page::Skins if self.lib().previewed_skin().is_some() => {
                 Some((Notice::Info, t(lang, Str::LibSkinUpload).to_string()))
             }
@@ -1278,7 +1293,88 @@ impl Shell {
                 })
             }
             _ => None,
+        }
+    }
+
+    /// The letters and the side padding of a Biblioteka tile's buttons in a window under [`TILE_WORDS_COMPACT_REM`]
+    /// wide, where „Zainstaluj” at its usual size does not fit half of a tile a third of the body wide; `None`
+    /// elsewhere (the button as everywhere).
+    pub(super) fn tile_button_text(&self) -> Option<(theme::TextStyle, gpui::Rems)> {
+        (self.viewport.width.as_f32() / self.rem() < TILE_WORDS_COMPACT_REM)
+            .then(|| (theme::LABEL.scaled(0.8), space(1)))
+    }
+
+    /// A shell page's body: its note, then the list (with a preview beside it on the split-screen and skin
+    /// pages).
+    pub(super) fn library_page(&self, page: Page, cx: &mut Context<Self>) -> AnyElement {
+        if super::pad_ui::draws(page) {
+            return self.pad_page(cx);
+        }
+        if page == Page::Split
+            && let Some(setup) = &self.state.split_setup
+        {
+            return self.split_setup_page(setup, cx);
+        }
+        let rows = self.library_rows(page, cx);
+        // A preview stands beside the list while both fit the body; the list gives way first (down to
+        // `LIST_BESIDE_MIN_REM`), then the split preview shrinks (to `PREVIEW_MIN_SHARE` of its size), and in a body
+        // narrower still the preview goes under the list (usable at every size).
+        let (width, preview_w, stacked) = self.beside_layout(page);
+        let preview = match page {
+            Page::Split => Some(self.split_preview(preview_w)),
+            Page::Skins => self.skin_preview(cx),
+            Page::ModpackPage => self.pack_preview(),
+            Page::Screenshots => self.shot_preview(preview_w),
+            Page::ManualFiles => self.manual_preview(),
+            _ => None,
         };
+        let width = if preview.is_some() {
+            width
+        } else {
+            settings::ROWS_REM
+        };
+        // The page scrolls as one, Wstecz its last row (UI polish, items 1, 3, 5: a Wstecz pinned under the list and the
+        // rows above it left two rows of Mody on a TV and one and a half at 960x540). The bar's Wstecz hint is a button
+        // for the mouse and touch (a long list never hides the way back), and the focused row scrolls into view.
+        let has_back =
+            (self.state.focus.root().rows().iter()).any(|row| row.first() == Some(&ids::BACK));
+        // The wheel near a search list's end asks for its next page (audit item 19).
+        let searches = matches!(page, Page::Mods | Page::Modpacks);
+        let list = settings::list("library", width, &self.scroll)
+            .debug_selector(|| LIBRARY_LIST.into())
+            .when(searches, |d| {
+                d.on_scroll(cx.listener(|shell, _: &gpui::ScrollEvent, window, cx| {
+                    let (shown, more) = (
+                        shell.scroll.bounds().size.height.as_f32(),
+                        shell.scroll.max_offset().y.as_f32(),
+                    );
+                    if more > 0.0 && -shell.scroll.offset().y.as_f32() >= more - shown / 2.0 {
+                        // The page is the wheel's before the next page is served (the shell's own wheel listener,
+                        // the root's, hears this event only after this one).
+                        shell.page_free.set(true);
+                        shell.dispatch(Msg::ListEnd, window, cx);
+                    }
+                }))
+            })
+            .children(rows)
+            // Wstecz's row says what the list says above its button (`library_row`).
+            .children((!has_back).then(|| self.list_message(page)).flatten());
+        // Every list shows its scrollbar when it goes on (§9: never a list that hides that it goes on).
+        let list = {
+            div()
+                .relative()
+                .w(rems(width))
+                .max_w_full()
+                .max_h_full()
+                .flex()
+                .child(list.w_full().pr(space(5)))
+                // Beside the list, not its first child: list child N stays focus row N for `scroll_to_item` and
+                // `scroll_to_top_of_item` (inside, it shifted them by one).
+                .child(self.list_mark())
+                .children(widgets::scrollbar(&self.scroll, &self.page_free))
+                .into_any_element()
+        };
+        let note = self.page_note(page);
         div()
             .size_full()
             .flex()
@@ -1286,7 +1382,7 @@ impl Shell {
             .gap(space(3))
             .children(note.map(|(kind, text)| {
                 div()
-                    .debug_selector(|| "library-sample".into())
+                    .debug_selector(|| "library-note".into())
                     .w(rems(settings::ROWS_REM))
                     .max_w_full()
                     .child(widgets::message(kind, text))
@@ -1401,7 +1497,7 @@ impl Shell {
             Page::Split => SPLIT_PREVIEW_REM,
             Page::ModpackPage => PACK_PREVIEW_REM,
             Page::ManualFiles => MANUAL_PREVIEW_REM,
-            Page::Skins => SKIN_PICTURE_REM.0 + 2.0,
+            Page::Skins => SKIN_PREVIEW_REM,
             Page::Screenshots => SHOT_PREVIEW_REM,
             _ => return (settings::ROWS_REM, 0.0, false),
         };
@@ -1747,6 +1843,14 @@ impl Shell {
                         .then(|| self.button(lid::SKIN_RESET, Str::LibSkinReset, cx)),
                 )
                 .into_any_element(),
+            // „Zastosuj” under the capes, where the skins have theirs.
+            (Page::Skins, "cape-apply") => div()
+                .w_full()
+                .mt(space(2))
+                .flex()
+                .gap(space(4))
+                .child(self.button(lid::CAPE_APPLY, Str::LibApply, cx))
+                .into_any_element(),
             // The LAN games (alpha8) under their own caption.
             (Page::Servers, "lan-game") if library::split_item(first.index as usize).1 == 0 => {
                 div()
@@ -2003,6 +2107,12 @@ impl Shell {
                 .ready()
                 .is_some_and(Vec::is_empty)
                 .then_some(Str::LibNoInstances),
+            // The capes: none on the account, or not read yet.
+            Page::Skins if lib.skin_tab == library::SkinTab::Cape => match &lib.capes {
+                Some(c) if c.is_empty() => Some(Str::CapeNoneOwned),
+                Some(_) => None,
+                None => Some(Str::CapeLoading),
+            },
             Page::Skins => lib
                 .skins
                 .ready()
@@ -2053,6 +2163,8 @@ impl Shell {
             Page::Versions => library::VersionKind::ALL
                 .map(library::VersionKind::label)
                 .to_vec(),
+            // Skórka: the skins, or the account's capes.
+            Page::Skins => vec![Str::LibSkins, Str::CapeTab],
             // A ready pack not installed has nothing to browse for yet.
             _ if self.lib().preview.is_some() => vec![Str::LibInstalled],
             _ => vec![Str::LibInstalled, Str::LibBrowse],
@@ -2077,7 +2189,7 @@ impl Shell {
             } else if !focused {
                 tab = tab.text_color(rgb(theme::MUTED));
             }
-            self.wired(tab, id, cx)
+            self.squeeze(self.wired(tab, id, cx))
         });
         div().flex().gap(space(3)).children(tabs)
     }
@@ -2144,9 +2256,12 @@ impl Shell {
                     } else {
                         "Modrinth"
                     });
-                    let word = SharedString::from(t(lang, Str::LibNotInstalledYet));
+                    // Said quietly: the same words on every row of the list, and the mod's name is what is read
+                    // (one emphasis a row).
+                    let word = widgets::Rich::new()
+                        .push(t(lang, Str::LibNotInstalledYet), Tone::Meta(theme::MUTED));
                     let lead = self.hit_icon(None);
-                    return widgets::item_with_lead(id, focused, text, Some(word), lead);
+                    return widgets::item_rich_with_lead(id, focused, text, Some(word), lead);
                 }
                 // Each part in its tone: in use and loaded in the OK green, a beta, an update or a file for another
                 // version in amber (worth a look), a mod that did not load in red; the rest plain.
@@ -3103,6 +3218,40 @@ impl Shell {
                     list_face(lib.list_face(id), lock),
                 )
             }
+            // A cape row, as a skin's: its picture, its name (◂ on the one in the preview) and, at the right, whether
+            // the account wears it now. Row 0 is „Brak peleryny”.
+            (Page::Skins, "cape") => {
+                let cape = i.checked_sub(1).and_then(|c| lib.capes.as_ref()?.get(c));
+                let worn = match cape {
+                    Some(c) => c.active,
+                    None => !(lib.capes.iter().flatten()).any(|c| c.active),
+                };
+                let name = match cape.map(|c| c.alias.trim()) {
+                    None => t(lang, Str::CapeNone).to_string(),
+                    Some("") => t(lang, Str::CapeTab).to_string(),
+                    Some(alias) => alias.to_string(),
+                };
+                let name = if lib.shown_cape_row() == i {
+                    format!("{name} ◂")
+                } else {
+                    name
+                };
+                let state: widgets::Rich = if worn {
+                    widgets::Rich::new().push(t(lang, Str::CapeWorn), Tone::Ok)
+                } else if cape.is_some() {
+                    t(lang, Str::CapeOwned).to_string().into()
+                } else {
+                    widgets::Rich::new()
+                };
+                let outer = cape.and_then(|c| c.texture.as_ref()).map(|t| t.outer());
+                widgets::item_rich_with_lead(
+                    id,
+                    focused,
+                    RowText::new(name).locked(lock),
+                    Some(state),
+                    cape_lead(outer.as_deref(), cape.is_some(), lock),
+                )
+            }
             _ => widgets::item(id, focused, RowText::new("").locked(lock), None),
         };
         self.wired(el, id, cx)
@@ -3792,6 +3941,14 @@ impl Shell {
             && !self.state.game_running
     }
 
+    /// Whether Profil shows the signed-in account (its card draws the skin's figure).
+    fn on_profile(&self) -> bool {
+        self.state.screen() == crate::state::Screen::Home
+            && self.state.home_tab == crate::state::HomeTab::Profile
+            && self.state.shows_name_change()
+            && !self.state.game_running
+    }
+
     /// The skin preview's picture for the skin, model, turn and window as they are now, drawn
     /// only when one of them changed (the old picture leaves the GPU with it), and dropped
     /// when Skórka is not shown.
@@ -3801,39 +3958,79 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let lib = &self.state.library;
-        let wanted = self
-            .on_skins()
-            .then(|| lib.previewed_skin())
-            .flatten()
-            .map(|skin| {
-                let k = self.rem() * self.scale();
-                let (w, h) = (SKIN_PICTURE_REM.0 * k, SKIN_PICTURE_REM.1 * k);
+        let k = self.rem() * self.scale();
+        let pixels = |rem: (f32, f32)| {
+            (
+                ((rem.0 * k).round() as u32).max(1),
+                ((rem.1 * k).round() as u32).max(1),
+            )
+        };
+        let texture_of = |skin: &library::Skin, model: SkinModel| match &skin.alt {
+            Some(alt) if model != skin.model => alt.clone(),
+            _ => skin.texture.clone(),
+        };
+        let wanted = if self.on_skins() {
+            // Skórka's preview: the skin and the cape picked there (else the ones worn), turned as the player turns it.
+            lib.previewed_skin().map(|skin| {
+                let (w, h) = pixels(SKIN_PICTURE_REM);
+                let model = lib.shown_model();
+                let cape = lib.shown_cape().filter(|c| c.texture.is_some());
                 let key = library::skin3d::PictureKey::new(
                     &skin.id,
-                    lib.shown_model(),
+                    cape.map(|c| c.id.as_str()),
+                    model,
                     &lib.skin_view,
-                    (w.round() as u32).max(1),
-                    (h.round() as u32).max(1),
+                    w,
+                    h,
                 );
-                let model = lib.shown_model();
-                let texture = match &skin.alt {
-                    Some(alt) if model != skin.model => alt.clone(),
-                    _ => skin.texture.clone(),
-                };
-                (key, texture)
-            });
-        if self.skin_picture.as_ref().map(|(k, _)| k) == wanted.as_ref().map(|(k, _)| k) {
+                (
+                    key,
+                    texture_of(skin, model),
+                    cape.and_then(|c| c.texture.clone()),
+                )
+            })
+        } else if self.on_profile() {
+            // Profil's card: the skin and the cape the account wears, standing still at the preview's opening turn.
+            lib.worn_skin().map(|(skin, model)| {
+                let (w, h) = pixels(account::FIGURE_REM);
+                let cape = (lib.capes.as_deref().unwrap_or_default().iter())
+                    .find(|c| c.active && c.texture.is_some());
+                let key = library::skin3d::PictureKey::new(
+                    &skin.id,
+                    cape.map(|c| c.id.as_str()),
+                    model,
+                    &library::skin3d::SkinView::default(),
+                    w,
+                    h,
+                );
+                (
+                    key,
+                    texture_of(skin, model),
+                    cape.and_then(|c| c.texture.clone()),
+                )
+            })
+        } else {
+            None
+        };
+        if self.skin_picture.as_ref().map(|(k, _)| k) == wanted.as_ref().map(|(k, _, _)| k) {
             return;
         }
         if let Some((_, old)) = self.skin_picture.take() {
             cx.drop_image(old, Some(window));
         }
-        let Some((key, texture)) = wanted else {
+        let Some((key, texture, cape)) = wanted else {
             return;
         };
         let started = std::time::Instant::now();
         let cam = key.camera();
-        let bgra = library::skin3d::render(&texture, key.model, &cam, theme::SURFACE, true);
+        let bgra = library::skin3d::render(
+            &texture,
+            key.model,
+            cape.as_ref(),
+            &cam,
+            theme::SURFACE,
+            true,
+        );
         let took = started.elapsed();
         self.skin_draw = (took, self.skin_draw.1.max(took));
         if let Some(picture) = image::RgbaImage::from_raw(cam.width, cam.height, bgra) {
@@ -3921,6 +4118,9 @@ impl Shell {
             div()
                 .debug_selector(|| SKIN_PREVIEW.into())
                 .flex_none()
+                .w(rems(SKIN_PREVIEW_REM))
+                .max_w_full()
+                .text_center()
                 .flex()
                 .flex_col()
                 .items_center()
@@ -3955,9 +4155,51 @@ impl Shell {
                         SkinModel::Slim => Str::LibSlim,
                     },
                 )))
+                // The cape on the figure, by its name (only for an account that has capes).
+                .children((lib.cape_rows() > 0).then(|| {
+                    let name = match lib.shown_cape().map(|c| c.alias.trim()) {
+                        None => t(lang, Str::CapeNone).to_string(),
+                        Some("") => t(lang, Str::CapeTab).to_string(),
+                        Some(alias) => format!("{}: {alias}", t(lang, Str::CapeTab)),
+                    };
+                    caption(name).debug_selector(|| SKIN_PREVIEW_CAPE.into())
+                }))
                 .child(caption(t(lang, turn))),
         )
     }
+}
+
+/// The picture before a cape row, in the place and size of a skin row's head: the cape's outer side (10×16 texels)
+/// as crisp squares, whole and centred; an owned cape whose picture is not cached as its outline; „Brak peleryny”
+/// an empty box, so the names stay in one column.
+fn cape_lead(outer: Option<&[u32]>, owned: bool, dimmed: bool) -> gpui::AnyElement {
+    let slot = div()
+        .flex_none()
+        .w(rems(LIST_FACE_REM))
+        .h(rems(LIST_FACE_REM))
+        .flex()
+        .justify_center();
+    // Ten texels wide in the slot's height of sixteen.
+    let picture = div().h_full().w(rems(LIST_FACE_REM * 10.0 / 16.0));
+    let picture = match outer.filter(|o| o.len() == 160) {
+        Some(px) => picture.flex().flex_col().children(px.chunks(10).map(|row| {
+            div().flex_1().flex().children(row.iter().map(|argb| {
+                let cell = div().flex_1();
+                if argb >> 24 == 0 {
+                    cell
+                } else {
+                    cell.bg(rgb(argb & 0xff_ffff))
+                }
+            }))
+        })),
+        None if owned => picture
+            .border(theme::thin())
+            .border_color(rgb(theme::MUTED)),
+        None => picture,
+    };
+    slot.child(picture)
+        .when(dimmed, |d| d.opacity(theme::DISABLED_OPACITY))
+        .into_any_element()
 }
 
 /// The head before a skin row ([`LibraryState::list_face`]): Konto's face renderer, dimmed with

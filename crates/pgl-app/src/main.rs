@@ -51,6 +51,21 @@ fn main() -> ExitCode {
     match mode {
         Mode::Version => println!("{}", version_line()),
         Mode::Licenses => print!("{}", pgl_app::LICENSES),
+        Mode::Identity => print!("{}", pgl_app::identity_lines()),
+        Mode::FinishSteamRename => {
+            let (line, code) = pgl_app::testsplit::finish_steam_rename();
+            println!("{line}");
+            if code != 0 {
+                return ExitCode::from(code);
+            }
+        }
+        Mode::MoveOldTestInstall => {
+            let (line, code) = pgl_app::testsplit::move_old_install();
+            println!("{line}");
+            if code != 0 {
+                return ExitCode::from(code);
+            }
+        }
         Mode::SteamArtwork => {
             let layout = match Layout::from_env() {
                 Ok(layout) => layout,
@@ -65,6 +80,22 @@ fn main() -> ExitCode {
             }
             if !any {
                 return ExitCode::FAILURE;
+            }
+        }
+        Mode::AddToSteam => {
+            let layout = match Layout::from_env() {
+                Ok(layout) => layout,
+                Err(e) => {
+                    eprintln!("{e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let (lines, code) = pgl_app::backend::steam_add(&layout);
+            for line in lines {
+                println!("{line}");
+            }
+            if code != 0 {
+                return ExitCode::from(code);
             }
         }
         Mode::HandoverProbe => gpui_platform::application()
@@ -86,6 +117,15 @@ fn main() -> ExitCode {
                 let e = pgl_update::install::relaunch(&exe);
                 eprintln!("update: could not start the previous version: {e}");
             }
+            // The test build still in the production launcher's place, healthy there: it moves to its own place and
+            // starts again from there (pgl_app::testsplit).
+            if !launch.demo
+                && let Some(exe) = pgl_app::testsplit::move_at_start(&layout)
+            {
+                let e = pgl_update::install::relaunch(&exe);
+                eprintln!("testsplit: could not start from the new place: {e}");
+                return ExitCode::FAILURE;
+            }
             // Started by Steam on a Wayland desktop: the window through X11, so Steam's virtual pads reach it
             // (pgl_app::app::window_through_x11).
             #[cfg(target_os = "linux")]
@@ -102,12 +142,18 @@ fn main() -> ExitCode {
             let application = gpui_platform::application();
             // The app quits only by its own decision: a closed window first shuts the
             // backend down (and is refused while a game runs).
-            application
-                .with_quit_mode(QuitMode::Explicit)
-                .run(move |cx| app::run(cx, launch, layout));
+            application.with_quit_mode(QuitMode::Explicit).run({
+                let layout = layout.clone();
+                move |cx| app::run(cx, launch, layout)
+            });
+            // Quit normally, no restart asked: the test build moves now, so its next start is in its own place.
+            let restart = pgl_app::update::take_restart();
+            if restart.is_none() && !launch.demo {
+                pgl_app::testsplit::move_at_quit(&layout);
+            }
             // „Uruchom ponownie” after an update: the new binary in this process's place (the same process
             // id, so Steam and gamescope keep it as the same game).
-            if let Some(exe) = pgl_app::update::take_restart() {
+            if let Some(exe) = restart {
                 // The Flatpak's new deploy is not under this sandbox's /app: the portal starts it, and this process
                 // waits for it (pgl_app::flatpak_portal).
                 #[cfg(target_os = "linux")]

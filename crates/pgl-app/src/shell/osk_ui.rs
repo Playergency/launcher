@@ -123,13 +123,16 @@ impl Shell {
             lid::SERVER_ADDRESS => Str::LibServerAddress,
             _ => self.state.library.search_label(),
         };
-        let (grid_w, _) = size::grid();
+        // Narrower than the keys (a window under the grid's minimum): keys, gaps and words at one smaller scale, so
+        // no key is cut at the sides.
+        let k = self.osk_scale();
+        let grid_w = size::grid().0 * k;
         // One line: the field's name, then its text with the caret or its selection, drawn as the
         // field draws it (the end of a long text).
         let line = div()
             .debug_selector(|| format!("{}-text", widgets::selector(OSK_FIELD)))
             .w(rems(grid_w))
-            .h(rems(size::ECHO_H))
+            .h(rems(size::ECHO_H * k))
             .flex()
             .items_center()
             .gap(space(4))
@@ -143,7 +146,7 @@ impl Shell {
             .child(
                 div()
                     .flex_none()
-                    .text(theme::CAPTION)
+                    .text(theme::CAPTION.scaled(k))
                     .text_color(rgb(theme::MUTED))
                     .child(t(lang, label)),
             )
@@ -152,7 +155,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .min_w_0()
-                    .text(theme::LABEL)
+                    .text(theme::LABEL.scaled(k))
                     .text_color(rgb(theme::INK))
                     .children(widgets::field_text(OSK_FIELD, edit, true)),
             );
@@ -162,7 +165,7 @@ impl Shell {
             for key in row {
                 keys.push(self.osk_key(kb, key, cx));
             }
-            rows.push(div().flex().gap(rems(size::GAP)).children(keys));
+            rows.push(div().flex().gap(rems(size::GAP * k)).children(keys));
         }
         Some(
             div()
@@ -177,20 +180,32 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(rems(size::GAP))
+                .gap(rems(size::GAP * k))
                 .p(rems(size::PAD))
                 .bg(rgb(theme::SURFACE))
                 .border_t(theme::thin())
                 .border_color(rgb(theme::LINE))
                 .font_family(theme::FONT_FAMILY)
                 .child(line)
-                .child(div().flex().flex_col().gap(rems(size::GAP)).children(rows))
-                .child(self.osk_hints(kb)),
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(rems(size::GAP * k))
+                        .children(rows),
+                )
+                .child(self.osk_hints(kb, k)),
         )
+    }
+
+    /// The keyboard's scale: 1 where its keys fit across the window ([`Shell::fit_across`]).
+    fn osk_scale(&self) -> f32 {
+        self.fit_across(size::grid().0, 2.0 * size::PAD)
     }
 
     fn osk_key(&self, kb: &Keyboard, key: Key, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let lang = self.state.lang;
+        let k = self.osk_scale();
         let focused = kb.focused() == key;
         let label: String = match key.kind {
             KeyKind::Char(_) => kb.character(&key).map(String::from).unwrap_or_default(),
@@ -220,9 +235,9 @@ impl Shell {
             .flex_none()
             .items_center()
             .justify_center()
-            .w(rems(size::key_w(key.span)))
-            .h(rems(size::KEY_H))
-            .text(theme::LABEL)
+            .w(rems(size::key_w(key.span) * k))
+            .h(rems(size::KEY_H * k))
+            .text(theme::LABEL.scaled(k))
             .text_color(rgb(if lit { theme::BRAND_HI } else { theme::INK }))
             .child(label)
             .on_click(cx.listener(move |shell, _, window, cx| {
@@ -232,16 +247,19 @@ impl Shell {
 
     /// What the pad's buttons do on the keyboard; after the keyboard or the mouse, one line
     /// that says they work too.
-    fn osk_hints(&self, kb: &Keyboard) -> Div {
+    fn osk_hints(&self, kb: &Keyboard, k: f32) -> Div {
         let lang = self.state.lang;
+        // Where its hints do not fit across the panel on one line (a narrow window) they go on to a second one.
         let strip = div()
             .debug_selector(|| OSK_HINTS.into())
-            .h(rems(size::HINTS_H))
+            .max_w_full()
+            .min_h(rems(size::HINTS_H * k))
             .flex()
+            .flex_wrap()
             .items_center()
             .justify_center()
-            .gap(space(5))
-            .text(theme::CAPTION)
+            .gap_x(space(5))
+            .text(theme::CAPTION.scaled(k))
             .text_color(rgb(theme::MUTED));
         if self.state.glyph_style() == GlyphStyle::Keys {
             return strip.child(t(lang, Str::OskKeysHint));

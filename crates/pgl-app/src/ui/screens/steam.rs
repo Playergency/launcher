@@ -238,6 +238,7 @@ fn result(lang: Lang, outcome: &SteamOutcome) -> Page {
         },
         SteamOutcome::NoSteam => plain(Str::SteamNotFoundText),
         SteamOutcome::ShutdownTimedOut => plain(Str::SteamTimeoutText),
+        SteamOutcome::AccountUnknown => plain(Str::SteamAccountUnknownText),
     }
 }
 
@@ -253,7 +254,10 @@ pub fn page(state: &AppState) -> Page {
         },
         SteamView::Idle => Page {
             headline: s(lang, Str::SteamAddTitle),
-            lines: vec![s(lang, Str::SteamIntro), s(lang, Str::SteamIntroRestart)],
+            lines: vec![
+                i18n::steam_intro(lang, state.steam_target.as_ref().map(|n| n.0.as_str())),
+                s(lang, Str::SteamIntroRestart),
+            ],
             cover: true,
             ..Page::default()
         },
@@ -301,7 +305,7 @@ pub fn done_label(state: &AppState) -> Str {
 /// done in Steam first (install it, sign in), „Spróbuj ponownie” elsewhere.
 pub fn retry_label(state: &AppState) -> Str {
     match &state.steam {
-        SteamView::Done(SteamOutcome::NoSteam) => Str::CheckAgain,
+        SteamView::Done(SteamOutcome::NoSteam | SteamOutcome::AccountUnknown) => Str::CheckAgain,
         SteamView::Done(SteamOutcome::Applied { accounts, .. }) if accounts.is_empty() => {
             Str::CheckAgain
         }
@@ -696,6 +700,12 @@ mod tests {
                 Str::SteamTimeoutText,
                 Notice::Error,
             ),
+            (
+                SteamOutcome::AccountUnknown,
+                Str::SteamAccountUnknownTitle,
+                Str::SteamAccountUnknownText,
+                Notice::Warning,
+            ),
         ] {
             let p = page_of(outcome);
             assert_eq!(p.headline, s(Lang::Pl, headline));
@@ -769,6 +779,7 @@ mod tests {
             SteamOutcome::DesktopOnly,
             SteamOutcome::NoSteam,
             SteamOutcome::ShutdownTimedOut,
+            SteamOutcome::AccountUnknown,
             SteamOutcome::FlatpakOnly {
                 exe: PathBuf::from(EXE),
             },

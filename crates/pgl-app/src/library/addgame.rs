@@ -17,7 +17,7 @@ use pgl_core::modrinth::{Modrinth, Target, VersionType};
 use pgl_core::{ClientOpts, Endpoints, Layout, instance};
 
 use super::instances::{GameDirs, InstanceStore};
-use super::{LangCell, Loader, ModProgress, Outcome, Text, VersionCatalog};
+use super::{LangCell, Loader, ModProgress, Outcome, Text, VersionCatalog, packupd};
 use crate::i18n::Lang;
 
 /// Hits per search page.
@@ -140,11 +140,16 @@ pub const CHANGES_GAME: (&str, &str) = (
     "This instance replaces part of the game with its author's code.",
 );
 
-/// A newer version of a game's Modrinth pack.
+/// A newer version of a game's pack (Modrinth, CurseForge or ATLauncher): the newest release for the game's loader
+/// on its Minecraft or a newer one ([`super::packupd`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackUpdate {
     pub instance: String,
     pub version: PackVersion,
+    /// The newer Minecraft the update moves the game to (`None`: the game stays on its own).
+    pub minecraft: Option<String>,
+    /// With a move: the pack's update on the game's own Minecraft, when there is one (the question's other way).
+    pub stay: Option<PackVersion>,
 }
 
 /// The service behind „Dodaj grę”. Every call but `found` may take long (the network, a zip): the shell serves
@@ -173,6 +178,17 @@ pub trait GameSource: Send + Sync {
         progress: &dyn Fn(ModProgress),
     ) -> (Option<String>, Outcome);
     fn update(&self, instance: &str, version: &str, progress: &dyn Fn(ModProgress)) -> Outcome;
+    /// [`GameSource::update`] for a version on a newer Minecraft than the game's, after the player was told: the
+    /// worlds are copied first ([`super::worlds::copy_worlds`]; no copy, no update), then the game moves to the
+    /// pack's Minecraft and loader with its content.
+    fn update_moving(
+        &self,
+        instance: &str,
+        version: &str,
+        progress: &dyn Fn(ModProgress),
+    ) -> Outcome {
+        self.update(instance, version, progress)
+    }
     fn import(&self, path: &Path, progress: &dyn Fn(ModProgress)) -> (Option<String>, Outcome);
     /// Game `instance` as a `.mrpack` in the Downloads folder: `Outcome::Saved(path)`.
     fn export(&self, instance: &str, worlds: bool) -> Outcome;
@@ -422,9 +438,23 @@ pub struct RealGames {
     /// The `.mrpack` files kept between a preview and its install.
     cache: super::upstream::MrpackCache,
     pub(super) clock: super::upstream::Clock,
+    /// How many bytes a folder's disk still takes (the world copy before a pack's move asks first).
+    pub(super) free: FreeProbe,
+    /// The last answer to [`GameSource::updates`] with when it was given and what the games had then
+    /// ([`RealGames::packs_now`]): given again for [`UPDATES_FLOOR`] while they have the same.
+    last_updates: Mutex<Option<(u64, PacksNow, Vec<PackUpdate>)>>,
     /// CurseForge and ATLauncher (`super::packsrc`).
     pub(super) sources: super::packsrc::Sources,
 }
+
+/// How soon the games' pack updates are worked out again (each opening of Biblioteka asks; offline every game's
+/// source would be tried each time).
+/// Every game with its Minecraft and its pack's record (project, version), read from the disk alone.
+type PacksNow = Vec<(String, String, Option<String>, Option<String>)>;
+pub const UPDATES_FLOOR: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// The free-space probe: [`pgl_core::os::free_bytes`] (`None`: it cannot be asked).
+pub type FreeProbe = Arc<dyn Fn(&Path) -> Option<u64> + Send + Sync>;
 
 impl RealGames {
     pub fn new(
@@ -476,6 +506,8 @@ impl RealGames {
             versions_cache: Mutex::new(HashMap::new()),
             cache: super::upstream::MrpackCache::new(layout.root()),
             clock: super::upstream::system_clock(),
+            free: Arc::new(pgl_core::os::free_bytes),
+            last_updates: Mutex::new(None),
             sources: super::packsrc::Sources::new(
                 None,
                 pgl_core::atlauncher::AtLauncher::new(&Endpoints::default(), ClientOpts::default())
@@ -653,6 +685,7 @@ impl RealGames {
 
     /// The loader version an update of game `instance` will move to (checked now: a version the loader's list lacks
     /// fails before anything changes); saved by [`Self::save_pack_loader`] only once the update is in.
+    #[cfg(test)]
     pub(super) fn pack_loader_of(
         &self,
         instance: &str,
@@ -957,6 +990,300 @@ impl RealGames {
                 )
             })
     }
+
+    /// What [`GameSource::updates`] answers from, as it is on the disk now (no network).
+    fn packs_now(&self) -> PacksNow {
+        let mut out = PacksNow::new();
+        for id in instance::list(&self.layout).unwrap_or_default() {
+            let Ok(cfg) = instance::load(&self.layout, &id) else {
+                continue;
+            };
+            let record = (self.target(&id).ok()).and_then(|t| Installed::load(&t.dir));
+            let (project, version) = record.map_or((None, None), |i| (i.project_id, i.version_id));
+            out.push((id, cfg.minecraft, project, version));
+        }
+        out
+    }
+
+    /// Whether `id` is a ready pack's game or the player's copy that follows one: those move with their pack, by
+    /// its own rule (`pgl_core::packmove`), never by a pack source's update.
+    pub(super) fn follows_ready_pack(&self, id: &str, cfg: &instance::InstanceConfig) -> bool {
+        cfg.pack.is_some()
+            || (self.layout.instance(id).ok())
+                .is_some_and(|d| pgl_core::packmove::Origin::load(&d).is_some())
+    }
+
+    /// The free-space probe the world copy asks (tests: a fake one).
+    pub fn with_free(mut self, free: FreeProbe) -> Self {
+        self.free = free;
+        self
+    }
+
+    /// What a pack version for Minecraft `to` is to the game `t`: `None` its own Minecraft, the newer one when it
+    /// moves the game and the player was told (`moves`), else refused (an older one always: worlds never go back).
+    pub(super) fn move_for(
+        &self,
+        t: &Target,
+        to: Option<&str>,
+        moves: bool,
+    ) -> Result<Option<String>, String> {
+        match to {
+            Some(to) if to == t.minecraft => Ok(None),
+            Some(to) if moves && pgl_core::packmove::newer(to, &t.minecraft) => {
+                Ok(Some(to.to_string()))
+            }
+            _ => Err(self.say(
+                "Ta wersja paczki jest dla innego Minecrafta – dodaj ją jako nową grę.",
+                "That pack version is for another Minecraft – add it as a new game.",
+            )),
+        }
+    }
+
+    /// Before an update that moves game `instance` to a newer Minecraft: a copy of every world, where „Kopie” keeps
+    /// a game's copies ([`super::worlds::copy_worlds`]). No copy: the reason, and the update does not start.
+    pub(super) fn copy_worlds_first(
+        &self,
+        instance: &str,
+        t: &Target,
+    ) -> Result<super::worlds::WorldCopies, String> {
+        use super::worlds::CopyError;
+        let to = super::worlds::backups_of(&self.layout, instance);
+        let now = std::time::UNIX_EPOCH + std::time::Duration::from_secs((self.clock)());
+        let gb = |b: u64| format!("{:.1} GB", b as f64 / 1e9);
+        super::worlds::copy_worlds(&t.game_dir, &to, now, &*self.free).map_err(|e| match e {
+            CopyError::NoSpace { need, free } => self.say(
+                &format!(
+                    "Za mało miejsca na kopię światów (potrzeba {}, wolne {}). Paczka nie została zaktualizowana.",
+                    gb(need),
+                    gb(free)
+                ),
+                &format!(
+                    "Not enough room for the copy of the worlds ({} needed, {} free). The pack was not updated.",
+                    gb(need),
+                    gb(free)
+                ),
+            ),
+            CopyError::Failed(why) => self.say(
+                &format!("Kopia światów się nie udała ({why}). Paczka nie została zaktualizowana."),
+                &format!("The copy of the worlds failed ({why}). The pack was not updated."),
+            ),
+        })
+    }
+
+    /// The game's versions as they are, noted in the content snapshot just taken: „Przywróć stan sprzed
+    /// aktualizacji” puts them back with the content ([`pgl_core::modrinth::snapshot::keep_game`]).
+    pub(super) fn note_versions(&self, instance: &str, t: &Target) {
+        if let Ok(cfg) = instance::load(&self.layout, instance) {
+            let _ = pgl_core::modrinth::snapshot::keep_game(
+                &t.dir,
+                &pgl_core::modrinth::snapshot::GameWas {
+                    minecraft: cfg.minecraft,
+                    loader: cfg.loader,
+                    fabric_loader: cfg.fabric_loader,
+                    neoforge: cfg.neoforge,
+                    forge: cfg.forge,
+                },
+            );
+        }
+    }
+
+    /// The moved game's config: Minecraft `to` and the pack's loader version in one save (the commit of a move; the
+    /// game files of the new version are installed at the next Play, as after „Wersja gry”).
+    pub(super) fn save_move(
+        &self,
+        instance: &str,
+        to: &str,
+        follow: Option<&(Loader, String)>,
+    ) -> Result<(), String> {
+        let mut cfg = instance::load(&self.layout, instance).map_err(|e| e.to_string())?;
+        cfg.minecraft = to.to_string();
+        if let Some((loader, v)) = follow {
+            let slot = match loader {
+                Loader::Vanilla => None,
+                Loader::NeoForge => Some(&mut cfg.neoforge),
+                Loader::Forge => Some(&mut cfg.forge),
+                _ => Some(&mut cfg.fabric_loader),
+            };
+            if let Some(slot) = slot {
+                *slot = Some(v.clone());
+                if pgl_core::loaderfit::pack_version(&self.layout, instance).as_deref()
+                    != Some(v.as_str())
+                {
+                    pgl_core::loaderfit::record_pack_version(&self.layout, instance, v)
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        instance::save(&self.layout, &cfg).map_err(|e| e.to_string())?;
+        // The earlier files of the mods are the old Minecraft's: never put into the moved game.
+        if let Ok(dir) = self.layout.instance(instance) {
+            pgl_core::modrinth::snapshot::drop_previous(&dir);
+        }
+        Ok(())
+    }
+
+    /// What a finished move says: the game's new Minecraft and where the worlds' copies are, then `note` (the pad's).
+    pub(super) fn moved_note(
+        &self,
+        to: &str,
+        copies: &super::worlds::WorldCopies,
+        note: Option<String>,
+    ) -> String {
+        let mut said = if copies.files.is_empty() {
+            self.say(
+                &format!("Paczka zaktualizowana: gra jest teraz na Minecraft {to}."),
+                &format!("The pack is updated: the game is on Minecraft {to} now."),
+            )
+        } else {
+            self.say(
+                &format!(
+                    "Paczka zaktualizowana: gra jest teraz na Minecraft {to}. Kopie światów sprzed aktualizacji: Światy → Kopie."
+                ),
+                &format!(
+                    "The pack is updated: the game is on Minecraft {to} now. The worlds' copies from before the update: Worlds → Backups."
+                ),
+            )
+        };
+        if let Some(n) = note {
+            said.push('\n');
+            said.push_str(&n);
+        }
+        said
+    }
+
+    /// [`GameSource::update`]; `moves`: the player was told the game moves to a newer Minecraft.
+    fn update_as(
+        &self,
+        instance: &str,
+        version: &str,
+        moves: bool,
+        progress: &dyn Fn(ModProgress),
+    ) -> Outcome {
+        // The games' offers are worked out anew after this.
+        lock(&self.last_updates).take();
+        if let Some(old) = (self.target(instance).ok())
+            .and_then(|t| Installed::load(&t.dir))
+            .filter(|i| !i.source.is_modrinth())
+        {
+            return self.src_update(instance, old, version, moves, progress);
+        }
+        let done = (|| -> Result<Option<String>, String> {
+            let t = self.target(instance)?;
+            let old = Installed::load(&t.dir).ok_or_else(|| {
+                self.say(
+                    "Ta gra nie jest paczką z Modrinth.",
+                    "This game is not a Modrinth pack.",
+                )
+            })?;
+            let project = old.project_id.clone().unwrap_or_default();
+            let v = self.version(&project, version)?;
+            progress(ModProgress { done: 0, total: 0 });
+            let file = self.download(&v)?;
+            let result = (|| -> Result<Option<String>, String> {
+                let pack = mrpack::open(&file).map_err(|e| self.bad_pack(&e))?;
+                let game = instance::load(&self.layout, instance).ok();
+                let game_neo = game.as_ref().and_then(|c| c.neoforge.clone());
+                let game_forge = game.as_ref().and_then(|c| c.forge.clone());
+                let other_loader = || {
+                    self.say(
+                        "Ta wersja paczki jest dla innego loadera – dodaj ją jako nową grę.",
+                        "That pack version is for another loader – add it as a new game.",
+                    )
+                };
+                // Forge: a Forge pack updates a Forge game only.
+                match (pack.index.loader(), &game_forge) {
+                    (PackLoader::Forge(_), None) => return Err(other_loader()),
+                    (PackLoader::Forge(_), Some(_)) => {}
+                    (_, Some(_)) => return Err(other_loader()),
+                    (_, None) => {}
+                }
+                match (pack.index.loader(), &game_neo) {
+                    (PackLoader::Other(o), _) => return Err(self.other_loader(&o)),
+                    (PackLoader::Forge(_), _) => {}
+                    // A pack version on the other loader than the game's: a new game, not an update.
+                    (PackLoader::NeoForge(_), None)
+                    | (PackLoader::Fabric(_), Some(_))
+                    | (PackLoader::Quilt(_), Some(_)) => {
+                        return Err(other_loader());
+                    }
+                    _ => {}
+                }
+                // Quilt and Fabric: a Quilt pack updates a Quilt game only, a Fabric pack never a Quilt game.
+                let quilt_game = game.as_ref().map(Loader::of) == Some(Loader::Quilt);
+                match pack.index.loader() {
+                    PackLoader::Quilt(_) if !quilt_game => return Err(other_loader()),
+                    PackLoader::Fabric(_) if quilt_game => return Err(other_loader()),
+                    _ => {}
+                }
+                // The pack's own index says which Minecraft it is for (the list's word is not trusted).
+                let to = self.move_for(&t, pack.index.minecraft(), moves)?;
+                let minecraft = to.clone().unwrap_or_else(|| t.minecraft.clone());
+                // The game's loader version follows the pack's (installed at the next Play): checked now, for the
+                // Minecraft the game will be on, saved only once the update is in (a failed update keeps the old
+                // loader with the old files).
+                let game_loader = game.as_ref().map(Loader::of);
+                let follow = match pack.index.loader() {
+                    PackLoader::Fabric(v) if game_loader == Some(Loader::Fabric) => {
+                        Some((Loader::Fabric, v))
+                    }
+                    PackLoader::Quilt(v) if game_loader == Some(Loader::Quilt) => {
+                        Some((Loader::Quilt, v))
+                    }
+                    PackLoader::NeoForge(v) => Some((Loader::NeoForge, v)),
+                    PackLoader::Forge(v) => Some((Loader::Forge, v)),
+                    _ => None,
+                };
+                let follow = match follow {
+                    Some((l, want)) => Some((l, self.versions.pack_loader(&minecraft, l, &want)?)),
+                    None => None,
+                };
+                // A move converts the worlds: their copies first, or nothing changes.
+                let copies = match &to {
+                    Some(_) => Some(self.copy_worlds_first(instance, &t)?),
+                    None => None,
+                };
+                // The content as it was, for „Przywróć stan sprzed aktualizacji” and a failure.
+                let _ = pgl_core::modrinth::snapshot::take(&t, "modpack update");
+                if to.is_some() {
+                    self.note_versions(instance, &t);
+                }
+                let step = |done: usize, total: usize| progress(ModProgress { done, total });
+                let installed =
+                    self.rt
+                        .block_on(mrpack::install(&self.api, &pack, &t, Some(&old), &step));
+                let mut installed = match installed {
+                    Ok(i) => i,
+                    Err(e) => {
+                        let _ = pgl_core::modrinth::snapshot::restore(&t);
+                        return Err(self.bad_pack(&e));
+                    }
+                };
+                installed.project_id = Some(project.clone());
+                installed.version_id = Some(v.id.clone());
+                installed.save(&t.dir).map_err(|e| e.to_string())?;
+                match (&to, &copies) {
+                    (Some(to), Some(copies)) => {
+                        self.save_move(instance, to, follow.as_ref())?;
+                        // The pad and the records for the Minecraft the game is on now.
+                        let t = self.target(instance)?;
+                        Ok(Some(self.moved_note(to, copies, self.finish(instance, &t))))
+                    }
+                    _ => {
+                        if let Some((l, v)) = &follow {
+                            self.save_pack_loader(instance, *l, v)?;
+                        }
+                        Ok(self.finish(instance, &t))
+                    }
+                }
+            })();
+            self.used(&file, result.is_ok());
+            result
+        })();
+        match done {
+            Ok(note) => note.map_or(Outcome::Done, Outcome::Note),
+            Err(why) => Outcome::Failed(why),
+        }
+    }
 }
 
 /// A game name from a file or another launcher: control characters out, whitespace folded, at most
@@ -1121,6 +1448,18 @@ impl GameSource for RealGames {
     }
 
     fn updates(&self) -> Result<Vec<PackUpdate>, String> {
+        // Asked again soon after (Biblioteka opened again): the same answer, no walk and no network.
+        // Only while the games have what they had: „Przywróć stan sprzed aktualizacji” puts an older pack back
+        // without passing here, and its offer must be back with it (else the card has no mark for two
+        // minutes after the way back).
+        let now = (self.clock)();
+        let have_now = self.packs_now();
+        if let Some((at, had, kept)) = &*lock(&self.last_updates)
+            && !super::upstream::stale(*at, now, UPDATES_FLOOR)
+            && *had == have_now
+        {
+            return Ok(kept.clone());
+        }
         let mut out = Vec::new();
         for id in instance::list(&self.layout).map_err(|e| e.to_string())? {
             let Ok(dir) = self.target(&id).map(|t| t.dir) else {
@@ -1138,29 +1477,41 @@ impl GameSource for RealGames {
             let Ok(cfg) = instance::load(&self.layout, &id) else {
                 continue;
             };
-            let list = self.all_versions(&project)?;
-            let have_date = (list.iter().find(|v| v.id == have)).map(|v| v.date_published.clone());
-            // The newest release on the game's own loader (Modrinth's word for it) for its Minecraft, published after
-            // the installed one: a Forge pack's game updates to Forge versions, a NeoForge one's to NeoForge ones.
+            if self.follows_ready_pack(&id, &cfg) {
+                continue;
+            }
+            // A pack whose list cannot be read is skipped: the other games are still answered.
+            let Ok(list) = self.all_versions(&project) else {
+                continue;
+            };
+            // On the game's own loader (Modrinth's word for it): a Forge pack's game updates to Forge versions, a
+            // NeoForge one's to NeoForge ones.
             let loader = match (&cfg.forge, &cfg.neoforge) {
                 (Some(_), _) => "forge",
                 (_, Some(_)) => "neoforge",
                 _ if cfg.loader == instance::LoaderKind::Quilt => "quilt",
                 _ => "fabric",
             };
-            let newer = (list.iter())
-                .filter(|v| v.loaders.iter().any(|l| l == loader))
-                .filter(|v| v.game_versions.contains(&cfg.minecraft))
-                .filter(|v| v.version_type == VersionType::Release)
-                .find(|v| v.id != have && have_date.as_ref().is_none_or(|d| v.date_published > *d));
-            if let Some(v) = newer {
+            let candidates: Vec<packupd::Candidate> = (list.iter())
+                .map(|v| packupd::Candidate {
+                    id: v.id.clone(),
+                    minecraft: v.game_versions.clone(),
+                    date: v.date_published.clone(),
+                    release: v.version_type == VersionType::Release,
+                    loader: v.loaders.iter().any(|l| l == loader),
+                })
+                .collect();
+            if let Some(o) = packupd::pick(&have, &cfg.minecraft, &candidates) {
                 out.push(PackUpdate {
                     instance: id.clone(),
-                    version: version_of(v),
+                    version: version_of(&list[o.best]),
+                    minecraft: o.moves,
+                    stay: o.stay.map(|i| version_of(&list[i])),
                 });
             }
         }
         self.src_updates(&mut out);
+        *lock(&self.last_updates) = Some((now, have_now, out.clone()));
         Ok(out)
     }
 
@@ -1188,112 +1539,16 @@ impl GameSource for RealGames {
     }
 
     fn update(&self, instance: &str, version: &str, progress: &dyn Fn(ModProgress)) -> Outcome {
-        if let Some(old) = (self.target(instance).ok())
-            .and_then(|t| Installed::load(&t.dir))
-            .filter(|i| !i.source.is_modrinth())
-        {
-            return self.src_update(instance, old, version, progress);
-        }
-        let done = (|| -> Result<Option<String>, String> {
-            let t = self.target(instance)?;
-            let old = Installed::load(&t.dir).ok_or_else(|| {
-                self.say(
-                    "Ta gra nie jest paczką z Modrinth.",
-                    "This game is not a Modrinth pack.",
-                )
-            })?;
-            let project = old.project_id.clone().unwrap_or_default();
-            let v = self.version(&project, version)?;
-            progress(ModProgress { done: 0, total: 0 });
-            let file = self.download(&v)?;
-            let result = (|| -> Result<Option<String>, String> {
-                let pack = mrpack::open(&file).map_err(|e| self.bad_pack(&e))?;
-                let game = instance::load(&self.layout, instance).ok();
-                let game_neo = game.as_ref().and_then(|c| c.neoforge.clone());
-                let game_forge = game.as_ref().and_then(|c| c.forge.clone());
-                let other_loader = || {
-                    self.say(
-                        "Ta wersja paczki jest dla innego loadera – dodaj ją jako nową grę.",
-                        "That pack version is for another loader – add it as a new game.",
-                    )
-                };
-                // Forge: a Forge pack updates a Forge game only.
-                match (pack.index.loader(), &game_forge) {
-                    (PackLoader::Forge(_), None) => return Err(other_loader()),
-                    (PackLoader::Forge(_), Some(_)) => {}
-                    (_, Some(_)) => return Err(other_loader()),
-                    (_, None) => {}
-                }
-                match (pack.index.loader(), &game_neo) {
-                    (PackLoader::Other(o), _) => return Err(self.other_loader(&o)),
-                    (PackLoader::Forge(_), _) => {}
-                    // A pack version on the other loader than the game's: a new game, not an update.
-                    (PackLoader::NeoForge(_), None)
-                    | (PackLoader::Fabric(_), Some(_))
-                    | (PackLoader::Quilt(_), Some(_)) => {
-                        return Err(other_loader());
-                    }
-                    _ => {}
-                }
-                // Quilt and Fabric: a Quilt pack updates a Quilt game only, a Fabric pack never a Quilt game.
-                let quilt_game = game.as_ref().map(Loader::of) == Some(Loader::Quilt);
-                match pack.index.loader() {
-                    PackLoader::Quilt(_) if !quilt_game => return Err(other_loader()),
-                    PackLoader::Fabric(_) if quilt_game => return Err(other_loader()),
-                    _ => {}
-                }
-                if pack.index.minecraft() != Some(t.minecraft.as_str()) {
-                    return Err(self.say(
-                        "Ta wersja paczki jest dla innego Minecrafta – dodaj ją jako nową grę.",
-                        "That pack version is for another Minecraft – add it as a new game.",
-                    ));
-                }
-                // The game's loader version follows the pack's (installed at the next Play): checked now, saved
-                // only once the update is in (a failed update keeps the old loader with the old files).
-                let game_loader = game.as_ref().map(Loader::of);
-                let follow = match pack.index.loader() {
-                    PackLoader::Fabric(v) if game_loader == Some(Loader::Fabric) => {
-                        Some((Loader::Fabric, v))
-                    }
-                    PackLoader::Quilt(v) if game_loader == Some(Loader::Quilt) => {
-                        Some((Loader::Quilt, v))
-                    }
-                    PackLoader::NeoForge(v) => Some((Loader::NeoForge, v)),
-                    PackLoader::Forge(v) => Some((Loader::Forge, v)),
-                    _ => None,
-                };
-                let follow = match follow {
-                    Some((l, want)) => Some((l, self.pack_loader_of(instance, l, &want)?)),
-                    None => None,
-                };
-                // The content as it was, for „Przywróć stan sprzed aktualizacji” and a failure.
-                let _ = pgl_core::modrinth::snapshot::take(&t, "modpack update");
-                let step = |done: usize, total: usize| progress(ModProgress { done, total });
-                let installed =
-                    self.rt
-                        .block_on(mrpack::install(&self.api, &pack, &t, Some(&old), &step));
-                let mut installed = match installed {
-                    Ok(i) => i,
-                    Err(e) => {
-                        let _ = pgl_core::modrinth::snapshot::restore(&t);
-                        return Err(self.bad_pack(&e));
-                    }
-                };
-                installed.project_id = Some(project.clone());
-                installed.version_id = Some(v.id.clone());
-                installed.save(&t.dir).map_err(|e| e.to_string())?;
-                if let Some((l, v)) = &follow {
-                    self.save_pack_loader(instance, *l, v)?;
-                }
-                Ok(self.finish(instance, &t))
-            })();
-            self.used(&file, result.is_ok());
-            result
-        })();
-        match done {
-            Ok(note) => note.map_or(Outcome::Done, Outcome::Note),
-            Err(why) => Outcome::Failed(why),
-        }
+        self.update_as(instance, version, false, progress)
+    }
+
+    fn update_moving(
+        &self,
+        instance: &str,
+        version: &str,
+        progress: &dyn Fn(ModProgress),
+    ) -> Outcome {
+        self.update_as(instance, version, true, progress)
     }
 
     fn import(&self, path: &Path, progress: &dyn Fn(ModProgress)) -> (Option<String>, Outcome) {
@@ -1524,9 +1779,17 @@ pub fn decode_picture(bytes: &[u8]) -> Option<Picture> {
 #[derive(Default)]
 pub struct FakeGames {
     made: Mutex<u32>,
+    /// What [`GameSource::updates`] answers.
+    updates: Vec<PackUpdate>,
 }
 
 impl FakeGames {
+    /// The games' packs have these newer versions.
+    pub fn with_updates(mut self, updates: Vec<PackUpdate>) -> Self {
+        self.updates = updates;
+        self
+    }
+
     /// The sample pack whose project has an icon ([`GameSource::modpack_icon`]).
     pub const WITH_ICON: &str = "nJ2Rn3SV";
 
@@ -1757,7 +2020,7 @@ impl GameSource for FakeGames {
     }
 
     fn updates(&self) -> Result<Vec<PackUpdate>, String> {
-        Ok(Vec::new())
+        Ok(self.updates.clone())
     }
 
     fn install(

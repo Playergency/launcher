@@ -701,3 +701,115 @@ fn more_below_reads_the_clamped_offset() {
     assert!(!more_below(-300.0, 300.0), "at the bottom");
     assert!(!more_below(-420.0, 300.0), "a wheel-down past the bottom");
 }
+
+/// The fold rule (the Deck: Profil's code opened under the fold, where a pad cannot go): a page
+/// scrolls only by its focus, so nothing may wait under the last focus row or above the first one. On every showcase
+/// state at the Deck's 1280×800, in both languages: the keys walked down to the last row leave every scrolled part at
+/// its very end, and walked up to the first row, at its very start. (Dialogs are not walked: each stands whole in the
+/// window, their own tests say.) `FOLD_KNOWN` lists what is known to break it, each with its reason.
+#[test]
+fn nothing_waits_under_the_last_focus_row_or_above_the_first() {
+    test_host::run(|cx| {
+        let states = (home::showcase().into_iter())
+            .chain(login::showcase())
+            .chain(settings::showcase())
+            .chain(crate::library::showcase());
+        let mut broken = std::collections::BTreeSet::new();
+        let mut scrolled = 0;
+        for (name, msgs) in states {
+            if name.starts_with("real-") {
+                continue;
+            }
+            for lang in [Lang::Pl, Lang::En] {
+                let mut state = home_in(&msgs, lang);
+                settings::showcase_finish(name, &mut state);
+                if state.modal().is_some() {
+                    continue;
+                }
+                let (shell, cx, _) = show(cx, state, size(px(1280.0), px(800.0)), 1.0);
+                frames(cx);
+                // A dialog the shell's own services opened.
+                if shell.read_with(cx, |s, _| s.state.modal().is_some()) {
+                    continue;
+                }
+                let walk = |dir: Dir, cx: &mut VisualTestContext| {
+                    for _ in 0..400 {
+                        let before = shell.read_with(cx, |s, _| s.state.focus.current());
+                        shell.update_in(cx, |shell, window, cx| {
+                            shell.dispatch(Msg::Nav(NavInput::Move(dir)), window, cx);
+                        });
+                        let (now, moved) = shell.read_with(cx, |s, _| {
+                            (s.state.focus.current(), s.state.modal().is_some())
+                        });
+                        if now == before || moved {
+                            break;
+                        }
+                    }
+                    frames(cx);
+                    offsets(&shell, cx)
+                };
+                let end = walk(Dir::Down, cx);
+                for (k, (o, m)) in end.iter().enumerate() {
+                    if *m > px(1.0) {
+                        scrolled += 1;
+                        if (*o + *m).abs() > px(2.0) {
+                            let left = (*m + *o).as_f32().round();
+                            broken.insert(format!(
+                                "{name} {lang:?}: {left} px under the last row (scroll {k})"
+                            ));
+                        }
+                    }
+                }
+                let start = walk(Dir::Up, cx);
+                for (k, (o, m)) in start.iter().enumerate() {
+                    if *m > px(1.0) && o.abs() > px(2.0) {
+                        let left = (-o.as_f32()).round();
+                        broken.insert(format!(
+                            "{name} {lang:?}: {left} px above the first row (scroll {k})"
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(scrolled > 20, "only {scrolled} scrolled parts were walked");
+        let broken: Vec<_> = broken.into_iter().collect();
+        assert!(
+            broken.is_empty(),
+            "content a pad cannot scroll to:\n{}",
+            broken.join("\n")
+        );
+    });
+}
+
+/// A list page in a window lower than its list's least height (640×360 at scale 1, under the grid's minimum): the
+/// list takes the body it has and scrolls by itself; the body around it does not scroll too (two scrollbars side by
+/// side). (A page whose preview went under its list, Mody's and Skórka's, or with a line over its list, Nowa gra's,
+/// keeps the body's scroll: `Shell::body_min_rem`.)
+#[test]
+fn a_list_page_in_a_low_window_scrolls_once() {
+    let pages = ["lib-hub", "lib-modpacks", "lib-modpacks-all"];
+    test_host::run(move |cx| {
+        let mut twice = Vec::new();
+        for name in pages {
+            for lang in [Lang::Pl, Lang::En] {
+                let state = if name == "lib-hub" {
+                    hub()
+                } else {
+                    let (_, msgs) = (crate::library::showcase().into_iter())
+                        .find(|(n, _)| *n == name)
+                        .expect(name);
+                    home_in(&msgs, lang)
+                };
+                let (shell, cx, _) = show(cx, state, size(px(640.), px(360.)), 1.0);
+                frames(cx);
+                let body_max = shell.read_with(cx, |s, _| s.body_scroll.max_offset().y);
+                if body_max > px(1.0) {
+                    twice.push(format!(
+                        "{name} {lang:?}: the body scrolls {body_max:?} too"
+                    ));
+                }
+            }
+        }
+        assert!(twice.is_empty(), "{}", twice.join("\n"));
+    });
+}

@@ -62,6 +62,9 @@ pub struct AppSettings {
     /// pack and the VR games); off, nothing of VR is shown anywhere and Home's Play never starts a VR game. Installed
     /// VR games stay on disk either way.
     pub vr: bool,
+    /// The first start's VR step switched VR on before anyone signed in: the VR pack installs (and becomes the set
+    /// game) at the next sign-in, also after a quit in between (`library::LibraryState::signed_in_now`).
+    pub vr_pack_waits: bool,
     /// „Status na Discordzie” in Ustawienia (on by default): off, the launcher never connects to Discord
     /// (`crate::discord`).
     pub discord: bool,
@@ -84,6 +87,7 @@ impl Default for AppSettings {
             mangohud: false,
             steam_pad_hint_hidden: false,
             vr: false,
+            vr_pack_waits: false,
             discord: true,
         }
     }
@@ -124,28 +128,39 @@ struct OnDisk {
     /// Missing: off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     vr: bool,
+    /// Written only while the VR pack waits for a sign-in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    vr_pack_waits: bool,
     /// Missing: on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     discord: Option<bool>,
 }
 
 /// A step of the first start's setup, in the order shown. Which of them a start shows is the app's to decide
-/// (`AppState`): the language always, Steam where its offer would be made, the account while nobody is signed in.
+/// (`AppState`): the language always, Steam where its offer would be made, VR where an OpenVR runtime (SteamVR) is
+/// found, the account while nobody is signed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SetupStep {
     Language,
     Steam,
+    Vr,
     Account,
 }
 
 impl SetupStep {
-    pub const ALL: [SetupStep; 3] = [SetupStep::Language, SetupStep::Steam, SetupStep::Account];
+    pub const ALL: [SetupStep; 4] = [
+        SetupStep::Language,
+        SetupStep::Steam,
+        SetupStep::Vr,
+        SetupStep::Account,
+    ];
 
     /// The step's word in `launcher.toml`.
     pub fn code(self) -> &'static str {
         match self {
             SetupStep::Language => "language",
             SetupStep::Steam => "steam",
+            SetupStep::Vr => "vr",
             SetupStep::Account => "account",
         }
     }
@@ -244,6 +259,7 @@ impl AppSettings {
             mangohud: disk.mangohud,
             steam_pad_hint_hidden: disk.steam_pad_hint_hidden,
             vr: disk.vr,
+            vr_pack_waits: disk.vr_pack_waits,
             discord: disk.discord.unwrap_or(true),
         }
     }
@@ -316,6 +332,7 @@ impl AppSettings {
             mangohud: self.mangohud,
             steam_pad_hint_hidden: self.steam_pad_hint_hidden,
             vr: self.vr,
+            vr_pack_waits: self.vr_pack_waits,
             discord: (!self.discord).then_some(false),
         })
         .map_err(|e| Error::Config(format!("{FILE}: {e}")))
@@ -557,7 +574,7 @@ mod tests {
         assert!(!AppSettings::load(&layout).lang_chosen());
         std::fs::remove_dir_all(layout.instances()).unwrap();
         // Each later step reached is kept: a quit resumes there, the language chosen.
-        for step in [SetupStep::Steam, SetupStep::Account] {
+        for step in [SetupStep::Steam, SetupStep::Vr, SetupStep::Account] {
             let reached = AppSettings {
                 lang: Lang::En,
                 first_start: Some(step),

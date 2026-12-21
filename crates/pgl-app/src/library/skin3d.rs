@@ -8,10 +8,14 @@
 //! y = 32. A box's texture follows Minecraft's unwrap of a `w × h × d` box from its corner
 //! `(u, v)`: top and bottom in the first `d` rows, then right side, front, left side and back
 //! in a row, each face's edges meeting its neighbours' as in the net.
+//!
+//! The cape, when the profile wears one, is one more box ([`cape_box`]) from its own 64×32
+//! texture, hung from the shoulders behind the body and turned half round as the game turns it,
+//! so its outer side ([`CapeTexture::OUTER`]) is the one seen from behind.
 
 use std::time::{Duration, Instant};
 
-use super::{SkinModel, SkinTexture};
+use super::{CapeTexture, SkinModel, SkinTexture};
 
 /// The six parts of the model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +26,8 @@ pub enum Part {
     LeftArm,
     RightLeg,
     LeftLeg,
+    /// The cape, from its own texture ([`cape_box`]).
+    Cape,
 }
 
 /// The texture's two layers: the base, always opaque, and the second layer over it (hat,
@@ -147,6 +153,33 @@ pub fn boxes(model: SkinModel) -> Vec<ModelBox> {
     base.chain(over).collect()
 }
 
+/// The cape's box before its half turn: `10 × 16 × 1` from the texture's corner, in front of the
+/// body; [`cape_quad`] turns it about the vertical axis, so it hangs behind the shoulders (y 24
+/// down to 8), a little off the jacket layer.
+pub fn cape_box() -> ModelBox {
+    ModelBox {
+        part: Part::Cape,
+        layer: Layer::Base,
+        uv: (0, 0),
+        size: (10, 16, 1),
+        min: [-5.0, 8.0, 2.25],
+        grow: 0.0,
+    }
+}
+
+/// One face of the cape's box, turned half round about the vertical axis (x and z mirrored): the
+/// face its net calls the front, [`CapeTexture::OUTER`], looks backwards.
+pub fn cape_quad(face: Face) -> Quad {
+    let q = face_quad(&cape_box(), face);
+    let turn = |p: [f32; 3]| [-p[0], p[1], -p[2]];
+    Quad {
+        origin: turn(q.origin),
+        across: turn(q.across),
+        down: turn(q.down),
+        normal: turn(q.normal),
+    }
+}
+
 /// The texture rectangle of one face of a box: `(x, y, width, height)`.
 pub fn face_rect(b: &ModelBox, face: Face) -> (usize, usize, usize, usize) {
     let (u, v) = b.uv;
@@ -270,11 +303,12 @@ fn light(n: [f32; 3]) -> f32 {
 }
 
 /// The picture: `width × height` pixels, BGRA (GPUI's order), row by row, the model over an
-/// opaque `background` (`0xRRGGBB`). With `shade` off every texel keeps its own colour (the
-/// tests read texels back from it).
+/// opaque `background` (`0xRRGGBB`), with the `cape` on its back when given. With `shade` off
+/// every texel keeps its own colour (the tests read texels back from it).
 pub fn render(
     tex: &SkinTexture,
     model: SkinModel,
+    cape: Option<&CapeTexture>,
     cam: &Camera,
     background: u32,
     shade: bool,
@@ -282,17 +316,27 @@ pub fn render(
     let (w, h) = (cam.width as usize, cam.height as usize);
     let mut colour = vec![background & 0x00ff_ffff; w * h];
     let mut depth = vec![f32::NEG_INFINITY; w * h];
-    for b in boxes(model) {
-        for face in Face::ALL {
-            let quad = face_quad(&b, face);
-            let n = cam.turn_dir(quad.normal);
-            // A face turned away is hidden behind its box (and the layer's inside is not drawn).
-            if n[2] <= 1e-4 {
-                continue;
-            }
-            let bright = if shade { light(n) } else { 1.0 };
-            draw_face(tex, &b, face, &quad, cam, bright, &mut colour, &mut depth);
+    let skin = |x, y| tex.at(x, y);
+    let cape_texel = |x, y| cape.map_or(0, |c| c.at(x, y));
+    let mut parts: Vec<(ModelBox, Face, Quad)> = (boxes(model).into_iter())
+        .flat_map(|b| Face::ALL.map(|face| (b, face, face_quad(&b, face))))
+        .collect();
+    if cape.is_some() {
+        parts.extend(Face::ALL.map(|face| (cape_box(), face, cape_quad(face))));
+    }
+    for (b, face, quad) in parts {
+        let n = cam.turn_dir(quad.normal);
+        // A face turned away is hidden behind its box (and the layer's inside is not drawn).
+        if n[2] <= 1e-4 {
+            continue;
         }
+        let bright = if shade { light(n) } else { 1.0 };
+        let texel: &dyn Fn(usize, usize) -> u32 = if b.part == Part::Cape {
+            &cape_texel
+        } else {
+            &skin
+        };
+        draw_face(texel, &b, face, &quad, cam, bright, &mut colour, &mut depth);
     }
     let mut out = Vec::with_capacity(w * h * 4);
     for c in colour {
@@ -303,7 +347,7 @@ pub fn render(
 
 #[allow(clippy::too_many_arguments)]
 fn draw_face(
-    tex: &SkinTexture,
+    tex: &dyn Fn(usize, usize) -> u32,
     b: &ModelBox,
     face: Face,
     quad: &Quad,
@@ -347,7 +391,7 @@ fn draw_face(
             }
             let tx = rx + ((s * rw as f32) as usize).min(rw - 1);
             let ty = ry + ((t * rh as f32) as usize).min(rh - 1);
-            let texel = tex.at(tx, ty);
+            let texel = tex(tx, ty);
             // The base is opaque whatever its alpha says (as in game); the second layer only
             // where it has something.
             if b.layer == Layer::Overlay && texel >> 24 == 0 {
@@ -373,6 +417,8 @@ fn scaled(argb: u32, by: f32) -> u32 {
 /// above, so front and side are both in view.
 pub const START_YAW: f32 = -30.0;
 pub const START_PITCH: f32 = 12.0;
+/// The turn Skórka's cape list opens with: three-quarters from behind, where the cape hangs.
+pub const CAPE_YAW: f32 = 150.0;
 pub const PITCH_LIMIT: (f32, f32) = (-25.0, 35.0);
 /// The idle spin, in degrees a second.
 pub const IDLE_SPEED: f32 = 24.0;
@@ -500,6 +546,8 @@ fn wrap(deg: f32) -> f32 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PictureKey {
     pub skin: String,
+    /// The worn cape's id (`None`: no cape drawn).
+    pub cape: Option<String>,
     pub model: SkinModel,
     pub yaw: i32,
     pub pitch: i32,
@@ -508,9 +556,17 @@ pub struct PictureKey {
 }
 
 impl PictureKey {
-    pub fn new(skin: &str, model: SkinModel, view: &SkinView, width: u32, height: u32) -> Self {
+    pub fn new(
+        skin: &str,
+        cape: Option<&str>,
+        model: SkinModel,
+        view: &SkinView,
+        width: u32,
+        height: u32,
+    ) -> Self {
         Self {
             skin: skin.to_string(),
+            cape: cape.map(str::to_string),
             model,
             yaw: (view.yaw * 4.0).round() as i32,
             pitch: (view.pitch * 4.0).round() as i32,
@@ -873,7 +929,7 @@ mod tests {
                 width: 178,
                 height: 356,
             };
-            let img = render(&tex, model, &cam, 0, false);
+            let img = render(&tex, model, None, &cam, 0, false);
             let k = cam.scale();
             let arm = flat[0].len() as f32 / 2.0;
             let mut checked = 0;
@@ -906,7 +962,7 @@ mod tests {
             width: 178,
             height: 356,
         };
-        let img = render(&tex, model, &back, 0, false);
+        let img = render(&tex, model, None, &back, 0, false);
         // The body's top row: the back's first texel at the viewer's left (+x), last at the right.
         let (x, y) = at(&back, [3.5, 23.5, -2.0]);
         assert_eq!(texel(&img, &back, x, y), Some((32, 20)));
@@ -925,7 +981,7 @@ mod tests {
 
         // Turned 90°: the player's right side, its back edge on the left.
         let side = Camera { yaw: 90.0, ..back };
-        let img = render(&tex, model, &side, 0, false);
+        let img = render(&tex, model, None, &side, 0, false);
         let (x, y) = at(&side, [-4.0, 31.5, -3.5]);
         assert_eq!(texel(&img, &side, x, y), Some((0, 8)));
         let (x, y) = at(&side, [-4.0, 31.5, 3.5]);
@@ -935,7 +991,7 @@ mod tests {
         assert_eq!(texel(&img, &side, x, y), Some((42, 20)));
         // Turned the other way: the left side, its front edge on the left.
         let other = Camera { yaw: -90.0, ..back };
-        let img = render(&tex, model, &other, 0, false);
+        let img = render(&tex, model, None, &other, 0, false);
         let (x, y) = at(&other, [4.0, 31.5, 3.5]);
         assert_eq!(texel(&img, &other, x, y), Some((16, 8)));
 
@@ -945,7 +1001,7 @@ mod tests {
             pitch: 35.0,
             ..back
         };
-        let img = render(&tex, model, &above, 0, false);
+        let img = render(&tex, model, None, &above, 0, false);
         let (x, y) = at(&above, [-3.5, 32.0, -3.5]);
         assert_eq!(texel(&img, &above, x, y), Some((8, 0)));
         let (x, y) = at(&above, [3.5, 32.0, 3.5]);
@@ -956,7 +1012,7 @@ mod tests {
             pitch: -25.0,
             ..back
         };
-        let img = render(&tex, model, &below, 0, false);
+        let img = render(&tex, model, None, &below, 0, false);
         let (x, y) = at(&below, [-2.0, 0.0, 0.0]);
         let (tx, ty) = texel(&img, &below, x, y).expect("sole");
         assert!((8..12).contains(&tx) && (16..20).contains(&ty), "{tx},{ty}");
@@ -976,7 +1032,7 @@ mod tests {
             width: 178,
             height: 356,
         };
-        let img = render(&tex, model, &cam, 0, false);
+        let img = render(&tex, model, None, &cam, 0, false);
         let (x, y) = at(&cam, [0.5, 30.5, 4.0]);
         assert_eq!(pixel(&img, &cam, x, y), 0x12_3456, "the hat over the face");
         let (x, y) = at(&cam, [0.5, 25.5, 4.0]);
@@ -1052,28 +1108,139 @@ mod tests {
         assert_eq!(wrap(f32::NAN), 0.0);
     }
 
+    /// The cape hangs behind the shoulders with its outer side ([`CapeTexture::OUTER`]) seen from behind, read the
+    /// right way round (its first column at the viewer's left), covering the body's back; from the front it is
+    /// hidden behind the body, and without one the back is the skin's.
+    #[test]
+    fn the_capes_outer_side_is_seen_from_behind() {
+        let model = SkinModel::Classic;
+        let tex = base_only(model);
+        let mut cape = CapeTexture::blank();
+        for y in 0..CapeTexture::HEIGHT {
+            for x in 0..CapeTexture::WIDTH {
+                cape.fill(x, y, 1, 1, 0xff00_0040 | (x as u32) << 16 | (y as u32) << 8);
+            }
+        }
+        let cape_texel = |img: &[u8], cam: &Camera, x, y| {
+            let p = pixel(img, cam, x, y);
+            (p & 0xff == 0x40).then_some(((p >> 16) as usize, ((p >> 8) & 0xff) as usize))
+        };
+        let back = Camera {
+            yaw: 180.0,
+            pitch: 0.0,
+            width: 178,
+            height: 356,
+        };
+        let img = render(&tex, model, Some(&cape), &back, 0, false);
+        let (ox, oy, ow, oh) = CapeTexture::OUTER;
+        let (x, y) = at(&back, [4.5, 23.5, -3.25]);
+        assert_eq!(cape_texel(&img, &back, x, y), Some((ox, oy)));
+        let (x, y) = at(&back, [-4.5, 8.5, -3.25]);
+        assert_eq!(
+            cape_texel(&img, &back, x, y),
+            Some((ox + ow - 1, oy + oh - 1))
+        );
+        // The body's back is under it: no skin texel in the cape's middle.
+        let (x, y) = at(&back, [0.0, 18.0, -3.25]);
+        assert!(texel(&img, &back, x, y).is_none());
+        // Without a cape the same point is the body's back.
+        let bare = render(&tex, model, None, &back, 0, false);
+        assert!(texel(&bare, &back, x, y).is_some());
+        // From the front: the body, never the cape.
+        let front = Camera { yaw: 0.0, ..back };
+        let img = render(&tex, model, Some(&cape), &front, 0, false);
+        let (x, y) = at(&front, [0.0, 18.0, 2.0]);
+        assert!(texel(&img, &front, x, y).is_some());
+        // Over the torso and arms (y 12–24) nothing of the cape shows from the front; below the arms its edges do,
+        // beside the legs, as in game (it is 10 wide, the legs 8).
+        for y in [13.0, 18.0, 23.0] {
+            for x in [-7.5, -4.5, 0.0, 4.5, 7.5] {
+                let (px, py) = at(&front, [x, y, 2.0]);
+                assert!(cape_texel(&img, &front, px, py).is_none(), "{x},{y}");
+            }
+        }
+        let (px, py) = at(&front, [4.5, 9.0, 2.0]);
+        assert!(cape_texel(&img, &front, px, py).is_some());
+        // Turned any way, the cape stays inside the picture (its reach is the model's).
+        for yaw in (0..360).step_by(15) {
+            for pitch in [PITCH_LIMIT.0, 0.0, PITCH_LIMIT.1] {
+                let cam = Camera {
+                    yaw: yaw as f32,
+                    pitch,
+                    ..back
+                };
+                for face in Face::ALL {
+                    let q = cape_quad(face);
+                    for p in [q.origin, add3(q.origin, q.across), add3(q.origin, q.down)] {
+                        let [x, y, _] = cam.project(p);
+                        assert!(
+                            x >= 0.0 && y >= 0.0 && x <= cam.width as f32 && y <= cam.height as f32
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn add3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+        [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+    }
+
     /// A new picture only when the skin, the model, the size or the angle (to a quarter
     /// degree) changes.
     #[test]
     fn the_picture_is_drawn_again_only_when_something_shown_changes() {
         let mut v = SkinView::default();
-        let key = |v: &SkinView| PictureKey::new("knight", SkinModel::Classic, v, 120, 200);
+        let key = |v: &SkinView| PictureKey::new("knight", None, SkinModel::Classic, v, 120, 200);
         let first = key(&v);
         v.yaw += 0.1;
         assert_eq!(key(&v), first);
         v.yaw += 0.2;
         assert_ne!(key(&v), first);
         assert_ne!(
-            PictureKey::new("miner", SkinModel::Classic, &SkinView::default(), 120, 200),
+            PictureKey::new(
+                "miner",
+                None,
+                SkinModel::Classic,
+                &SkinView::default(),
+                120,
+                200
+            ),
             first
         );
         assert_ne!(
-            PictureKey::new("knight", SkinModel::Slim, &SkinView::default(), 120, 200),
+            PictureKey::new(
+                "knight",
+                None,
+                SkinModel::Slim,
+                &SkinView::default(),
+                120,
+                200
+            ),
             first
         );
         assert_ne!(
-            PictureKey::new("knight", SkinModel::Classic, &SkinView::default(), 121, 200),
+            PictureKey::new(
+                "knight",
+                None,
+                SkinModel::Classic,
+                &SkinView::default(),
+                121,
+                200
+            ),
             first
+        );
+        assert_ne!(
+            PictureKey::new(
+                "knight",
+                Some("c-1"),
+                SkinModel::Classic,
+                &SkinView::default(),
+                120,
+                200
+            ),
+            first,
+            "a cape put on or taken off draws again"
         );
         assert_eq!(first.camera().yaw, START_YAW);
     }

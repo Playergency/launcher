@@ -1,10 +1,10 @@
-# The ready packs of Gotowe paczki: Modrinth projects for Minecraft 26.4 with Fabric (moved from 26.3; the packs always follow the newest version and installed copies move
-# with them, pgl_core::packmove). Left out on 26.4 for want of a build that lists 26.4 on Modrinth, back in an update
-# when one comes: Voxy, AppleSkin, Shulker Box Tooltip (5.4.4+26.4 is tagged 26.3 only), FerriteCore, BetterF3
-# .
+# The ready packs of Gotowe paczki: Modrinth projects for Minecraft 26.4.1 with Fabric (the packs always follow the newest version and
+# installed copies move with them, pgl_core::packmove). Left out for want of a build that lists 26.4.1 on Modrinth, back
+# in an update when one comes: YetAnotherConfigLib and Zoomify (Najlepsza grafika), More Culling (Lekka), Shulker Box
+# Tooltip; and Voxy, BetterF3 (no 26.4 build either).
 # Each id was checked to have a 26.3 version for its loader (fabric; iris for shader packs)
 # through /v2/project/<id>/version. Order is install order: Iris before anything that needs Sodium, so Iris's
-# pinned Sodium build is the one installed; dependencies (Fabric API, Cloth Config) come with their projects.
+# pinned Sodium build is the one installed; dependencies (Fabric API) come with their projects.
 # `minecraft` and `loader` (fabric or vanilla) are what the pack's own instance is made on (multi-instance).
 # `kind`: mod, shader or resourcepack. `line`: the text card's one short line (at most 30 characters; Polish,
 # English). `chips`: a few key items for the text card (Polish, English); a real in-game
@@ -31,9 +31,9 @@
 
 [[pack]]
 id = "shadery"
-minecraft = "26.4"
+minecraft = "26.4.1"
 loader = "fabric"
-pins = { 1bokaNcj = "w99BTmsz", 1eAoo2KR = "f3Fh91cl", 4I1XuqiY = "FkjrJvB8", 50dA9Sha = "xfE3qfr5", 5ZwdcRci = "VMPIPJjH", 9eGKb6K1 = "w85ffdYQ", 9s6osm5g = "k4CorR1W", AANobbMI = "Q5eO2uNw", BVzZfTc1 = "qAMhn3ui", Ha28R6CL = "5gm6MHc3", MPCX6s5C = "I7yBq24r", NNAgCjsB = "kPeEL9g4", NcUtCpym = "sWIT96Fv", P7dR8mSH = "QTMtwM7B", R6NEzAwj = "6R8q1g3h", Wb5oqrBJ = "yJAlTDN6", YL57xq9U = "ZPKMScvh", aC3cM3Vq = "pzdze2tj", eXts2L7r = "JQNA7QrS", gvQqBUqZ = "TeGISspc", mOgUt4GM = "hlDwy5VJ", nvQzSEkH = "b5M4b86v", r4GILswZ = "fP5oL5SI", w7ThoJFB = "4zz5dAAC", zV5r3pPn = "FkP6Rsat" }
+pins = { 1bokaNcj = "RtnsXSIr", 4I1XuqiY = "FkjrJvB8", 50dA9Sha = "xfE3qfr5", 5ZwdcRci = "VMPIPJjH", 9eGKb6K1 = "yAnufIxa", 9s6osm5g = "FFM7lJli", AANobbMI = "Q5eO2uNw", BVzZfTc1 = "LHoVj4ck", EsAfCjCV = "isur8gjV", MPCX6s5C = "I7yBq24r", NNAgCjsB = "kPeEL9g4", NcUtCpym = "b2k8JmOb", P7dR8mSH = "ePTbzLyF", R6NEzAwj = "6R8q1g3h", Wb5oqrBJ = "m4bPmUZV", YL57xq9U = "nBF8yX1c", aC3cM3Vq = "pzdze2tj", eXts2L7r = "JQNA7QrS", gvQqBUqZ = "8yeb3Imo", mOgUt4GM = "YGfRZrvk", nvQzSEkH = "cyoM09gp", r4GILswZ = "fP5oL5SI", uXXizFIs = "d5ddUdiB", zV5r3pPn = "FkP6Rsat" }
 betas = ["9eGKb6K1", "mOgUt4GM"]
 shader = "R6NEzAwj"
 resourcepacks = ["50dA9Sha", "r4GILswZ"]
@@ -73,15 +73,15 @@ items = [
   { id = "50dA9Sha", name = "Fresh Animations", kind = "resourcepack" },
   { id = "r4GILswZ", name = "Faithful 64x", kind = "resourcepack" },
   { id = "MPCX6s5C", name = "Not Enough Animations", kind = "mod" },
-  { id = "1eAoo2KR", name = "YetAnotherConfigLib", kind = "mod" },
-  { id = "w7ThoJFB", name = "Zoomify", kind = "mod" },
   { id = "1bokaNcj", name = "Xaero's Minimap", kind = "mod" },
   { id = "NcUtCpym", name = "Xaero's World Map", kind = "mod" },
+  { id = "EsAfCjCV", name = "AppleSkin", kind = "mod" },
   { id = "nvQzSEkH", name = "Jade", kind = "mod" },
   { id = "aC3cM3Vq", name = "Mouse Tweaks", kind = "mod" },
   { id = "Wb5oqrBJ", name = "Chat Heads", kind = "mod" },
   { id = "zV5r3pPn", name = "3D Skin Layers", kind = "mod" },
   { id = "gvQqBUqZ", name = "Lithium", kind = "mod" },
+  { id = "uXXizFIs", name = "FerriteCore", kind = "mod" },
   { id = "5ZwdcRci", name = "ImmediatelyFast", kind = "mod" },
   { id = "NNAgCjsB", name = "Entity Culling", kind = "mod" },
   { id = "9s6osm5g", name = "Cloth Config API", kind = "mod" },
@@ -91,9 +91,9 @@ items = [
 
 [[pack]]
 id = "shadery-plynne"
-minecraft = "26.4"
+minecraft = "26.4.1"
 loader = "fabric"
-pins = { 1bokaNcj = "w99BTmsz", 5ZwdcRci = "VMPIPJjH", 9eGKb6K1 = "w85ffdYQ", 9s6osm5g = "k4CorR1W", AANobbMI = "Q5eO2uNw", BUxf36AP = "PBhzx8fG", NNAgCjsB = "kPeEL9g4", NcUtCpym = "sWIT96Fv", P7dR8mSH = "QTMtwM7B", Wb5oqrBJ = "yJAlTDN6", YL57xq9U = "ZPKMScvh", aC3cM3Vq = "pzdze2tj", eXts2L7r = "JQNA7QrS", gvQqBUqZ = "TeGISspc", mOgUt4GM = "hlDwy5VJ", nvQzSEkH = "b5M4b86v", zV5r3pPn = "FkP6Rsat" }
+pins = { 1bokaNcj = "RtnsXSIr", 5ZwdcRci = "VMPIPJjH", 9eGKb6K1 = "yAnufIxa", 9s6osm5g = "FFM7lJli", AANobbMI = "Q5eO2uNw", BUxf36AP = "PBhzx8fG", EsAfCjCV = "isur8gjV", NNAgCjsB = "kPeEL9g4", NcUtCpym = "b2k8JmOb", P7dR8mSH = "ePTbzLyF", Wb5oqrBJ = "m4bPmUZV", YL57xq9U = "nBF8yX1c", aC3cM3Vq = "pzdze2tj", eXts2L7r = "JQNA7QrS", gvQqBUqZ = "8yeb3Imo", mOgUt4GM = "YGfRZrvk", nvQzSEkH = "cyoM09gp", uXXizFIs = "d5ddUdiB", zV5r3pPn = "FkP6Rsat" }
 betas = ["9eGKb6K1", "mOgUt4GM"]
 shader = "BUxf36AP"
 # Mellow (MIT; shaders.properties and lib/settings.glsl of v3.5.1): its defaults – Dynamic Shadows off, the FANCY
@@ -118,11 +118,13 @@ items = [
   { id = "P7dR8mSH", name = "Fabric API", kind = "mod" },
   { id = "1bokaNcj", name = "Xaero's Minimap", kind = "mod" },
   { id = "NcUtCpym", name = "Xaero's World Map", kind = "mod" },
+  { id = "EsAfCjCV", name = "AppleSkin", kind = "mod" },
   { id = "nvQzSEkH", name = "Jade", kind = "mod" },
   { id = "aC3cM3Vq", name = "Mouse Tweaks", kind = "mod" },
   { id = "Wb5oqrBJ", name = "Chat Heads", kind = "mod" },
   { id = "zV5r3pPn", name = "3D Skin Layers", kind = "mod" },
   { id = "gvQqBUqZ", name = "Lithium", kind = "mod" },
+  { id = "uXXizFIs", name = "FerriteCore", kind = "mod" },
   { id = "5ZwdcRci", name = "ImmediatelyFast", kind = "mod" },
   { id = "NNAgCjsB", name = "Entity Culling", kind = "mod" },
   { id = "9s6osm5g", name = "Cloth Config API", kind = "mod" },
@@ -132,10 +134,10 @@ items = [
 
 [[pack]]
 id = "split"
-minecraft = "26.4"
+minecraft = "26.4.1"
 loader = "fabric"
-pins = { 1bokaNcj = "w99BTmsz", 51shyZVL = "cBIRPdu5", 5ZwdcRci = "VMPIPJjH", 9eGKb6K1 = "w85ffdYQ", 9s6osm5g = "k4CorR1W", AANobbMI = "Q5eO2uNw", NNAgCjsB = "kPeEL9g4", NcUtCpym = "sWIT96Fv", P7dR8mSH = "QTMtwM7B", Wb5oqrBJ = "yJAlTDN6", aC3cM3Vq = "pzdze2tj", eXts2L7r = "JQNA7QrS", gvQqBUqZ = "TeGISspc", mOgUt4GM = "hlDwy5VJ", nvQzSEkH = "b5M4b86v" }
-betas = ["51shyZVL", "9eGKb6K1", "mOgUt4GM"]
+pins = { 1bokaNcj = "RtnsXSIr", 5ZwdcRci = "VMPIPJjH", 9eGKb6K1 = "yAnufIxa", 9s6osm5g = "FFM7lJli", AANobbMI = "Q5eO2uNw", EsAfCjCV = "isur8gjV", NNAgCjsB = "kPeEL9g4", NcUtCpym = "b2k8JmOb", P7dR8mSH = "ePTbzLyF", Wb5oqrBJ = "m4bPmUZV", aC3cM3Vq = "pzdze2tj", eXts2L7r = "JQNA7QrS", gvQqBUqZ = "8yeb3Imo", mOgUt4GM = "YGfRZrvk", nvQzSEkH = "cyoM09gp", uXXizFIs = "d5ddUdiB" }
+betas = ["9eGKb6K1", "mOgUt4GM"]
 title = ["Lekka", "Light"]
 description = ["Wygląd bez zmian: podzielony ekran, Steam Deck, słabsze komputery.", "The look unchanged: split screen, the Steam Deck, weaker PCs."]
 line = ["Na słabsze komputery", "For weaker PCs"]
@@ -143,13 +145,14 @@ chips = [["Bez shaderów", "Mapa", "Podzielony ekran"], ["No shaders", "Map", "S
 items = [
   { id = "AANobbMI", name = "Sodium", kind = "mod" },
   { id = "gvQqBUqZ", name = "Lithium", kind = "mod" },
+  { id = "uXXizFIs", name = "FerriteCore", kind = "mod" },
   { id = "5ZwdcRci", name = "ImmediatelyFast", kind = "mod" },
   { id = "NNAgCjsB", name = "Entity Culling", kind = "mod" },
-  { id = "51shyZVL", name = "More Culling", kind = "mod" },
   { id = "9s6osm5g", name = "Cloth Config API", kind = "mod" },
   { id = "P7dR8mSH", name = "Fabric API", kind = "mod" },
   { id = "1bokaNcj", name = "Xaero's Minimap", kind = "mod" },
   { id = "NcUtCpym", name = "Xaero's World Map", kind = "mod" },
+  { id = "EsAfCjCV", name = "AppleSkin", kind = "mod" },
   { id = "nvQzSEkH", name = "Jade", kind = "mod" },
   { id = "aC3cM3Vq", name = "Mouse Tweaks", kind = "mod" },
   { id = "Wb5oqrBJ", name = "Chat Heads", kind = "mod" },

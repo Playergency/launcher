@@ -4,7 +4,9 @@
 # embedded font. The results are committed; run this again only when a source or the design
 # changes, then look at every picture at full size (scripts/steam-art-sheet.sh).
 #
-#   scripts/make-steam-art.sh [output folder]     default: crates/pgl-app/assets/steam
+#   scripts/make-steam-art.sh [output folder] [mark svg]
+#       default: crates/pgl-app/assets/steam and the brand's logo-mark.svg; scripts/make-test-art.sh passes the test
+#       build's violet mark (only the mark changes: the strip, the wordmark and the scene stay as they are)
 #
 # Needs rsvg-convert (librsvg), magick (ImageMagick 7) and oxipng. What each picture shows and
 # where the sizes come from: crates/pgl-app/assets/steam/README.md.
@@ -13,7 +15,7 @@ cd "$(dirname "$0")/.."
 
 assets=crates/pgl-app/assets
 out=${1:-$assets/steam}
-mark_svg=$assets/brand/logo-mark.svg
+mark_svg=${2:-$assets/brand/logo-mark.svg}
 text_svg=$assets/brand/logo-text.svg
 scene_png=$assets/brand/hero-wide.png
 font=$assets/fonts/BricolageGrotesque-SemiBold.ttf

@@ -1,10 +1,10 @@
-//! The shells of the features that have no backend yet: mods, servers,
-//! worlds, versions, ready modpacks, split screen and skins.
+//! The library's screens: mods, servers, worlds, versions, ready modpacks, split screen's page and skins.
 //!
 //! Three layers, so a real backend plugs in without a change to a screen:
 //!
 //! - **Traits** ([`ModSource`], [`ServerList`], [`WorldStore`], [`VersionCatalog`],
-//!   [`ModpackCatalog`], [`SplitScreen`], [`SkinService`]): what each later stage implements.
+//!   [`ModpackCatalog`], [`SkinService`]): what each later stage implements. Split screen's setup has no trait
+//!   here: its cards read the pads and accounts themselves (`crate::split_setup`).
 //!   [`fake`] is the only implementation today (sample data, no network, no auth).
 //! - **[`Services`]**: one of each, and [`Services::serve`], which turns a [`Request`] into the
 //!   [`Event`]s that answer it. The shell calls it; nothing else does. Today it runs at once on
@@ -24,6 +24,7 @@ pub mod modrinth;
 pub mod nbt;
 pub mod packs;
 pub mod packsrc;
+pub mod packupd;
 pub mod servers;
 pub mod skin3d;
 pub mod skins;
@@ -791,47 +792,6 @@ pub struct ModrinthPreview {
     pub version: addgame::PackVersion,
 }
 
-/// Whether split screen can start on this device.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SplitStatus {
-    /// Our split-screen mod and its backend are not there yet.
-    NeedsMod,
-    Ready,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SplitInfo {
-    /// The pads connected, in the order they bind to player slots.
-    pub pads: Vec<String>,
-    /// The signed-in accounts a player can take.
-    pub accounts: Vec<String>,
-    pub status: SplitStatus,
-}
-
-/// What a player plays with. „Klawiatura i mysz” goes to one slot at most (there is one of
-/// each on a machine); a pad to one slot.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SlotInput {
-    /// A pad, by its name in [`SplitInfo::pads`].
-    Pad(String),
-    KeyboardMouse,
-    /// Nothing left for this slot: split screen does not start until it has something.
-    None,
-}
-
-/// One player's slot: the account and what they play with.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SplitSlot {
-    pub account: String,
-    pub input: SlotInput,
-}
-
-/// Who plays in which slot.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SplitPlan {
-    pub players: Vec<SplitSlot>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkinModel {
     /// Steve's arms, four pixels wide.
@@ -877,6 +837,46 @@ impl SkinTexture {
                 self.0[yy * Self::SIZE + xx] = argb;
             }
         }
+    }
+}
+
+/// A 64×32 cape texture, row by row, `0xAARRGGBB` (Mojang's cape layout: a `10 × 16 × 1` box
+/// unwrapped from the corner (0, 0)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapeTexture(pub Vec<u32>);
+
+impl CapeTexture {
+    pub const WIDTH: usize = 64;
+    pub const HEIGHT: usize = 32;
+    /// The outer side, the one seen from behind the player: `(x, y, width, height)`. The tile
+    /// shows it and the 3D preview lays it on the cape's back.
+    pub const OUTER: (usize, usize, usize, usize) = (1, 1, 10, 16);
+
+    pub fn blank() -> Self {
+        Self(vec![0; Self::WIDTH * Self::HEIGHT])
+    }
+
+    pub fn at(&self, x: usize, y: usize) -> u32 {
+        if x >= Self::WIDTH {
+            return 0;
+        }
+        self.0.get(y * Self::WIDTH + x).copied().unwrap_or(0)
+    }
+
+    pub fn fill(&mut self, x: usize, y: usize, w: usize, h: usize, argb: u32) {
+        for yy in y..(y + h).min(Self::HEIGHT) {
+            for xx in x..(x + w).min(Self::WIDTH) {
+                self.0[yy * Self::WIDTH + xx] = argb;
+            }
+        }
+    }
+
+    /// The outer side ([`Self::OUTER`]) as 10×16 ARGB pixels, rows top down: what a cape's tile shows.
+    pub fn outer(&self) -> Vec<u32> {
+        let (x0, y0, w, h) = Self::OUTER;
+        (0..w * h)
+            .map(|i| self.at(x0 + i % w, y0 + i / w))
+            .collect()
     }
 }
 
@@ -1348,13 +1348,6 @@ pub trait ModpackCatalog: Send + Sync {
     fn packs(&self) -> Result<Vec<Modpack>, String>;
 }
 
-/// Local split screen: one game per player, each on its own account and pad (stage 6).
-pub trait SplitScreen: Send + Sync {
-    fn pads(&self) -> Vec<String>;
-    fn accounts(&self) -> Vec<String>;
-    fn status(&self) -> SplitStatus;
-}
-
 /// The player's skin: the game's default ones and files, the choice saved locally and the profile's
 /// skin as the backend cached it. Uploads and resets are the backend's (`Cmd::SkinUpload`,
 /// `Cmd::SkinReset`): it holds the sign-in.
@@ -1618,10 +1611,13 @@ pub enum Act {
         project: String,
         version: String,
     },
-    /// A game's Modrinth pack moved to `version` (worlds, options and changed files kept).
+    /// A game's pack (Modrinth, CurseForge, ATLauncher) moved to `version` (worlds, options and changed files kept).
+    /// `moves`: that version is for a newer Minecraft and the player was told – the worlds are copied first and the
+    /// game moves to it ([`addgame::GameSource::update_moving`]).
     UpdateModpack {
         instance: String,
         version: String,
+        moves: bool,
     },
     /// „Dodaj grę” → Import: a `.mrpack`, a zip or a folder (Prism, MultiMC, `.minecraft`) as a new game; answered
     /// after [`Event::Made`].
@@ -1841,7 +1837,6 @@ pub enum Request {
         instance: String,
     },
     Packs,
-    Split,
     Skins,
     /// The files „Wczytaj z pliku” offers.
     SkinFiles,
@@ -1982,7 +1977,6 @@ pub enum Event {
         findings: Vec<pgl_core::modcheck::Finding>,
     },
     Packs(Result<Vec<Modpack>, String>),
-    Split(Result<SplitInfo, String>),
     Skins(Result<SkinsInfo, String>),
     SkinFiles(Result<Vec<SkinFile>, String>),
     ModFiles(Result<Vec<ModFile>, String>),
@@ -2123,7 +2117,6 @@ pub struct Services {
     pub worlds: Arc<dyn WorldStore>,
     pub versions: Arc<dyn VersionCatalog>,
     pub packs: Arc<dyn ModpackCatalog>,
-    pub split: Arc<dyn SplitScreen>,
     pub skins: Arc<dyn SkinService>,
     pub instances: Arc<dyn instances::InstanceStore>,
     /// „Dodaj grę”: Modrinth's modpacks, Import, export.
@@ -2192,7 +2185,6 @@ impl Services {
             worlds: Arc::new(fake::FakeWorlds::default()),
             versions: Arc::new(fake::FakeVersions::default()),
             packs: Arc::new(packs::ReadyPacks),
-            split: Arc::new(fake::FakeSplit),
             skins: Arc::new(fake::FakeSkins),
             instances: Arc::new(fake::FakeInstances::default()),
             games: Arc::new(addgame::FakeGames::default()),
@@ -2590,9 +2582,16 @@ impl Services {
             Act::ApplySkin { skin, model } => self.skins.apply(skin, *model),
             // Answered in `serve_into`, with the new game's id first.
             Act::NewModpack { .. } | Act::Import { .. } => Outcome::Done,
-            Act::UpdateModpack { instance, version } => {
-                self.games.update(instance, version, progress)
-            }
+            Act::UpdateModpack {
+                instance,
+                version,
+                moves: false,
+            } => self.games.update(instance, version, progress),
+            Act::UpdateModpack {
+                instance,
+                version,
+                moves: true,
+            } => self.games.update_moving(instance, version, progress),
             Act::Export { instance, worlds } => self.games.export(instance, *worlds),
             Act::OpenLink { url } => packsrc::open_link(url),
         }
@@ -2923,11 +2922,6 @@ impl Services {
                     }),
             ),
             Request::Packs => Event::Packs(self.packs.packs()),
-            Request::Split => Event::Split(Ok(SplitInfo {
-                pads: self.split.pads(),
-                accounts: self.split.accounts(),
-                status: self.split.status(),
-            })),
             Request::Skins => Event::Skins(self.skins.skins()),
             Request::SkinFiles => Event::SkinFiles(self.skins.files()),
             Request::ModFiles => Event::ModFiles(self.mods.mod_files()),
@@ -3234,7 +3228,7 @@ pub fn is_support_switch(id: FocusId) -> bool {
     )
 }
 
-/// Whether `id` is one of Home's Biblioteka items (a tile's „Ustaw” or „Edytuj”, „Nowa gra”, „Dodaj grę”).
+/// Whether `id` is one of Home's Biblioteka items (a tile's „Wybierz” or „Edytuj”, „Nowa gra”, „Dodaj grę”).
 pub fn is_tile_item(id: FocusId) -> bool {
     matches!(id.name, "tile-set" | "tile-edit") || id == ids::NEW_GAME || id == ids::ADD_GAME
 }
@@ -3242,12 +3236,6 @@ pub fn is_tile_item(id: FocusId) -> bool {
 /// Whether `page` is shown as one of Home's tabs (inside Home, not as a screen of its own).
 pub fn is_home_tab(page: Page) -> bool {
     matches!(page, Page::Servers | Page::Worlds | Page::Split)
-}
-
-/// Whether `page` shows the samples' line (its data is not real yet). None since S6.6: Podzielony ekran's
-/// setup reads the real pads and accounts.
-pub fn is_sample(_page: Page) -> bool {
-    false
 }
 
 /// Players on one screen.
@@ -3316,13 +3304,13 @@ pub fn needs_account(name: &str) -> bool {
             | "version"
             | "loader"
             | "players"
-            | "slot"
-            | "slot-input"
             | "skin-model"
             | "skin"
             | "skin-file"
             | "skin-file-at"
             | "skin-apply"
+            | "cape"
+            | "cape-apply"
             | "skin-reset"
     )
 }
@@ -3377,6 +3365,12 @@ pub mod ids {
     pub const SKIN_MODEL: FocusId = FocusId::new("skin-model");
     pub const SKIN_FILE: FocusId = FocusId::new("skin-file");
     pub const SKIN_APPLY: FocusId = FocusId::new("skin-apply");
+    /// Skórka's „Peleryna”: „Zastosuj” for the cape in the preview.
+    pub const CAPE_APPLY: FocusId = FocusId::new("cape-apply");
+    /// Skórka's cape rows: 0 is „Brak peleryny”, `i + 1` the `i`-th owned cape ([`super::LibraryState::capes`]).
+    pub const fn cape(i: usize) -> FocusId {
+        FocusId::at("cape", i as u32)
+    }
     /// „Przywróć domyślną” (while the profile's skin is known: signed in).
     pub const SKIN_RESET: FocusId = FocusId::new("skin-reset");
     /// The chooser of the instance the page is about („Gra: …”, a choice).
@@ -3439,7 +3433,7 @@ pub mod ids {
     /// „Sterowanie” beside the pad's row: the controls picture.
     pub const PAD_CONTROLS: FocusId = FocusId::new("pad-controls");
 
-    /// A tile of the Library (`LibraryState::tiles`): „Ustaw” makes its game the
+    /// A tile of the Library (`LibraryState::tiles`): „Wybierz” makes its game the
     /// one Graj starts (a ready pack not installed: „Zainstaluj”).
     pub const fn tile_set(i: usize) -> FocusId {
         FocusId::at("tile-set", i as u32)
@@ -3569,13 +3563,6 @@ pub mod ids {
     /// under the Library's hub.
     pub const fn slide(i: usize) -> FocusId {
         FocusId::at("slide", i as u32)
-    }
-    pub const fn slot(i: usize) -> FocusId {
-        FocusId::at("slot", i as u32)
-    }
-    /// The row under a player's account: what they play with.
-    pub const fn slot_input(i: usize) -> FocusId {
-        FocusId::at("slot-input", i as u32)
     }
     pub const fn skin(i: usize) -> FocusId {
         FocusId::at("skin", i as u32)
@@ -3759,6 +3746,14 @@ impl<T> Load<T> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkinTab {
+    /// The skins: the model, each skin, „Wczytaj z pliku”, „Zastosuj”.
+    Skin,
+    /// The account's capes: „Brak peleryny”, each cape, „Zastosuj”.
+    Cape,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ModsTab {
     #[default]
@@ -3917,11 +3912,15 @@ pub enum Confirm {
     },
     /// A file, a folder or a found instance into a new game (only „Anuluj” when it names why it cannot).
     Import(addgame::ImportInfo),
-    /// Game `instance`'s Modrinth pack to a newer version.
+    /// Game `instance`'s pack to a newer version. `moves`: that version is for a newer Minecraft (from, to) – the
+    /// question says what that means for the worlds; `stay`: the update on the game's own Minecraft instead (the
+    /// third answer).
     UpdateModpack {
         instance: String,
         name: Text,
         version: addgame::PackVersion,
+        moves: Option<Box<(String, String)>>,
+        stay: Option<Box<addgame::PackVersion>>,
     },
     /// Game `id` as a `.mrpack` (a switch for its worlds, off at first).
     Export {
@@ -3988,12 +3987,14 @@ impl CardMenu {
         let group = |item: &CardItem| match item {
             CardItem::Play | CardItem::Favourite(_) => Some(0),
             CardItem::Mods | CardItem::Shaders | CardItem::ResourcePacks => Some(1),
-            CardItem::Version | CardItem::Logo | CardItem::UpdatePack => Some(2),
-            CardItem::Duplicate | CardItem::Export | CardItem::Folder => Some(3),
+            CardItem::Version | CardItem::Logo => Some(2),
+            // A line of its own: its label names the version it leads to.
+            CardItem::UpdatePack => Some(3),
+            CardItem::Duplicate | CardItem::Export | CardItem::Folder => Some(4),
             CardItem::Remove | CardItem::Uninstall => None,
         };
         let mut lines = Vec::new();
-        for g in 0..4 {
+        for g in 0..5 {
             let of: Vec<usize> = (self.items.iter().enumerate())
                 .filter(|(_, item)| group(item) == Some(g))
                 .map(|(at, _)| at)
@@ -4130,6 +4131,10 @@ pub enum Effect {
     },
     /// „Przywróć domyślną”: the backend puts the profile on the default skin.
     ResetSkin,
+    /// Skórka's „Peleryna”, „Zastosuj”: wear cape `id` on the account (`None`: no cape).
+    WearCape {
+        id: Option<String>,
+    },
 }
 
 /// What Mody's icons are as far as the screen knows.
@@ -4207,6 +4212,10 @@ pub struct LibraryState {
     instances_all: Load<Vec<Instance>>,
     /// A pack's instance being made: chosen when the list that has it arrives.
     pending_pack: Option<String>,
+    /// The first start's VR step switched VR on before anyone signed in: the VR pack installs at the sign-in
+    /// ([`Self::signed_in_now`]), since nothing installs signed out ([`needs_account`]). Saved
+    /// (`AppSettings::vr_pack_waits`): a quit before the sign-in does not forget it.
+    pub vr_pack_waits: bool,
     /// A ready pack not installed yet whose Mody is on screen (its tile's „Edytuj”): the list is
     /// the pack's own, every item „jeszcze nie zainstalowane”, with „Zainstaluj” in place of „Zrób z tego swoją
     /// paczkę”; nothing is asked of the services for it. Cleared by any other page or game chosen.
@@ -4278,14 +4287,9 @@ pub struct LibraryState {
     /// The loader chosen on the versions screen; `None`: the instance's own.
     pub loader: Option<Loader>,
     pub packs: Load<Vec<Modpack>>,
-    pub split: Load<SplitInfo>,
     pub players: u8,
     /// „Układ” for two players: side by side (kept per device in `launcher.toml`).
     pub split_side_by_side: bool,
-    /// The account of each player slot, an index into `SplitInfo::accounts`.
-    pub slot_account: [usize; MAX_PLAYERS as usize],
-    /// What each slot was set to play with; `None`: chosen for it ([`LibraryState::slot_inputs`]).
-    pub slot_input: [Option<SlotInput>; MAX_PLAYERS as usize],
     pub skins: Load<SkinsInfo>,
     /// The instances whose list got our server this run ([`Act::SeedServer`] answered done).
     server_seeded: std::collections::HashSet<String>,
@@ -4302,6 +4306,15 @@ pub struct LibraryState {
     pub import_dirs: Vec<String>,
     /// The skin shown in the preview; `None`: the one worn now.
     pub skin_pick: Option<usize>,
+    /// Which of Skórka's two lists is shown under its tabs.
+    pub skin_tab: SkinTab,
+    /// The primary account's owned capes as cached (`BackendEvent::Capes`); `None` while not read.
+    pub capes: Option<Vec<skins::OwnedCape>>,
+    /// The cape row shown in the preview (0: „Brak peleryny”, `i + 1`: cape `i`); `None`: what the account wears.
+    pub cape_pick: Option<usize>,
+    /// A cape change was sent and has not answered: further presses are dropped (one call at a time; Mojang limits
+    /// profile changes).
+    pub cape_busy: bool,
     /// „Plik moda”'s files.
     pub mod_files: Load<Vec<ModFile>>,
     /// The desktop's chooser for „Dodaj plik moda” is to open (the shell takes it).
@@ -4337,7 +4350,8 @@ pub struct LibraryState {
     pub found: Load<Vec<addgame::ImportInfo>>,
     /// Newer versions of the games' Modrinth packs (asked once a run, with the first list of games).
     pub pack_updates: Vec<addgame::PackUpdate>,
-    pack_updates_asked: bool,
+    /// The packs' updates are being asked for (one question at a time).
+    pack_updates_asking: bool,
     /// Gaming mode: no file chooser opens there (Dodaj grę lists the instances found instead).
     pub gaming: bool,
     /// The file chooser the shell is to open (`Some(true)`: a folder), taken by the shell.
@@ -4396,6 +4410,7 @@ impl LibraryState {
             vr_probe: VrProbe(|| pgl_core::vr::detect().is_some()),
             instances_all: Load::Loading,
             pending_pack: None,
+            vr_pack_waits: false,
             preview: None,
             modrinth_preview: None,
             preview_items: Load::Loading,
@@ -4436,11 +4451,8 @@ impl LibraryState {
             kind: VersionKind::Release,
             loader: None,
             packs: Load::Loading,
-            split: Load::Loading,
             players: 2,
             split_side_by_side: false,
-            slot_account: [0, 1, 2, 3],
-            slot_input: Default::default(),
             skins: Load::Loading,
             server_seeded: Default::default(),
             servers_asked: false,
@@ -4449,6 +4461,10 @@ impl LibraryState {
             signed_out: false,
             import_dirs: Vec::new(),
             skin_pick: None,
+            skin_tab: SkinTab::Skin,
+            capes: None,
+            cape_pick: None,
+            cape_busy: false,
             mod_files: Load::Loading,
             pick_mod: false,
             skin_model: None,
@@ -4469,7 +4485,7 @@ impl LibraryState {
             pictures: Default::default(),
             found: Load::Loading,
             pack_updates: Vec::new(),
-            pack_updates_asked: false,
+            pack_updates_asking: false,
             gaming: false,
             pick: None,
             pick_logo: false,
@@ -4486,12 +4502,20 @@ impl LibraryState {
         self.ask(Request::Packs);
     }
 
-    /// Asks once a run whether the games' Modrinth packs have newer versions (the network; their cards offer it).
+    /// Asks whether the games' packs have newer versions (their cards mark it, Edytuj offers it): when the launcher
+    /// starts and each time Biblioteka opens, one question at a time, off the UI thread. The service keeps each
+    /// source's answer for a while ([`upstream::VERSIONS_TTL`], [`packsrc::OFFERS_TTL`]), so a question soon after
+    /// another costs no network; a source that cannot be reached keeps the marks as they were.
     pub fn ask_pack_updates(&mut self) {
-        if !self.pack_updates_asked {
-            self.pack_updates_asked = true;
+        if !self.pack_updates_asking {
+            self.pack_updates_asking = true;
             self.ask(Request::PackUpdates);
         }
+    }
+
+    /// The newer version of game `id`'s pack, when it has one.
+    pub fn pack_update_of(&self, id: &str) -> Option<&addgame::PackUpdate> {
+        self.pack_updates.iter().find(|u| u.instance == id)
     }
 
     /// Asks for the skins (Home's tile shows the chosen one).
@@ -4983,10 +5007,87 @@ impl LibraryState {
     /// shows or hides the VR games at once. Installed VR games stay on disk either way.
     pub fn set_vr_support(&mut self, on: bool) {
         self.vr_support = on;
+        // VR off (Ustawienia's switch too): the VR pack no longer waits for a sign-in.
+        self.vr_pack_waits &= on;
         if on {
             self.vr_runtime = (self.vr_probe.0)();
         }
         self.show_instances();
+    }
+
+    /// The first start's VR step switched „Wsparcie VR” on (the player's own act, as „Ustaw”): the VR pack's game
+    /// becomes the set game at once; a VR pack not installed yet installs now, as „Ustaw” on its tile installs it,
+    /// and is set as soon as it is listed (`made_current`). Nothing where the pack is not offered (no runtime) or
+    /// another install is under way. Signed out (`signed_in` false: the VR step comes before the account step) the
+    /// install waits for the sign-in ([`Self::signed_in_now`]): nothing installs signed out.
+    pub fn set_vr_pack(&mut self, signed_in: bool) {
+        let Some(pack) = (self.packs.ready())
+            .and_then(|p| p.iter().find(|p| p.vr))
+            .cloned()
+        else {
+            return;
+        };
+        match self.pack_instance(&pack.id).map(|i| i.id.clone()) {
+            Some(id) => {
+                self.favourite = Some(id);
+                self.made_current = None;
+            }
+            None if self.vr_runtime && !signed_in => self.vr_pack_waits = true,
+            None if self.vr_runtime && self.mods_busy.is_none() => {
+                self.pending_pack = Some(pack.id.clone());
+                self.busy_pack = Some(pack.id.clone());
+                self.start_busy(Act::NewPackInstance {
+                    pack: Box::new(pack),
+                });
+            }
+            None => {}
+        }
+    }
+
+    /// Someone is signed in: a VR pack the first start's VR step left waiting installs now (VR still on). It keeps
+    /// waiting until the packs and the games are listed and no other install runs (after a restart the account can
+    /// come first: the pack is neither dropped nor installed beside the game it already has). `true` when the wait
+    /// ended, so the settings are saved without it.
+    pub fn signed_in_now(&mut self) -> bool {
+        if !self.vr_pack_waits {
+            return false;
+        }
+        if self.vr_support
+            && (self.packs.ready().is_none()
+                || self.instances_all.ready().is_none()
+                || self.mods_busy.is_some())
+        {
+            return false;
+        }
+        self.vr_pack_waits = false;
+        if self.vr_support {
+            self.set_vr_pack(true);
+        }
+        true
+    }
+
+    /// The VR step switched „Wsparcie VR” off again: the set game is `before` again (`None`: the step's switch-on was
+    /// before a quit, so only a VR game set is dropped), and a VR pack still installing is not set when it is listed
+    /// (its game stays, hidden with VR off).
+    pub fn unset_vr_pack(&mut self, before: Option<Option<String>>) {
+        self.vr_pack_waits = false;
+        let vr_pack =
+            |p: &str| (self.packs.ready()).is_some_and(|l| l.iter().any(|k| k.vr && k.id == p));
+        if self.pending_pack.as_deref().is_some_and(vr_pack) {
+            self.pending_pack = None;
+        }
+        let vr_game = |id: &str| {
+            (self.instances_all.ready())
+                .and_then(|l| l.iter().find(|i| i.id == id))
+                .is_some_and(Instance::is_vr)
+        };
+        if self.made_current.as_deref().is_some_and(vr_game) {
+            self.made_current = None;
+        }
+        self.favourite = match before {
+            Some(before) => before,
+            None => self.favourite.take().filter(|f| !vr_game(f)),
+        };
     }
 
     /// [`Self::instances`] from every game listed: the VR games only with „Wsparcie VR” on.
@@ -5013,7 +5114,7 @@ impl LibraryState {
         }
     }
 
-    /// Tile `i`'s focus items: „Ustaw” and „Edytuj” for a game, „Zainstaluj” and „Edytuj” (its list before the
+    /// Tile `i`'s focus items: „Wybierz” and „Edytuj” for a game, „Zainstaluj” and „Edytuj” (its list before the
     /// install) for a ready pack not installed.
     fn tile_ids(&self, i: usize) -> Vec<FocusId> {
         vec![ids::tile_set(i), ids::tile_edit(i)]
@@ -5195,6 +5296,7 @@ impl LibraryState {
                     self.vr_runtime = (self.vr_probe.0)();
                 }
                 self.start_moves();
+                self.ask_pack_updates();
             }
             Page::Mods => (self.mods, self.hits) = (Load::Loading, Load::Loading),
             // Each game's list stays shown until its new one comes.
@@ -5205,7 +5307,7 @@ impl LibraryState {
             Page::ServerForm | Page::LaunchOpts => {}
             Page::LoaderVersions => self.loader_list = Load::Loading,
             Page::Versions | Page::NewGame => self.versions = Load::Loading,
-            Page::Split => self.split = Load::Loading,
+            Page::Split => {}
             Page::Skins => {
                 self.skins = Load::Loading;
                 // Every visit starts three quarters from the front.
@@ -5241,7 +5343,6 @@ impl LibraryState {
                 });
                 self.ask(Request::Servers { instance });
                 self.ask(Request::Packs);
-                self.ask(Request::Split);
                 self.ask(Request::Instances);
             }
             Page::Instances => self.ask(Request::Instances),
@@ -5278,7 +5379,6 @@ impl LibraryState {
                 self.ask(Request::Versions { instance });
             }
             Page::Split => {
-                self.ask(Request::Split);
                 // The games a card can play.
                 self.ask(Request::Instances);
                 // Player 1's world list in the setup: the instance's worlds and servers.
@@ -5290,6 +5390,12 @@ impl LibraryState {
             Page::Skins => {
                 self.skin_pick = None;
                 self.skin_model = None;
+                // Left on the capes, the model stood with its back turned.
+                if self.skin_tab == SkinTab::Cape {
+                    self.skin_view = skin3d::SkinView::default();
+                }
+                self.skin_tab = SkinTab::Skin;
+                self.cape_pick = None;
                 self.ask(Request::Skins);
             }
             Page::SkinFiles => self.ask(Request::SkinFiles),
@@ -5437,7 +5543,8 @@ impl LibraryState {
         match page {
             // The hub's rows are there from the start; their counts follow.
             Page::Hub => false,
-            Page::Split => matches!(self.split, Load::Loading),
+            // Its cards are there from the start (the setup reads the pads and accounts itself).
+            Page::Split => false,
             Page::Mods => match self.mods_tab {
                 ModsTab::Installed => matches!(self.mods, Load::Loading),
                 ModsTab::Browse => matches!(self.hits, Load::Loading),
@@ -5484,7 +5591,7 @@ impl LibraryState {
             Page::ServerForm | Page::PadControls | Page::Logo | Page::LaunchOpts => None,
             Page::LoaderVersions => failed_text(&self.loader_list),
             Page::Versions | Page::NewGame => failed_text(&self.versions),
-            Page::Split => failed_text(&self.split),
+            Page::Split => None,
             Page::Skins => failed_text(&self.skins),
             Page::SkinFiles => failed_text(&self.skin_files),
             Page::ModFiles => failed_text(&self.mod_files),
@@ -5745,6 +5852,9 @@ impl LibraryState {
             CardItem::UpdatePack => {
                 match self.pack_updates.iter().find(|u| u.instance == inst.id) {
                     Some(u) => Effect::Ask(Confirm::UpdateModpack {
+                        moves: (u.minecraft.clone())
+                            .map(|to| Box::new((inst.minecraft.clone(), to))),
+                        stay: u.stay.clone().map(Box::new),
                         instance: inst.id,
                         name: inst.name,
                         version: u.version.clone(),
@@ -5884,72 +5994,6 @@ impl LibraryState {
             .unwrap_or(Loader::Fabric)
     }
 
-    /// What each playing slot plays with. A slot's own choice counts while it is still there
-    /// (its pad connected) and no slot before it chose the same; the others take, in slot
-    /// order, the first pad nobody has, then the keyboard and mouse, then nothing.
-    pub fn slot_inputs(&self) -> Vec<SlotInput> {
-        let Some(info) = self.split.ready() else {
-            return Vec::new();
-        };
-        let n = usize::from(self.players).min(MAX_PLAYERS as usize);
-        let mut out: Vec<Option<SlotInput>> = vec![None; n];
-        for i in 0..n {
-            let pick = match &self.slot_input[i] {
-                Some(SlotInput::Pad(name)) if info.pads.contains(name) => {
-                    Some(SlotInput::Pad(name.clone()))
-                }
-                Some(SlotInput::Pad(_)) | None => None,
-                Some(other) => Some(other.clone()),
-            };
-            if let Some(pick) = pick
-                && (pick == SlotInput::None || !out.contains(&Some(pick.clone())))
-            {
-                out[i] = Some(pick);
-            }
-        }
-        let free: Vec<SlotInput> = (info.pads.iter().cloned().map(SlotInput::Pad))
-            .chain([SlotInput::KeyboardMouse])
-            .collect();
-        for i in 0..n {
-            if out[i].is_none() {
-                let next = (free.iter())
-                    .find(|f| !out.contains(&Some((*f).clone())))
-                    .cloned()
-                    .unwrap_or(SlotInput::None);
-                out[i] = Some(next);
-            }
-        }
-        out.into_iter().flatten().collect()
-    }
-
-    /// Left or Right on a slot's input row: the next of the pads, the keyboard and mouse and
-    /// nothing, passing over what another playing slot has. What the other slots play with is
-    /// held as it is now, so changing one slot never moves another's pad.
-    fn step_input(&mut self, slot: usize, more: bool) {
-        let inputs = self.slot_inputs();
-        for (held, now) in self.slot_input.iter_mut().zip(&inputs) {
-            held.get_or_insert_with(|| now.clone());
-        }
-        let Some(info) = self.split.ready() else {
-            return;
-        };
-        let Some(now) = inputs.get(slot).cloned() else {
-            return;
-        };
-        let options: Vec<SlotInput> = (info.pads.iter().cloned().map(SlotInput::Pad))
-            .chain([SlotInput::KeyboardMouse, SlotInput::None])
-            .filter(|o| {
-                *o == now
-                    || *o == SlotInput::None
-                    || !(inputs.iter().enumerate()).any(|(j, x)| j != slot && x == o)
-            })
-            .collect();
-        let at = options.iter().position(|o| *o == now).unwrap_or(0);
-        let n = options.len();
-        let next = if more { (at + 1) % n } else { (at + n - 1) % n };
-        self.slot_input[slot] = Some(options[next].clone());
-    }
-
     /// The games what is being sent can go to, in the backend's order: all but its own, and a
     /// server only to a game that keeps a server list ([`eras::has_server_list`]), a world only to a game at least
     /// as new as the version it was last played in (an older game cannot load it and may break it).
@@ -6050,26 +6094,6 @@ impl LibraryState {
         eras::world_version(&world.minecraft, world.storage, from.unwrap_or_default())
     }
 
-    /// The players' slots as they would start: an account and an input each.
-    pub fn split_plan(&self) -> SplitPlan {
-        let Some(info) = self.split.ready() else {
-            return SplitPlan {
-                players: Vec::new(),
-            };
-        };
-        SplitPlan {
-            players: (self.slot_inputs().into_iter().enumerate())
-                .map(|(i, input)| {
-                    let account = (info.accounts)
-                        .get(self.slot_account[i] % info.accounts.len().max(1))
-                        .cloned()
-                        .unwrap_or_default();
-                    SplitSlot { account, input }
-                })
-                .collect(),
-        }
-    }
-
     /// The skin in the preview: the picked one, else the one worn now, else the first.
     pub fn previewed_skin(&self) -> Option<&Skin> {
         let info = self.skins.ready()?;
@@ -6082,6 +6106,33 @@ impl LibraryState {
             .or_else(worn)
             .or_else(|| info.skins.first())
             .filter(|s| s.source != SkinSource::Missing)
+    }
+
+    /// Skórka's cape rows: „Brak peleryny” and each owned cape; none until the capes were read, none for an
+    /// account without capes (one line says so instead).
+    pub fn cape_rows(&self) -> usize {
+        match &self.capes {
+            Some(c) if !c.is_empty() => c.len() + 1,
+            _ => 0,
+        }
+    }
+
+    /// The cape row the preview shows: the picked one, else the worn cape's (0, „Brak peleryny”, when none is
+    /// worn).
+    pub fn shown_cape_row(&self) -> usize {
+        let worn = || {
+            let capes = self.capes.as_ref()?;
+            capes.iter().position(|c| c.active).map(|i| i + 1)
+        };
+        (self.cape_pick.filter(|i| *i < self.cape_rows()))
+            .or_else(worn)
+            .unwrap_or(0)
+    }
+
+    /// The cape the preview's figure wears: the picked one, else the one worn now; `None`: no cape.
+    pub fn shown_cape(&self) -> Option<&skins::OwnedCape> {
+        let row = self.shown_cape_row().checked_sub(1)?;
+        self.capes.as_ref()?.get(row)
     }
 
     /// The model in the preview: the one chosen here, else the saved choice's for the worn skin,
@@ -6105,6 +6156,16 @@ impl LibraryState {
         let id = info.current.as_deref()?;
         let skin = info.skins.iter().find(|s| s.id == id)?;
         Some((skin, info.chosen_model.unwrap_or(skin.model)))
+    }
+
+    /// The skin Profil's card draws as a figure, with its model: the one worn now, else (nothing chosen yet) the
+    /// first there is, as Skórka's preview opens; `None` while no skin's picture is here.
+    pub fn worn_skin(&self) -> Option<(&Skin, SkinModel)> {
+        let first = || {
+            let skin = self.skins.ready()?.skins.first()?;
+            Some((skin, skin.model))
+        };
+        (self.chosen_skin().or_else(first)).filter(|(s, _)| s.source != SkinSource::Missing)
     }
 
     /// The face drawn before a row of the skin lists (8×8 ARGB): a skin's own on Skórka, a
@@ -6407,7 +6468,17 @@ impl LibraryState {
                 }
                 rows.push(vec![ids::SPLIT_START]);
             }
+            // „Skórka” and „Peleryna” on top (LB and RB switch them), then the list of the one shown.
+            Page::Skins if self.skin_tab == SkinTab::Cape => {
+                rows.push(vec![ids::tab(0), ids::tab(1)]);
+                let n = self.cape_rows();
+                rows.extend((0..n).map(|i| vec![ids::cape(i)]));
+                if n > 0 {
+                    rows.push(vec![ids::CAPE_APPLY]);
+                }
+            }
             Page::Skins => {
+                rows.push(vec![ids::tab(0), ids::tab(1)]);
                 if let Some(info) = self.skins.ready() {
                     if !info.skins.is_empty() {
                         // The model only for a skin there is to look at.
@@ -6523,7 +6594,7 @@ impl LibraryState {
             Page::Mods => 1,
             Page::Modpacks if self.pack_source == addgame::PackSource::AtLauncher => 1,
             Page::Modpacks => 3,
-            Page::Versions => 1,
+            Page::Versions | Page::Skins => 1,
             _ => 0,
         } + usize::from(self.chooser(page));
         rows.get(skip)
@@ -6549,8 +6620,9 @@ impl LibraryState {
             (Page::Split, ids::PLAYERS | ids::SPLIT_LAYOUT) => true,
             (Page::Skins, ids::SKIN_MODEL) => true,
             (Page::Modpacks, ids::PACK_MC | ids::PACK_LOADER) => true,
-            // Left and Right on Sterowanie padem's tabs show the view beside (the focus follows).
-            (Page::PadControls, id) => id.name == ids::tab(0).name,
+            // Left and Right on Sterowanie padem's tabs and on Skórka's switch show the view beside (the focus
+            // follows).
+            (Page::PadControls | Page::Skins, id) => id.name == ids::tab(0).name,
             _ => false,
         }
     }
@@ -6562,6 +6634,13 @@ impl LibraryState {
         }
         if page == Page::PadControls && id.name == ids::tab(0).name {
             self.tab(page, more);
+            return;
+        }
+        // Skórka's switch stops at its ends too: Left is „Skórka”, Right „Peleryna”.
+        if page == Page::Skins && id.name == ids::tab(0).name {
+            if more != (self.skin_tab == SkinTab::Cape) {
+                self.tab(page, more);
+            }
             return;
         }
         if id == ids::INSTANCE {
@@ -6648,23 +6727,6 @@ impl LibraryState {
                 };
             }
             (Page::Split, ids::SPLIT_LAYOUT) => self.split_side_by_side = !self.split_side_by_side,
-            (Page::Split, id) if id.name == ids::slot(0).name => {
-                let Some(n) = self.split.ready().map(|s| s.accounts.len()) else {
-                    return;
-                };
-                if n == 0 {
-                    return;
-                }
-                let slot = &mut self.slot_account[(id.index as usize).min(3)];
-                *slot = if more {
-                    (*slot + 1) % n
-                } else {
-                    (*slot + n - 1) % n
-                };
-            }
-            (Page::Split, id) if id.name == ids::slot_input(0).name => {
-                self.step_input((id.index as usize).min(3), more);
-            }
             (Page::Modpacks, ids::PACK_MC) => {
                 let list = self.pack_mc_choices();
                 let n = list.len();
@@ -6703,6 +6765,18 @@ impl LibraryState {
                 self.kind = self.kind.beside(next);
                 Some(ids::tab(self.tab_index(page)))
             }
+            Page::Skins => {
+                self.skin_tab = match self.skin_tab {
+                    SkinTab::Skin => SkinTab::Cape,
+                    SkinTab::Cape => SkinTab::Skin,
+                };
+                // The cape hangs on the back: its list shows the model from behind, the skins from the front again.
+                self.skin_view = skin3d::SkinView::default();
+                if self.skin_tab == SkinTab::Cape {
+                    self.skin_view.yaw = skin3d::CAPE_YAW;
+                }
+                Some(ids::tab(self.tab_index(page)))
+            }
             // The four views stop at the ends, as Home's tabs do.
             Page::PadControls => {
                 self.pad_view = if next {
@@ -6722,12 +6796,16 @@ impl LibraryState {
             Page::Mods => usize::from(self.mods_tab == ModsTab::Browse),
             Page::Versions => self.kind.index(),
             Page::PadControls => self.pad_view,
+            Page::Skins => usize::from(self.skin_tab == SkinTab::Cape),
             _ => 0,
         }
     }
 
     pub fn has_tabs(page: Page) -> bool {
-        matches!(page, Page::Mods | Page::Versions | Page::PadControls)
+        matches!(
+            page,
+            Page::Mods | Page::Versions | Page::PadControls | Page::Skins
+        )
     }
 
     /// What the hint bar says A does on `id`, where „Wybierz” would not say it.
@@ -6818,7 +6896,7 @@ impl LibraryState {
             (Page::Servers, "lan-game") => Str::LibLanJoin,
             (Page::Worlds, "world") if self.open_folders => Str::LibOpenFolder,
             (Page::WorldTarget, "target") => Str::LibCopy,
-            (Page::Skins, "skin") => Str::LibPreview,
+            (Page::Skins, "skin" | "cape") => Str::LibPreview,
             (Page::SkinFiles, "skin-file-at") => Str::LibPreview,
             _ => return None,
         })
@@ -7065,7 +7143,7 @@ impl LibraryState {
                 Effect::Open(Page::NewGame)
             }
             (Page::Hub | Page::Instances, "add-game") => Effect::Open(Page::AddGame),
-            // „Ustaw”: the game becomes the one Graj starts (the favourite, which the backend's target follows); a
+            // „Wybierz”: the game becomes the one Graj starts (the favourite, which the backend's target follows); a
             // ready pack not installed installs first (the question says so).
             (Page::Hub, "tile-set") => match (self.tile_game(i).cloned(), self.tiles().get(i)) {
                 (Some(inst), _) => {
@@ -7306,7 +7384,30 @@ impl LibraryState {
                 Effect::Nothing
             }
             (Page::Mods, "pad-controls") => Effect::Open(Page::PadControls),
-            (Page::Mods | Page::Versions, "lib-tab") => {
+            (Page::Skins, "cape") => {
+                if i < self.cape_rows() {
+                    self.cape_pick = Some(i);
+                }
+                Effect::Nothing
+            }
+            // The cape in the preview goes onto the account: nothing for the one worn now, and one change at a
+            // time (the answer frees it).
+            (Page::Skins, "cape-apply") => {
+                let (Some(capes), false) = (&self.capes, self.cape_busy) else {
+                    return Effect::Nothing;
+                };
+                let worn = capes.iter().find(|c| c.active).map(|c| c.id.clone());
+                let id = self.shown_cape().map(|c| c.id.clone());
+                if id == worn {
+                    let said = match id {
+                        Some(_) => Str::CapeAlreadyWorn,
+                        None => Str::CapeAlreadyNone,
+                    };
+                    return Effect::Toast(ToastKind::Info, said);
+                }
+                Effect::WearCape { id }
+            }
+            (Page::Mods | Page::Versions | Page::Skins, "lib-tab") => {
                 if self.tab_index(page) != i {
                     self.tab(page, i == 1);
                 }
@@ -7844,6 +7945,16 @@ impl LibraryState {
                 id,
                 keep: true,
             }),
+            // „Zostań na tej wersji gry”: the pack's update on the game's own Minecraft.
+            Confirm::UpdateModpack {
+                instance,
+                stay: Some(version),
+                ..
+            } => self.start_busy(Act::UpdateModpack {
+                instance,
+                version: version.id,
+                moves: false,
+            }),
             _ => {}
         }
     }
@@ -7856,6 +7967,7 @@ impl LibraryState {
             Confirm::Install(plan) => !plan.blocked() && plan.offer.is_some(),
             // Odinstaluj: „Zrób z tego swoją grę” instead (note 19).
             Confirm::RemoveInstance { ready, .. } => *ready,
+            Confirm::UpdateModpack { stay, .. } => stay.is_some(),
             _ => false,
         }
     }
@@ -7936,11 +8048,15 @@ impl LibraryState {
                 return;
             }
             Confirm::UpdateModpack {
-                instance, version, ..
+                instance,
+                version,
+                moves,
+                ..
             } => {
                 self.start_busy(Act::UpdateModpack {
                     instance,
                     version: version.id,
+                    moves: moves.is_some(),
                 });
                 return;
             }
@@ -8359,10 +8475,6 @@ impl LibraryState {
                 self.start_moves();
                 Effect::Nothing
             }
-            Event::Split(r) => {
-                self.split = load(r);
-                Effect::Nothing
-            }
             Event::Skins(r) => {
                 // A file loaded for a look stays on the list when the list is read again.
                 let loaded = (self.skins.ready().into_iter())
@@ -8457,6 +8569,7 @@ impl LibraryState {
                 return Effect::Nothing;
             }
             Event::PackUpdates(list) => {
+                self.pack_updates_asking = false;
                 self.pack_updates = list;
                 return Effect::Nothing;
             }
@@ -8682,8 +8795,34 @@ impl LibraryState {
                     self.ask(Request::Instances);
                     return Effect::InstancesSaid(text);
                 }
-                if let Act::UpdateModpack { instance, .. } = &act {
+                if let Act::UpdateModpack {
+                    instance, moves, ..
+                } = &act
+                {
+                    self.manual_act = None;
                     self.pack_updates.retain(|u| u.instance != *instance);
+                    // The game is on another Minecraft now: its card and Graj's tile read it again.
+                    if *moves {
+                        self.ask(Request::Instances);
+                        return Effect::InstancesSaid(text);
+                    }
+                }
+                // The content came back with the versions it ran on (after a pack's move to a newer Minecraft).
+                if matches!(
+                    act,
+                    Act::RestoreSnapshot { .. }
+                        | Act::FixMods {
+                            fix: ModFix::Restore,
+                            ..
+                        }
+                ) {
+                    self.ask(Request::Instances);
+                    self.ask(Request::Updates {
+                        instance: self.instance.clone(),
+                    });
+                    // The older pack is back, and its update is on offer again: the card's mark with it.
+                    self.ask_pack_updates();
+                    return Effect::InstancesSaid(text);
                 }
                 return Effect::Say(ToastKind::Info, text);
             }
@@ -9020,27 +9159,6 @@ pub fn ordered(mut servers: Vec<Server>) -> Vec<Server> {
     servers
 }
 
-/// The cells of the layout preview for `players`: `(x, y, w, h)` as fractions of the screen.
-/// One player has it all, two split it top and bottom, three put the first on top and the
-/// others side by side under it, four take a quarter each.
-pub fn split_tiles(players: u8) -> Vec<(f32, f32, f32, f32)> {
-    match players {
-        0 | 1 => vec![(0.0, 0.0, 1.0, 1.0)],
-        2 => vec![(0.0, 0.0, 1.0, 0.5), (0.0, 0.5, 1.0, 0.5)],
-        3 => vec![
-            (0.0, 0.0, 1.0, 0.5),
-            (0.0, 0.5, 0.5, 0.5),
-            (0.5, 0.5, 0.5, 0.5),
-        ],
-        _ => vec![
-            (0.0, 0.0, 0.5, 0.5),
-            (0.5, 0.0, 0.5, 0.5),
-            (0.0, 0.5, 0.5, 0.5),
-            (0.5, 0.5, 0.5, 0.5),
-        ],
-    }
-}
-
 /// The front of a skin as a flat picture: 16 pixels wide (14 for the slim model) and 32 high,
 /// row by row; `None` is transparent. Head with its hat layer, body, both arms and legs, from
 /// the 64×64 layout.
@@ -9096,6 +9214,13 @@ pub fn count(lang: Lang, n: u32, forms: [&str; 3], en: [&str; 2]) -> String {
 /// when it opens, so a list the state's messages carry alone would be answered over): `own-mods`
 /// shows a game of the player's own („Moja paczka”, packs v2's „Od Playergency” rows).
 pub fn showcase_services(name: &str) -> Option<Services> {
+    // Skórka with a cape, and Profil: the demo's made-up skins (a throw-away folder for the shot), so the preview
+    // and the card's figure have a model.
+    if name.starts_with("lib-skins-cape") || name.starts_with("profile-") || name == "home-profile"
+    {
+        let dir = Box::leak(Box::new(tempfile::tempdir().ok()?));
+        return Some(Services::demo(dir.path()));
+    }
     // Szybka gra has „Labirynt” already: the copy picker's „Już tu jest”.
     if matches!(name, "lib-worlds-targets-there" | "confirm-world-there") {
         let worlds = fake::FakeWorlds::default();
@@ -9131,6 +9256,16 @@ pub fn showcase_services(name: &str) -> Option<Services> {
         "lib-servers-kept" => {
             return Some(Services {
                 servers: Arc::new(fake::FakeServers::default().with_kept(2)),
+                ..Services::fake()
+            });
+        }
+        "lib-edit-full"
+        | "lib-pack-update-mark"
+        | "lib-pack-update-edit"
+        | "lib-pack-update-move" => {
+            let update = showcase_pack_update(name != "lib-edit-full");
+            return Some(Services {
+                games: Arc::new(addgame::FakeGames::default().with_updates(vec![update])),
                 ..Services::fake()
             });
         }
@@ -9210,6 +9345,25 @@ fn moved_sample() -> Vec<Instance> {
 
 /// The samples with Płynne shadery's game still on 26.3: its card shows 26.4, „Najnowsza”, its
 /// move pending.
+/// The sample game's pack with a newer version; `moving`: for a newer Minecraft, with an update on its own beside.
+fn showcase_pack_update(moving: bool) -> addgame::PackUpdate {
+    let version = |number: &str, minecraft: &str| addgame::PackVersion {
+        id: format!("v{number}"),
+        number: number.into(),
+        minecraft: vec![minecraft.into()],
+        installable: true,
+        loaders: vec!["fabric".into()],
+        date: "2026-12-01".into(),
+        beta: false,
+    };
+    addgame::PackUpdate {
+        instance: "main".into(),
+        version: version("2.0", if moving { "26.4" } else { "26.3" }),
+        minecraft: moving.then(|| "26.4".to_string()),
+        stay: moving.then(|| version("1.9", "26.3")),
+    }
+}
+
 fn pending_sample() -> Vec<Instance> {
     let mut list = fake::instances();
     if let Some(g) = list.iter_mut().find(|g| g.id == "optymalizacja") {
@@ -9255,6 +9409,9 @@ pub fn neoforge_showcase(name: &str) -> Option<(Services, Vec<crate::state::Msg>
     use crate::state::{Msg, ids as app};
     if name == "real-neoforge-new-game" {
         return neoforge_new_game_showcase();
+    }
+    if name == "real-mods-loaded" {
+        return mods_loaded_showcase();
     }
     if name == "real-atl-packs" {
         return atl_packs_showcase();
@@ -9306,6 +9463,90 @@ pub fn neoforge_showcase(name: &str) -> Option<(Services, Vec<crate::state::Msg>
         msgs.push(click(ids::hit(0)));
     }
     Some((services, msgs))
+}
+
+/// [`neoforge_showcase`]'s `real-mods-loaded` (no network for its list): Mody of a Fabric 26.4 game after a game,
+/// the marks of `loaded` on its rows. Its jars carry the metadata of three mods with raw new lines in
+/// their description (once „not a Fabric mod”), Sodium's shape and a jar that is no mod; the log is that game's
+/// real list.
+fn mods_loaded_showcase() -> Option<(Services, Vec<crate::state::Msg>)> {
+    use crate::state::{Msg, ids as app};
+    let dir = Box::leak(Box::new(tempfile::tempdir().ok()?));
+    let layout = mods_loaded_game(dir.path())?;
+    let services = Services::real(
+        instances::GameDirs::core(layout),
+        Arc::new(|| None),
+        false,
+        None,
+    );
+    let click = |id: FocusId| Msg::Pointer { id, click: true };
+    let serve =
+        |r: Request| -> Vec<Msg> { services.serve(r).into_iter().map(Msg::Library).collect() };
+    let mut msgs = vec![click(app::home_tab(1))];
+    let tile = Services::fake().packs.packs().map_or(0, |p| p.len());
+    msgs.extend(serve(Request::Packs));
+    msgs.extend(serve(Request::Instances));
+    msgs.push(click(ids::tile_edit(tile)));
+    msgs.push(click(app::MODAL_ITEM[0]));
+    msgs.extend(serve(Request::Mods {
+        instance: "main".into(),
+        kind: ContentKind::Mod,
+    }));
+    Some((services, msgs))
+}
+
+/// [`mods_loaded_showcase`]'s data folder in `root`: the game `main`, its five jars and its last game's log.
+fn mods_loaded_game(root: &std::path::Path) -> Option<pgl_core::Layout> {
+    use std::io::Write as _;
+    let layout = pgl_core::Layout::new(root);
+    let mut cfg = pgl_core::InstanceConfig::new("main", "26.4");
+    cfg.fabric_loader = Some("0.20.1".into());
+    cfg.title = Some("Fabric 26.4".into());
+    pgl_core::instance::create(&layout, &cfg).ok()?;
+    let mods = layout.instances().join("main/.minecraft/mods");
+    std::fs::create_dir_all(&mods).ok()?;
+    let jar = |file: &str, entry: &str, text: &str| -> Option<()> {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(mods.join(file)).ok()?);
+        z.start_file(entry, zip::write::SimpleFileOptions::default())
+            .ok()?;
+        z.write_all(text.as_bytes()).ok()?;
+        z.finish().ok().map(|_| ())
+    };
+    jar(
+        "BetterGrassify-1.8.8+fabric.26.3.jar",
+        "fabric.mod.json",
+        include_str!("fixtures/fabric-mod-json-bettergrass-1.8.8.txt"),
+    )?;
+    jar(
+        "entity_model_features-3.3.16-26.4-fabric.jar",
+        "fabric.mod.json",
+        include_str!("fixtures/fabric-mod-json-entity_model_features-3.3.16.txt"),
+    )?;
+    jar(
+        "entity_texture_features-7.2.9-26.4-fabric.jar",
+        "fabric.mod.json",
+        include_str!("fixtures/fabric-mod-json-entity_texture_features-7.2.9.txt"),
+    )?;
+    jar(
+        "sodium-fabric-0.9.0+mc26.4.jar",
+        "fabric.mod.json",
+        r#"{"schemaVersion": 1, "id": "sodium", "version": "0.9.0+mc26.4"}"#,
+    )?;
+    jar(
+        "notes.jar",
+        "META-INF/MANIFEST.MF",
+        "Manifest-Version: 1.0\n",
+    )?;
+    // The game started after the jars were written.
+    let start = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    let log = pgl_core::launch::log_path(&layout, "main", start).ok()?;
+    std::fs::create_dir_all(log.parent()?).ok()?;
+    std::fs::write(
+        log,
+        include_str!("fixtures/fabric-26.4-fabulously-optimized-list.log"),
+    )
+    .ok()?;
+    Some(layout)
 }
 
 /// [`neoforge_showcase`]'s `real-atl-packs`: the list as the player opens it, its pictures asked by the shell as every
@@ -9484,7 +9725,6 @@ pub fn showcase() -> Vec<(&'static str, Vec<crate::state::Msg>)> {
     let profile = app::home_tab(crate::state::HomeTab::Profile.index());
     let skins = vec![click(profile), click(ids::OPEN_SKINS)];
     let mut split = hub(Page::Split);
-    split.extend(served(Request::Split));
     split.push(Msg::Pointer {
         id: ids::PLAYERS,
         click: false,
@@ -9492,6 +9732,8 @@ pub fn showcase() -> Vec<(&'static str, Vec<crate::state::Msg>)> {
     split.push(Msg::Nav(crate::input::NavInput::Move(
         crate::input::Dir::Right,
     )));
+    let mut split_lobby = hub(Page::Split);
+    split_lobby.push(click(ids::SPLIT_START));
     // The same page with a pad connected, last moved on by the pad or by the keyboard: the hint
     // bar's glyphs for each (`AppState::glyph_style`).
     let by = |nav: Msg| {
@@ -9979,20 +10221,36 @@ pub fn showcase() -> Vec<(&'static str, Vec<crate::state::Msg>)> {
         ("lib-edit-full", {
             let mut msgs = tiles();
             msgs.push(Msg::Library(Event::PackUpdates(vec![
-                addgame::PackUpdate {
-                    instance: instance(),
-                    version: addgame::PackVersion {
-                        id: "v2".into(),
-                        number: "2.0".into(),
-                        minecraft: vec!["26.3".into()],
-                        installable: true,
-                        loaders: vec!["fabric".into()],
-                        date: "2026-12-01".into(),
-                        beta: false,
-                    },
-                },
+                showcase_pack_update(false),
             ])));
             msgs.push(click(ids::tile_edit(3)));
+            msgs
+        }),
+        // A game whose pack has a newer version for a newer Minecraft: the mark on its card.
+        ("lib-pack-update-mark", {
+            let mut msgs = tiles();
+            msgs.push(Msg::Library(Event::PackUpdates(vec![
+                showcase_pack_update(true),
+            ])));
+            msgs
+        }),
+        // Its Edytuj: „Aktualizuj paczkę do 2.0 (Minecraft … → …)”.
+        ("lib-pack-update-edit", {
+            let mut msgs = tiles();
+            msgs.push(Msg::Library(Event::PackUpdates(vec![
+                showcase_pack_update(true),
+            ])));
+            msgs.push(click(ids::tile_edit(3)));
+            msgs
+        }),
+        // The question before a pack's update that moves the game to a newer Minecraft (the third answer stays).
+        ("lib-pack-update-move", {
+            let mut msgs = tiles();
+            msgs.push(Msg::Library(Event::PackUpdates(vec![
+                showcase_pack_update(true),
+            ])));
+            msgs.push(click(ids::tile_edit(3)));
+            msgs.push(click(crate::state::ids::MODAL_ITEM[5]));
             msgs
         }),
         // Edytuj's Shadery: one in use.
@@ -10163,8 +10421,83 @@ pub fn showcase() -> Vec<(&'static str, Vec<crate::state::Msg>)> {
             msgs
         }),
         ("lib-worlds-delete", worlds_delete),
-        ("lib-split", split),
+        ("lib-split", split.clone()),
+        // The split setup's cards („Dalej”): what the host's keyboards allow is set by
+        // `ui::screens::settings::showcase_finish`, with the pads that joined.
+        ("split-lobby", split_lobby.clone()),
+        ("split-lobby-four", {
+            let mut msgs = split.clone();
+            msgs.push(Msg::Nav(crate::input::NavInput::Move(
+                crate::input::Dir::Right,
+            )));
+            msgs.push(click(ids::SPLIT_START));
+            msgs
+        }),
+        ("split-lobby-allow", split_lobby.clone()),
+        ("split-lobby-allow-failed", split_lobby.clone()),
+        ("split-lobby-keys", split_lobby),
         ("lib-skins", skins.clone()),
+        // Skórka with the account's worn cape (the demo's made-up one), the model turned by a drag to show its back.
+        ("lib-skins-cape", {
+            let mut msgs = vec![Msg::Backend(crate::backend::BackendEvent::Capes(Some(
+                crate::backend::demo::demo_capes(),
+            )))];
+            msgs.extend(skins.clone());
+            msgs.push(Msg::SkinDrag {
+                dx: 280.0,
+                dy: 0.0,
+                dragging: true,
+            });
+            msgs
+        }),
+        // Skórka's „Peleryna”: five capes, „Pine” worn, „Ember” picked into the preview. (A shot has the focus on the
+        // list's first row: the skins arrive after these keys, and an arriving list takes the focus to its top.)
+        ("lib-skins-capes", {
+            let mut msgs = vec![Msg::Backend(crate::backend::BackendEvent::Capes(Some(
+                crate::ui::screens::settings::showcase_capes(5, Some(1)),
+            )))];
+            msgs.extend(skins.clone());
+            // By keys, so the shot has the focus ring and the keys' hints: RB, down to „Ember”, A.
+            let key = |nav| Msg::Nav(nav);
+            let down = || key(crate::input::NavInput::Move(crate::input::Dir::Down));
+            msgs.extend([
+                key(crate::input::NavInput::NextTab),
+                down(),
+                down(),
+                down(),
+                down(),
+                key(crate::input::NavInput::Accept),
+            ]);
+            msgs
+        }),
+        // „Peleryna” for an account without capes: one line says so.
+        ("lib-skins-capes-none", {
+            let mut msgs = vec![Msg::Backend(crate::backend::BackendEvent::Capes(Some(
+                Vec::new(),
+            )))];
+            msgs.extend(skins.clone());
+            msgs.push(click(ids::tab(1)));
+            msgs
+        }),
+        // A cape change that failed (no network): the error toast, the worn mark unchanged.
+        ("lib-skins-cape-error", {
+            let mut msgs = vec![Msg::Backend(crate::backend::BackendEvent::Capes(Some(
+                crate::ui::screens::settings::showcase_capes(2, Some(0)),
+            )))];
+            msgs.extend(skins.clone());
+            msgs.extend([
+                click(ids::tab(1)),
+                click(ids::cape(2)),
+                click(ids::CAPE_APPLY),
+                Msg::Backend(crate::backend::BackendEvent::Skin(
+                    crate::backend::SkinAction::CapeSet,
+                    Err(crate::backend::SkinFailure::Other(
+                        pgl_core::ErrorKind::Network,
+                    )),
+                )),
+            ]);
+            msgs
+        }),
         // Real services over the example's fixture folder: Home's tabs open their pages.
         ("real-servers", vec![click(app::home_tab(2))]),
         ("real-worlds", vec![click(app::home_tab(3))]),

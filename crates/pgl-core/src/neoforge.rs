@@ -905,7 +905,7 @@ fn restore(flavor: &str, step: &Step, main: &str) -> Result<Vec<usize>> {
             Ok(rebuilt) if sha1_hex(&rebuilt) == sha => {
                 crate::fsutil::write_atomic(f, &rebuilt, 0o644)?;
                 eprintln!(
-                    "{flavor}: wynik kroku skompresowany ponownie klasycznym zlib, sha1 zgodny z profilem ({main}: \
+                    "{flavor}: processor output re-deflated with classic zlib, sha1 matches the profile ({main}: \
                      {name}, {sha})"
                 );
             }
@@ -968,8 +968,8 @@ fn recheck_content(
         }
         let name = f.file_name().unwrap_or_default().to_string_lossy();
         eprintln!(
-            "{flavor}: wynik kroku różni się tylko kompresją (zlib-ng); sprawdzono zawartość ({main}: {name}, \
-             {} wpisów, sha1 {} zamiast {sha})",
+            "{flavor}: processor output differs only in its compression (zlib-ng); content checked ({main}: {name}, \
+             {} entries, sha1 {} instead of {sha})",
             second.len(),
             fs::read(f).map(|b| sha1_hex(&b)).unwrap_or_default()
         );

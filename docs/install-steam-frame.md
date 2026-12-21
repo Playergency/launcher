@@ -32,7 +32,7 @@ click, pressing the thumbstick in is a right click.
    ```sh
    tar xzf playergency-launcher-$v-linux-aarch64.tar.gz
    cd playergency-launcher-$v
-   ./install.sh --add-to-steam playergency-launcher
+   ./install.sh playergency-launcher
    ```
 
    `install.sh` checks the binary, installs it to `~/.local/share/playergency-launcher/bin`, adds it to the

@@ -15,7 +15,7 @@ use pgl_core::{ErrorKind, GamescopeOpts, HostInfo, InstanceConfig, Phase, Progre
 use crate::backend::{BackendEvent, Failure, JavaTile, NoSettings, Origin};
 use crate::focus::FocusId;
 use crate::input::{Dir, NavInput, PadEvent, PadInfo};
-use crate::state::{Msg, ids};
+use crate::state::{AppState, Msg, ids};
 use crate::theme::{self, space};
 
 /// The width of the rows, in rem: the frame's grid, so the rows run from the header's left
@@ -151,7 +151,8 @@ pub const SHOWCASE_HS_ERR: [&str; 14] = [
 ];
 
 /// The instance of [`showcase`]'s states: memory at its default, the rest tuned, so both
-/// kinds of row are on screen.
+/// kinds of row are on screen. Its file still asks for gamescope, as an older launcher's did: no row
+/// shows that any more.
 pub fn showcase_config() -> InstanceConfig {
     InstanceConfig {
         fabric_loader: Some("0.20.1".into()),
@@ -193,6 +194,149 @@ pub const LONG_JVM_ARGS: [&str; 16] = [
 /// The version the update states offer.
 pub const OFFER_VERSION: &str = "0.2.0";
 
+/// A long update note for the dialog's fit tests and shots: a real release's notes (1.0.0-test.12), one paragraph
+/// of sentences as releases write them, with a path, quotes of both kinds and a parenthesis.
+pub const LONG_NOTES_PL: &str = "Pierwsze uruchomienie: nowy krok VR (tylko gdy jest SteamVR – włączenie od razu ustawia paczkę VR do gry); krok Steam znika, gdy instalator już dodał launcher do Steam. Linux: ./install.sh bez argumentów instaluje launcher i sam dodaje go do Steam. W Bibliotece „Ustaw” to teraz „Wybierz”. Na padzie A nie przerywa już logowania, a podpowiedzi od początku pokazują przyciski pada. Gra uruchamia się offline tylko wtedy, gdy serwery logowania są niedostępne – sama, bez pytania (okno „Graj offline” usunięte). Automatyczne aktualizacje nie pobierają tej samej wersji ponownie. Profil w dwóch kolumnach bez przewijania, kod QR w okienku, pad przechodzi w prawo i w lewo między kolumnami; peleryny wybierasz w Skórce przełącznikiem „Skórka | Peleryna” z podglądem 3D. Światy: gry bez światów są teraz osiągalne padem. Żyroskop pada nie gubi się już po szybkim ponownym podłączeniu. Steam Deck: ./install.sh dodaje launcher do Steam także przy zamkniętym Steamie, a „Dodaj do Steam” nie tworzy drugiego skrótu, gdy launcher już tam jest. Steam Deck, Steam Frame i Bazzite w trybie gry: skrót wersji testowej w Steamie zmienia nazwę przy następnym uruchomieniu systemu lub sesji, zanim wystartuje Steam. Drobne poprawki. Wersja testowa nazywa się teraz Playergency Launcher Test i przy drugim uruchomieniu przenosi się do własnego folderu (Linux: ~/.local/share/playergency-launcher-test, Windows: Playergency Launcher Test) razem z kontami, grami i światami; wersję produkcyjną instaluj na komputerze testowym dopiero po tym przeniesieniu.";
+pub const LONG_NOTES_EN: &str = "First start: a new VR step (only with SteamVR – switching it on sets the VR pack as your game); the Steam step is skipped when the installer already added the launcher to Steam. Linux: ./install.sh with no arguments installs the launcher and adds it to Steam. In the Library, \"Set\" is now \"Choose\". On a pad, A no longer cancels a sign-in, and the hints show pad buttons from the start. The game starts offline only when the sign-in servers cannot be reached, by itself (the \"Play offline\" dialog is gone). Automatic updates no longer download the same version again. Profile in two columns with no scrolling, the QR code in a dialog, the pad moves right and left between the columns; you choose capes in Skin with the „Skin | Cape” switch and a 3D preview. Worlds: games without worlds can now be reached with a pad. Gyro no longer drops after a quick pad replug. Steam Deck: ./install.sh adds the launcher to Steam even when Steam is closed, and „Add to Steam” no longer makes a second shortcut when the launcher is already there. Steam Deck, Steam Frame and Bazzite in Gaming Mode: the test version's Steam shortcut is renamed at the next system or session start, before Steam starts. Small fixes. The test version is now called Playergency Launcher Test and moves to its own folder at its second start (Linux: ~/.local/share/playergency-launcher-test, Windows: Playergency Launcher Test), with your accounts, games and worlds; install the production launcher on a test machine only after that move.";
+
+/// `n` made-up capes for the showcase (nothing of Mojang's: plain fields with a stripe), `worn` the one worn.
+pub fn showcase_capes(n: usize, worn: Option<usize>) -> Vec<crate::library::skins::OwnedCape> {
+    const CAPES: [(&str, u32, u32); 5] = [
+        ("Aurora", 0x1f4f8f, 0x7fe0c0),
+        ("Pine", 0x2f5a2a, 0xd8c070),
+        ("Ember", 0x8a2a1a, 0xf0a040),
+        ("Frost", 0xb8d0e8, 0x4070b0),
+        ("Dusk", 0x40285a, 0xe080b0),
+    ];
+    (CAPES.iter().take(n).enumerate())
+        .map(
+            |(i, (alias, base, mark))| crate::library::skins::OwnedCape {
+                id: format!("showcase-cape-{i}"),
+                alias: (*alias).into(),
+                active: worn == Some(i),
+                texture: Some(crate::library::skins::demo_cape(*base, *mark)),
+            },
+        )
+        .collect()
+}
+
+/// What a named state needs that no message brings: the saved report's line, and on the split setup's cards the
+/// keyboards' access (the app reads it from the host when „Dalej” is pressed) with the pads that joined. For the
+/// example and the layout tests, after the state's messages.
+pub fn showcase_finish(name: &str, state: &mut AppState) {
+    use pgl_core::split::seats::Access;
+    if let Some(modal) = long_dialog(name, state.lang) {
+        state.open_modal(modal);
+        return;
+    }
+    if name == "diagnostics-report" {
+        state.report_written(Ok(std::path::Path::new(SHOWCASE_REPORT)));
+    }
+    let (access, failed, pads) = match name {
+        "split-lobby" => (Access::OneKeyboard, false, 2),
+        "split-lobby-four" => (Access::OneKeyboard, false, 4),
+        "split-lobby-allow" => (Access::Missing, false, 1),
+        "split-lobby-allow-failed" => (Access::Missing, true, 1),
+        "split-lobby-keys" => (Access::Ready, false, 1),
+        _ => return,
+    };
+    // No pad of the host's: an event node joins as it is.
+    state.demo = true;
+    state.sys_input = std::path::PathBuf::from("/nonexistent/pgl-showcase-input");
+    if let Some(setup) = &mut state.split_setup {
+        setup.keyboard_offered = true;
+        setup.access = access;
+        setup.allow_failed = failed;
+    }
+    for pad in 0..pads {
+        state.update(Msg::Pad(crate::input::PadEvent::NavOf(
+            format!("/dev/input/event{}", 7 + pad),
+            crate::input::NavInput::Accept,
+        )));
+    }
+}
+
+/// The dialogs with long synthetic content (Home's showcase names them, `showcase_finish` opens them): every dialog stays inside the
+/// window's safe area with its title and answers in place, and its text scrolls.
+pub const LONG_DIALOGS: [&str; 5] = [
+    "dialog-long-missing",
+    "dialog-long-mods",
+    "dialog-long-plan",
+    "dialog-long-remove",
+    "dialog-long-info",
+];
+
+/// Dialog `name` of [`LONG_DIALOGS`] in `lang`; `None` for any other name.
+pub fn long_dialog(name: &str, lang: crate::i18n::Lang) -> Option<crate::state::Modal> {
+    use crate::library::{Confirm, ContentKind, ModPlan, PlanLine, RemoveInfo, Text};
+    use crate::state::{Modal, ModsBlock};
+    let names = |n: usize, what: &str| -> Vec<String> {
+        (1..=n)
+            .map(|i| format!("{what} {i} z bardzo długą nazwą projektu"))
+            .collect()
+    };
+    let line = |name: String, dependency: bool| PlanLine {
+        name,
+        version: "1.2.3+mc26.3-fabric".into(),
+        dependency,
+    };
+    Some(match name {
+        "dialog-long-missing" => Modal::Missing(pgl_core::preflight::Component::ALL.to_vec()),
+        "dialog-long-mods" => Modal::Mods(ModsBlock {
+            instance: "main".into(),
+            findings: vec![pgl_core::modcheck::Finding::Game {
+                by: pgl_core::modcheck::Side {
+                    id: "sodium".into(),
+                    name: "Sodium".into(),
+                    version: "0.9.3".into(),
+                    file: Some("sodium-0.9.3.jar".into()),
+                },
+                part: pgl_core::modcheck::GamePart::Loader,
+                predicate: ">=0.20.0".into(),
+                have: "0.19.5".into(),
+            }],
+            fixes: Some(Vec::new()),
+            notes: (1..=14)
+                .map(|i| Text {
+                    pl: format!(
+                        "Mod {i} z bardzo długą nazwą chce innej wersji Fabric Loadera niż mod {}.",
+                        i + 1
+                    ),
+                    en: format!(
+                        "Mod {i} with a very long name wants another Fabric Loader than mod {}.",
+                        i + 1
+                    ),
+                })
+                .collect(),
+        }),
+        "dialog-long-plan" => Modal::Library(Confirm::Install(ModPlan {
+            token: 1,
+            name: "Paczka z bardzo wieloma modami".into(),
+            kind: ContentKind::Mod,
+            items: (names(36, "Mod").into_iter().enumerate())
+                .map(|(i, n)| line(n, i % 3 == 1))
+                .collect(),
+            already: names(8, "Biblioteka"),
+            problems: Vec::new(),
+            offer: None,
+        })),
+        "dialog-long-remove" => Modal::Library(Confirm::RemoveMod(RemoveInfo {
+            id: "core.jar".into(),
+            name: "Biblioteka rdzeniowa".into(),
+            needed_by: Vec::new(),
+            orphans: names(24, "Zależność"),
+        })),
+        "dialog-long-info" => Modal::Info(
+            match lang {
+                crate::i18n::Lang::Pl => LONG_NOTES_PL,
+                crate::i18n::Lang::En => LONG_NOTES_EN,
+            }
+            .replace(". ", ".\n"),
+        ),
+        _ => return None,
+    })
+}
+
 pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
     use crate::update::Event as UpdateEvent;
     let update = Msg::Update;
@@ -223,8 +367,9 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
         event(BackendEvent::Instance(showcase_config(), host, java))
     };
     // Home → Ustawienia, as a player gets there.
-    let settings = || vec![nav(Dir::Down), accept()];
-    let konto = || vec![nav(Dir::Down), accept(), accept()];
+    let settings = || vec![nav(Dir::Down), nav(Dir::Right), accept()];
+    // Konto from Graj's button under the tile (the accounts list; Ustawienia's first row opens the same screen).
+    let konto = || vec![nav(Dir::Down), accept()];
     let join = |parts: Vec<Vec<Msg>>| parts.into_iter().flatten().collect::<Vec<_>>();
     // The Library knows the games (as in the app, from the backend's first target): Zaawansowane's title names the
     // one its settings are about.
@@ -296,16 +441,6 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
                 advanced(ids::ADV_HEAP),
                 vec![nav(Dir::Left), nav(Dir::Left), nav(Dir::Left)],
             ),
-        ),
-        ("advanced-gamescope", advanced(ids::ADV_GAMESCOPE)),
-        ("advanced-gamescope-size", advanced(ids::ADV_GAMESCOPE_SIZE)),
-        (
-            "advanced-gamescope-refresh",
-            advanced(ids::ADV_GAMESCOPE_REFRESH),
-        ),
-        (
-            "advanced-gamescope-filter",
-            advanced(ids::ADV_GAMESCOPE_FILTER),
         ),
         ("advanced-gamemode", advanced(ids::ADV_GAMEMODE)),
         (
@@ -431,14 +566,6 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
             ),
         ),
         (
-            "advanced-no-gamescope",
-            advanced_on(
-                HostInfo::from_sources(|_| None, |_| None, |_| None),
-                Some(java()),
-                ids::ADV_HEAP,
-            ),
-        ),
-        (
             "advanced-no-gamemode",
             advanced_on(
                 HostInfo::from_sources(|_| None, |_| None, |_| None),
@@ -513,8 +640,8 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
             with(
                 advanced(ids::ADV_VERSION),
                 vec![event(BackendEvent::Warnings(vec![
-                    LaunchWarning::NestedGamescopeSkipped,
-                    LaunchWarning::GamescopeMissing,
+                    LaunchWarning::OptionLeftOut,
+                    LaunchWarning::WrapperMissing,
                 ]))],
             ),
         ),
@@ -542,6 +669,12 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
         ),
         // Konto from Ustawienia (its first row), as a player gets there.
         ("account-in", konto()),
+        // The same screen opened from Ustawienia's row.
+        ("account-from-settings", {
+            let mut steps = settings();
+            steps.push(accept());
+            steps
+        }),
         ("account-out", with(signed_out(), konto())),
         (
             // Konto opens on „Dodaj konto”; the primary's „Usuń” is the row above.
@@ -549,7 +682,7 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
             with(konto(), vec![nav(Dir::Up), accept()]),
         ),
         (
-            // Home's Profil tab with the name-change line focused, its QR code shown (A on it).
+            // Home's Profil with the name card's code in its dialog (A on „Pokaż kod QR”).
             "profile-name-qr",
             vec![
                 Msg::Pointer {
@@ -576,7 +709,47 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
             ),
         ),
         (
-            // Profil's linking method with its QR code shown (A on its row).
+            // Profil of an account that wears a cape (the card's figure wears it), the focus on „Wyloguj”.
+            "profile-capes",
+            vec![
+                Msg::Backend(BackendEvent::Capes(Some(showcase_capes(5, Some(0))))),
+                Msg::Pointer {
+                    id: ids::home_tab(crate::state::HomeTab::Profile.index()),
+                    click: true,
+                },
+                nav(Dir::Down),
+            ],
+        ),
+        (
+            // Profil's right column reached with Right: from „Wyloguj” over „Skórka” and „Konta” to the linking
+            // card's first button.
+            "profile-right",
+            vec![
+                Msg::Pointer {
+                    id: ids::home_tab(crate::state::HomeTab::Profile.index()),
+                    click: true,
+                },
+                nav(Dir::Down),
+                nav(Dir::Right),
+                nav(Dir::Right),
+                nav(Dir::Right),
+            ],
+        ),
+        (
+            // „Konta” on Profil's card (the accounts list), focused.
+            "profile-accounts",
+            vec![
+                Msg::Pointer {
+                    id: ids::home_tab(crate::state::HomeTab::Profile.index()),
+                    click: true,
+                },
+                nav(Dir::Down),
+                nav(Dir::Right),
+                nav(Dir::Right),
+            ],
+        ),
+        (
+            // Profil's linking method with its code in its dialog (A on its button).
             "profile-link-qr",
             vec![
                 Msg::Pointer {
@@ -603,7 +776,6 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
                 ])),
                 nav(Dir::Down),
                 accept(),
-                accept(),
             ],
         ),
         (
@@ -619,7 +791,6 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
                     },
                 ])),
                 nav(Dir::Down),
-                accept(),
                 accept(),
             ],
         ),
@@ -694,21 +865,22 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
                 ]),
             ),
         ),
-        // A Flatpak in Steam's Gaming Mode: the system installs it, nothing to press.
+        // A Flatpak's „Aktualizuj” the portal did not deploy (Gaming Mode cannot ask its one-time question): the way
+        // on, at once, over Home where the offer was taken.
         (
-            "updates-by-system",
-            with(
-                settings(),
-                vec![
-                    update(UpdateEvent::Kind {
-                        kind: pgl_update::InstallKind::Flatpak,
-                        channel: pgl_update::Channel::Stable,
-                    }),
-                    update(UpdateEvent::BySystem),
-                    update(offer()),
-                    click(ids::OPEN_UPDATES),
-                ],
-            ),
+            "update-portal-refused",
+            vec![
+                update(UpdateEvent::Kind {
+                    kind: pgl_update::InstallKind::Flatpak,
+                    channel: pgl_update::Channel::Stable,
+                }),
+                update(offer()),
+                Msg::Nav(NavInput::Accept),
+                update(UpdateEvent::Failed {
+                    fail: crate::update::Fail::Portal,
+                    manual: true,
+                }),
+            ],
         ),
         (
             "updates-unmanaged",
@@ -718,6 +890,19 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
         (
             "update-offer",
             join(vec![own_install(), vec![update(offer())]]),
+        ),
+        // The same with a long note (a real release's): the panel stays inside the window, the notes scroll.
+        (
+            "update-offer-long",
+            join(vec![
+                own_install(),
+                vec![update(UpdateEvent::Available {
+                    version: OFFER_VERSION.into(),
+                    changelog_pl: LONG_NOTES_PL.into(),
+                    changelog_en: LONG_NOTES_EN.into(),
+                    size: 61_000_000,
+                })],
+            ]),
         ),
         (
             "update-ready",
@@ -802,7 +987,9 @@ mod tests {
             assert_eq!(state.screen(), screen, "{name}");
             assert_eq!(
                 state.modal().is_some(),
-                name.starts_with("confirm") || name.starts_with("update-"),
+                name.starts_with("confirm")
+                    || name.starts_with("update-")
+                    || (name.starts_with("profile-") && name.ends_with("-qr")),
                 "{name}"
             );
         }
@@ -818,8 +1005,6 @@ mod tests {
             reach("advanced-heap-changed").tuning.unwrap().java_heap_mb,
             Some(6656)
         );
-        assert!(!reach("advanced-gaming-mode").is_available(ids::ADV_GAMESCOPE));
-        assert!(!reach("advanced-no-gamescope").is_available(ids::ADV_GAMESCOPE_SIZE));
         assert!(!reach("advanced-java-none").is_available(ids::ADV_JAVA));
         assert!(reach("advanced-java-checking").java_check);
         assert_eq!(

@@ -4,7 +4,7 @@
       "Max Henkel"
     ],
     "breaks": {
-      "fabric-api": "<0.169.2+26.4"
+      "fabric-api": "<0.169.5+26.4.1"
     },
     "contact": {
       "discord": "https://discord.gg/4dH2zwTmyX",
@@ -46,7 +46,7 @@
     "depends": {
       "fabricloader": ">=0.20.1",
       "java": ">=25",
-      "minecraft": "26.4"
+      "minecraft": "26.4.x"
     },
     "description": "A working voice chat in Minecraft!",
     "entrypoints": {
@@ -58,6 +58,9 @@
       ],
       "modmenu": [
         "de.maxhenkel.voicechat.integration.ModMenu"
+      ],
+      "viafabric:via_api_initialized": [
+        "de.maxhenkel.voicechat.integration.ViaVersionCompatibility::onViaInitialized"
       ]
     },
     "environment": "*",
@@ -65,28 +68,31 @@
     "id": "voicechat",
     "jars": [
       {
-        "file": "META-INF/jars/fabric-api-base-2.1.2+59cb0b3ba2.jar"
+        "file": "META-INF/jars/fabric-api-base-2.1.2+59cb0b3b6b.jar"
       },
       {
-        "file": "META-INF/jars/fabric-command-api-v2-4.0.4+0d7d78eda2.jar"
+        "file": "META-INF/jars/fabric-command-api-v2-4.0.5+327018c56b.jar"
       },
       {
-        "file": "META-INF/jars/fabric-key-mapping-api-v1-2.1.4+43822102a2.jar"
+        "file": "META-INF/jars/fabric-key-mapping-api-v1-2.1.4+438221026b.jar"
       },
       {
-        "file": "META-INF/jars/fabric-lifecycle-events-v1-4.1.15+766e951ba2.jar"
+        "file": "META-INF/jars/fabric-lifecycle-events-v1-4.1.15+766e951b6b.jar"
       },
       {
-        "file": "META-INF/jars/fabric-networking-api-v1-6.4.8+766e951ba2.jar"
+        "file": "META-INF/jars/fabric-networking-api-v1-6.4.10+204f39456b.jar"
       },
       {
-        "file": "META-INF/jars/fabric-permission-api-v1-2.0.5+80c3ccf7a2.jar"
+        "file": "META-INF/jars/fabric-permission-api-v1-2.0.6+25a25de16b.jar"
       },
       {
-        "file": "META-INF/jars/fabric-rendering-v1-30.0.3+766e951ba2.jar"
+        "file": "META-INF/jars/fabric-rendering-v1-30.0.3+766e951b6b.jar"
       },
       {
-        "file": "META-INF/jars/fabric-resource-loader-v1-3.1.8+3a278143a2.jar"
+        "file": "META-INF/jars/fabric-resource-loader-v1-3.1.8+3a2781436b.jar"
+      },
+      {
+        "file": "META-INF/jars/fabric-screen-api-v1-6.0.8+766e951b6b.jar"
       },
       {
         "file": "META-INF/jars/voicechat-api-2.6.27.jar"
@@ -99,15 +105,15 @@
     "name": "Simple Voice Chat",
     "schemaVersion": 1,
     "suggests": {
-      "cloth-config2": ">=26.3.161",
+      "cloth-config2": ">=26.4.173",
       "fabric-permissions-api-v0": "*",
-      "modmenu": ">=22.0.0-beta.2",
+      "modmenu": ">=22.0.0-rc.1",
       "viaversion": ">=5.8.0"
     },
-    "version": "2.6.27+26.4"
+    "version": "2.6.28+26.4.1"
   },
   "nested": {
-    "META-INF/jars/fabric-api-base-2.1.2+59cb0b3ba2.jar": {
+    "META-INF/jars/fabric-api-base-2.1.2+59cb0b3b6b.jar": {
       "fabric.mod.json": {
         "authors": [
           "FabricMC"
@@ -131,10 +137,10 @@
         "license": "Apache-2.0",
         "name": "Fabric API Base",
         "schemaVersion": 1,
-        "version": "2.1.2+59cb0b3ba2"
+        "version": "2.1.2+59cb0b3b6b"
       }
     },
-    "META-INF/jars/fabric-command-api-v2-4.0.4+0d7d78eda2.jar": {
+    "META-INF/jars/fabric-command-api-v2-4.0.5+327018c56b.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-command-api-v2.classtweaker",
         "authors": [
@@ -168,10 +174,10 @@
         ],
         "name": "Fabric Command API (v2)",
         "schemaVersion": 1,
-        "version": "4.0.4+0d7d78eda2"
+        "version": "4.0.5+327018c56b"
       }
     },
-    "META-INF/jars/fabric-key-mapping-api-v1-2.1.4+43822102a2.jar": {
+    "META-INF/jars/fabric-key-mapping-api-v1-2.1.4+438221026b.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-key-mapping-api-v1.classtweaker",
         "authors": [
@@ -206,10 +212,10 @@
         ],
         "name": "Fabric Key Mapping API (v1)",
         "schemaVersion": 1,
-        "version": "2.1.4+43822102a2"
+        "version": "2.1.4+438221026b"
       }
     },
-    "META-INF/jars/fabric-lifecycle-events-v1-4.1.15+766e951ba2.jar": {
+    "META-INF/jars/fabric-lifecycle-events-v1-4.1.15+766e951b6b.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-lifecycle-events-v1.classtweaker",
         "authors": [
@@ -250,10 +256,10 @@
         ],
         "name": "Fabric Lifecycle Events (v1)",
         "schemaVersion": 1,
-        "version": "4.1.15+766e951ba2"
+        "version": "4.1.15+766e951b6b"
       }
     },
-    "META-INF/jars/fabric-networking-api-v1-6.4.8+766e951ba2.jar": {
+    "META-INF/jars/fabric-networking-api-v1-6.4.10+204f39456b.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-networking-api-v1.classtweaker",
         "authors": [
@@ -295,10 +301,10 @@
         ],
         "name": "Fabric Networking API (v1)",
         "schemaVersion": 1,
-        "version": "6.4.8+766e951ba2"
+        "version": "6.4.10+204f39456b"
       }
     },
-    "META-INF/jars/fabric-permission-api-v1-2.0.5+80c3ccf7a2.jar": {
+    "META-INF/jars/fabric-permission-api-v1-2.0.6+25a25de16b.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-permission-api-v1.classtweaker",
         "authors": [
@@ -331,10 +337,10 @@
         ],
         "name": "Fabric Permission API (v1)",
         "schemaVersion": 1,
-        "version": "2.0.5+80c3ccf7a2"
+        "version": "2.0.6+25a25de16b"
       }
     },
-    "META-INF/jars/fabric-rendering-v1-30.0.3+766e951ba2.jar": {
+    "META-INF/jars/fabric-rendering-v1-30.0.3+766e951b6b.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-rendering-v1.classtweaker",
         "authors": [
@@ -369,10 +375,10 @@
         ],
         "name": "Fabric Rendering (v1)",
         "schemaVersion": 1,
-        "version": "30.0.3+766e951ba2"
+        "version": "30.0.3+766e951b6b"
       }
     },
-    "META-INF/jars/fabric-resource-loader-v1-3.1.8+3a278143a2.jar": {
+    "META-INF/jars/fabric-resource-loader-v1-3.1.8+3a2781436b.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-resource-loader-v1.classtweaker",
         "authors": [
@@ -404,7 +410,38 @@
         ],
         "name": "Fabric Resource Loader (v1)",
         "schemaVersion": 1,
-        "version": "3.1.8+3a278143a2"
+        "version": "3.1.8+3a2781436b"
+      }
+    },
+    "META-INF/jars/fabric-screen-api-v1-6.0.8+766e951b6b.jar": {
+      "fabric.mod.json": {
+        "authors": [
+          "FabricMC"
+        ],
+        "contact": {
+          "homepage": "https://fabricmc.net",
+          "irc": "irc://irc.esper.net:6667/fabric",
+          "issues": "https://github.com/FabricMC/fabric/issues",
+          "sources": "https://github.com/FabricMC/fabric"
+        },
+        "custom": {
+          "fabric-api:module-lifecycle": "stable"
+        },
+        "depends": {
+          "fabric-api-base": "*",
+          "fabricloader": ">=0.20.0"
+        },
+        "description": "Adds screen related hooks.",
+        "environment": "client",
+        "icon": "assets/fabric-screen-api-v1/icon.png",
+        "id": "fabric-screen-api-v1",
+        "license": "Apache-2.0",
+        "mixins": [
+          "fabric-screen-api-v1.mixins.json"
+        ],
+        "name": "Fabric Screen API (v1)",
+        "schemaVersion": 1,
+        "version": "6.0.8+766e951b6b"
       }
     },
     "META-INF/jars/voicechat-api-2.6.27.jar": {

@@ -1,6 +1,6 @@
 //! The installer's and the uninstaller's start: what is installed, where things go, then the window or, with
 //! `--silent`, the work straight away. A GUI-subsystem program has no console: the result is the exit code and a line
-//! in `%TEMP%\playergency-setup.log`.
+//! in `%TEMP%\playergency-setup.log` (removed again by an uninstall that leaves nothing else behind).
 //!
 //! Exit codes: 0 done, 1 failed, 2 bad arguments, 3 the launcher is running, 4 a newer version is installed, 5 not an
 //! install folder.
@@ -18,9 +18,13 @@ use super::sys;
 use super::ui::{self, Kind, Screen};
 use crate::i18n::Lang;
 
+fn log_path() -> PathBuf {
+    std::env::temp_dir().join("playergency-setup.log")
+}
+
 /// The installer's log, beside the other temporary files.
 pub fn log(line: &str) {
-    let path = std::env::temp_dir().join("playergency-setup.log");
+    let path = log_path();
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -123,9 +127,19 @@ pub fn do_job(job: Job, progress: &mut dyn FnMut(Step, f32)) -> Result<Outcome, 
                 progress,
             )?;
             log(&format!("uninstall done: {r:?}"));
+            // The player asked for everything to go: the log goes too (a first-time player found it left in %TEMP%).
+            if removes_log(&r) {
+                let _ = std::fs::remove_file(log_path());
+            }
             Ok(Outcome::Removed(r))
         }
     }
+}
+
+/// Whether an uninstall left nothing of ours, so its log goes too: the program's folder and the data are gone. A kept
+/// data folder (the default) or a folder that could not go keeps the log for whoever looks into why.
+fn removes_log(r: &Removed) -> bool {
+    r.folder && r.data
 }
 
 fn same(a: &Path, b: &Path) -> bool {
@@ -241,6 +255,19 @@ fn setup(a: SetupArgs) -> ExitCode {
     ));
     if let Some(name) = a.preview.as_deref() {
         return preview(Kind::Setup(ctx), name);
+    }
+    // An older test install still in production's place: it moves itself at its next start; until then neither
+    // build installs (production would take its data over, the test build would make a second install).
+    if let Some(dir) =
+        sys::entry_dir(plan::STABLE_UNINSTALL_KEY).filter(|d| plan::is_old_test_install(d))
+    {
+        let why = format!("{}: {}", plan::OLD_TEST_INSTALL, dir.display());
+        log(&format!("refused: {why}"));
+        if !a.silent {
+            ui::run(Kind::Setup(ctx), Screen::Failed(why), false, None);
+            return ExitCode::SUCCESS;
+        }
+        return ExitCode::from(6);
     }
     if !a.silent {
         ui::run(Kind::Setup(ctx), Screen::Welcome, false, None);
@@ -428,4 +455,19 @@ fn preview(kind: Kind, name: &str) -> ExitCode {
     };
     ui::run(kind, screen, true, progress);
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The log goes only with everything else: a kept data folder or a folder that stayed keeps it.
+    #[test]
+    fn only_a_full_uninstall_removes_the_log() {
+        let r = |folder, data| Removed { folder, data };
+        assert!(removes_log(&r(true, true)));
+        assert!(!removes_log(&r(true, false)));
+        assert!(!removes_log(&r(false, true)));
+        assert!(!removes_log(&r(false, false)));
+    }
 }

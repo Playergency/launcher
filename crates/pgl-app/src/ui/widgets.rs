@@ -92,6 +92,8 @@ pub fn icon(data: &'static str, colour: u32) -> Svg {
 /// colour, or a quiet outline at rest) and the two fills. For a screen's own large item (the
 /// Home tile); everything else uses the widgets below.
 pub fn control(id: FocusId, focused: bool, name: SharedString) -> Stateful<Div> {
+    #[cfg(test)]
+    BUILT.with(|built| built.borrow_mut().push(id));
     div()
         .id(ElementId::NamedInteger(id.name.into(), u64::from(id.index)))
         .debug_selector(move || selector(id))
@@ -107,6 +109,21 @@ pub fn control(id: FocusId, focused: bool, name: SharedString) -> Stateful<Div> 
         .bg(rgb(if focused { theme::FOCUS } else { theme::RAISE }))
         .cursor_pointer()
         .children(focused.then(|| focus_ring(theme::BRAND_HI)))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Every control built since the last [`take_built`]: a layout test asks where each one was drawn.
+    static BUILT: std::cell::RefCell<Vec<FocusId>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The controls built since the last call (those of the frames drawn in between), each once.
+#[cfg(test)]
+pub fn take_built() -> Vec<FocusId> {
+    let mut ids = BUILT.with(|built| std::mem::take(&mut *built.borrow_mut()));
+    ids.sort_by_key(|id| (id.name, id.index));
+    ids.dedup();
+    ids
 }
 
 /// The debug selector of [`focus_ring`].
@@ -216,6 +233,8 @@ pub struct RowText {
     pub marks: Option<Marks>,
     /// The parts of `help` in a colour of their own (a loader, a count, a status), byte ranges of it.
     pub help_tones: Vec<(std::ops::Range<usize>, Tone)>,
+    /// A row in a window narrower than the grid: an arrows' value keeps less room for itself, so the name is whole.
+    pub compact: bool,
 }
 
 /// A text in parts, each with its [`Tone`]: a row's explanation („Fabric · 15 modów · wczoraj”, the loader and the count
@@ -363,7 +382,14 @@ impl RowText {
             locked: false,
             marks: None,
             help_tones: Vec::new(),
+            compact: false,
         }
+    }
+
+    /// Draws the row for a window narrower than the grid (see [`RowText::compact`]).
+    pub fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
+        self
     }
 
     /// Adds the support icons drawn after the value (see [`Marks`]).
@@ -508,16 +534,17 @@ fn row_with(
                 .child(
                     // The name is as wide as its text (its debug selector is the row's plus
                     // `-label`), so a layout test can tell which language it is in.
-                    // Cut with an ellipsis rather than run under the value in a narrow window.
-                    div().flex().min_w_0().child(
-                        div()
+                    // Cut with an ellipsis rather than run under the value in a narrow window; a compact row's
+                    // name goes on to a second line instead.
+                    div().flex().min_w_0().child({
+                        let name = div()
                             .debug_selector(move || format!("{}-label", selector(id)))
-                            .min_w_0()
-                            .truncate()
-                            .text(theme::LABEL)
+                            .min_w_0();
+                        let name = if text.compact { name } else { name.truncate() };
+                        name.text(theme::LABEL)
                             .text_color(rgb(name_colour))
-                            .child(text.label),
-                    ),
+                            .child(text.label)
+                    }),
                 )
                 // The explanation says why the row is unavailable: dimmed with the row, and
                 // still at a contrast that reads.
@@ -764,7 +791,7 @@ fn arrows(
         .child(arrow(CHEVRON_LEFT, less))
         .child(
             value_text(shown.clone(), !text.dimmed())
-                .min_w(space(24))
+                .min_w(if text.compact { space(16) } else { space(24) })
                 .flex()
                 .justify_center(),
         )
@@ -1017,7 +1044,9 @@ pub fn scroll_to_fraction(handle: &gpui::ScrollHandle, y: gpui::Pixels) {
 /// A switch as a third of a row (Ustawienia's three support switches): its icon, its name on one
 /// line and the track, nothing below them, so three share the width of one row. `spoken` is what a screen reader
 /// hears after the name (where it stands, and the help or the reason it is unavailable); `available` false dims
-/// the name and the track.
+/// the name and the track. `compact` (a window narrower than the grid): a name longer than its room goes on to a
+/// second line instead of being cut.
+#[allow(clippy::too_many_arguments)]
 pub fn switch_tile(
     id: FocusId,
     focused: bool,
@@ -1026,8 +1055,15 @@ pub fn switch_tile(
     on: bool,
     available: bool,
     lead: gpui::AnyElement,
+    compact: bool,
 ) -> Stateful<Div> {
     let (name_colour, _) = row_colours(available);
+    let name = div()
+        .debug_selector(move || format!("{}-label", selector(id)))
+        .min_w_0()
+        .text(theme::LABEL)
+        .text_color(rgb(name_colour));
+    let name = if compact { name } else { name.truncate() };
     let control = control(id, focused, format!("{label}: {spoken}").into());
     let control = if available {
         control
@@ -1042,14 +1078,8 @@ pub fn switch_tile(
         .py(space(3))
         .child(lead)
         .child(
-            div()
-                .debug_selector(move || format!("{}-label", selector(id)))
-                .flex_1()
-                .min_w_0()
-                .text(theme::LABEL)
-                .text_color(rgb(name_colour))
-                .truncate()
-                .child(label),
+            // The name is as wide as its text (as an option row's), so a layout test can tell when it is cut.
+            div().flex_1().min_w_0().flex().child(name.child(label)),
         )
         .child(switch_track(on && available, available))
 }
@@ -1422,31 +1452,31 @@ pub fn message(kind: Notice, text: impl Into<SharedString>) -> Div {
         )
 }
 
-/// The debug selectors of a [`dialog`]'s heading and text.
+/// The debug selectors of a [`dialog_lines`]'s heading and text.
 pub const DIALOG_TITLE: &str = "dialog-title";
 pub const DIALOG_TEXT: &str = "dialog-text";
 
-/// The content of a message over the screen: the icon hangs at the left; the heading (what
-/// happened, when the message has one), the text and the row of `answers` share one left
-/// edge beside it. The answers stand left-aligned in the order given (the focus layer's rule
-/// for a row), the one the focus starts on first.
-pub fn dialog(
-    kind: Notice,
-    title: Option<SharedString>,
-    text: impl Into<SharedString>,
-    answers: Vec<Stateful<Div>>,
-) -> Div {
-    dialog_lines(kind, title, vec![text.into()], vec![answers])
-}
-
-/// [`dialog`] with its text as paragraphs, one under the other (a list of what is missing, each with its fix),
-/// and its answers in rows: each row of the focus layer on its own line, so Left and Right walk what stands side by
-/// side and Up and Down go between lines (the pad's order follows the drawn layout).
+/// The content of a message over the screen: the icon hangs at the left; the heading (what happened, when the
+/// message has one), the text and the answers share one left edge beside it. The text comes as paragraphs, one under
+/// the other (a list of what is missing, each with its fix), and the answers in rows: each row of the focus layer on
+/// its own line, left-aligned in the order given (the one the focus starts on first), so Left and Right walk what
+/// stands side by side and Up and Down go between lines (the pad's order follows the drawn layout).
+///
+/// The returned element is the dialog's panel itself (the caller gives it its width, padding and look, and a
+/// `max_h_full` inside the window's safe area): the heading and the answers keep their height, and only the text
+/// gives way – it scrolls in `scroll` (the wheel, the scrollbar `bar`, and the pad's and the keys' Up and Down
+/// through the reducer), as the update dialog's notes do. Text that fits is simply shown whole. `compact` (a window
+/// narrower than the grid) packs the answers closer under the text, which is left more room.
+#[allow(clippy::too_many_arguments)]
 pub fn dialog_lines(
     kind: Notice,
     title: Option<SharedString>,
     lines: Vec<SharedString>,
     answers: Vec<Vec<Stateful<Div>>>,
+    scroll: &gpui::ScrollHandle,
+    bar: Option<Div>,
+    strip_rem: f32,
+    compact: bool,
 ) -> Div {
     let (data, colour) = notice_icon(kind);
     // The icon sits on the middle of the first line, whichever style that line has.
@@ -1456,44 +1486,75 @@ pub fn dialog_lines(
         theme::BODY
     };
     let nudge = (first.size * first.line - 1.5) / 2.0;
+    let has_text = lines.iter().any(|l| !l.is_empty());
+    // The scroll area is a flex item itself (a percentage height of a panel whose height is only a maximum would
+    // resolve to the whole text), as the update dialog's notes are.
+    let text = div()
+        .relative()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .pr(rems(if bar.is_some() { strip_rem } else { 0. }))
+        .child(
+            div()
+                .id("dialog-text")
+                .debug_selector(|| DIALOG_TEXT.into())
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scroll()
+                .track_scroll(scroll)
+                .text(theme::BODY)
+                .text_color(rgb(theme::INK))
+                .flex()
+                .flex_col()
+                .gap(space(2))
+                .children(lines.into_iter().map(|line| div().child(line))),
+        )
+        .children(bar);
     div()
         .flex()
         .items_start()
         .gap(space(3))
-        .child(icon(data, colour).mt(rems(nudge)))
+        .child(icon(data, colour).flex_none().mt(rems(nudge)))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
+                .h_full()
+                .min_h_0()
                 .flex()
                 .flex_col()
-                .child(div().children(title.map(|title| {
+                .children(title.map(|title| {
                     div()
                         .debug_selector(|| DIALOG_TITLE.into())
+                        .flex_none()
                         .pb(space(2))
                         .text(theme::HEADING)
                         .text_color(rgb(theme::INK))
                         .child(title)
-                })))
+                }))
+                .children(has_text.then_some(text))
                 .child(
                     div()
-                        .debug_selector(|| DIALOG_TEXT.into())
-                        .text(theme::BODY)
-                        .text_color(rgb(theme::INK))
+                        .debug_selector(|| DIALOG_ANSWERS.into())
+                        .flex_none()
                         .flex()
                         .flex_col()
-                        .gap(space(2))
-                        .children(lines.into_iter().map(|line| div().child(line))),
-                )
-                .child(
-                    div().flex().flex_col().gap(space(4)).pt(space(6)).children(
-                        answers
-                            .into_iter()
-                            .map(|row| div().flex().flex_wrap().gap(space(4)).children(row)),
-                    ),
+                        .gap(if compact { space(2) } else { space(4) })
+                        .pt(if compact { space(3) } else { space(6) })
+                        .children(answers.into_iter().map(|row| {
+                            let gap = if compact { space(2) } else { space(4) };
+                            div().flex().flex_wrap().gap(gap).children(row)
+                        })),
                 ),
         )
 }
+
+/// The debug selector of a [`dialog_lines`]'s answers (all their rows).
+pub const DIALOG_ANSWERS: &str = "dialog-answers";
 
 /// The line that says a list goes on beyond what is shown: `text` ("Jeszcze 2 poniżej") and
 /// an arrow the way the rest is (`down`, else up). One look wherever rows are left out.
@@ -1837,6 +1898,7 @@ mod tests {
                 locked: false,
                 marks: None,
                 help_tones: Vec::new(),
+                compact: false,
             }
         );
         assert!(RowText::new("a").is_available());
@@ -2094,7 +2156,7 @@ mod tests {
         test_host::run(|cx| {
             for (kind, text) in [
                 (Notice::Error, Str::ErrNetworkSignIn),
-                (Notice::Warning, Str::WarnGamescopeMissing),
+                (Notice::Warning, Str::WarnOptionLeftOut),
                 (Notice::Info, Str::Back),
             ] {
                 let cx = test_host::open(cx, size(px(1280.), px(800.)), 1.0, move || {
@@ -2121,7 +2183,7 @@ mod tests {
                 match text {
                     Str::ErrNetworkSignIn => assert!(lines.round() >= 3.0, "{lines}"),
                     // (At Home's 38 rem the warning is two lines: the shell's own test.)
-                    Str::WarnGamescopeMissing => assert!(lines.round() <= 3.0, "{lines}"),
+                    Str::WarnOptionLeftOut => assert!(lines.round() <= 3.0, "{lines}"),
                     _ => assert!(lines.round() <= 1.0, "{lines}"),
                 }
             }

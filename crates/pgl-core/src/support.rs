@@ -375,7 +375,7 @@ mod tests {
                 assert!(pad::has_module(id) && pad::moves_onto_fabric(id), "{id}");
                 assert!(instance::wants_fabric(&cfg(id, None)), "{id}");
             }
-            assert_eq!(pad::minecraft_wanted(), "26.3, 26.4");
+            assert_eq!(pad::minecraft_wanted(), "26.3, 26.4, 26.4.1");
             // What the modules can do as built stays readable where the build carries their jars (`all-jars`).
             if crate::pad::ALL_JARS {
                 assert_eq!(built("1.8.9"), s(true, true, true));
@@ -428,15 +428,15 @@ mod tests {
         });
     }
 
-    /// The table follows the list: 26.3 and 26.4 shipped with all three, the candidates "later", online play only
+    /// The table follows the list: 26.3, 26.4 and 26.4.1 shipped with all three, the candidates "later", online play only
     /// "considered"; Markdown and HTML say the same, the HTML escaped and without a script.
     #[test]
     fn the_support_table_is_generated_from_the_module_list() {
         let rows = crate::modules::scoped(false, table_rows);
         assert_eq!(rows, table_rows(), "the same in either scope");
         let yes = [Cell::Yes; 3];
-        assert_eq!(&rows[..2], &[("26.3", yes), ("26.4", yes)]);
-        for (v, cells) in &rows[2..] {
+        assert_eq!(&rows[..3], &[("26.3", yes), ("26.4", yes), ("26.4.1", yes)]);
+        for (v, cells) in &rows[3..] {
             let lan = if before_lan(v) {
                 Cell::Later
             } else {
@@ -446,7 +446,7 @@ mod tests {
         }
         assert_eq!(rows.len(), crate::modules::modules().len());
         let md = table_markdown(TableLang::En);
-        assert!(md.starts_with("| Minecraft | Gamepad | Split screen | LAN |\n|---|---|---|---|\n| 26.3 | Yes | Yes | Yes |\n| 26.4 | Yes | Yes | Yes |\n"), "{md}");
+        assert!(md.starts_with("| Minecraft | Gamepad | Split screen | LAN |\n|---|---|---|---|\n| 26.3 | Yes | Yes | Yes |\n| 26.4 | Yes | Yes | Yes |\n| 26.4.1 | Yes | Yes | Yes |\n"), "{md}");
         assert!(md.contains("| 1.8.9 | Later | Yes | Yes |"), "{md}");
         assert!(md.contains("| b1.7.3 | Later | Yes | Later |"), "{md}");
         assert!(
@@ -463,7 +463,7 @@ mod tests {
         assert!(!md.contains("CurseForge (considered)"));
         let pl = table_markdown(TableLang::Pl);
         assert!(
-            pl.contains("| 26.4 | Tak | Tak | Tak |")
+            pl.contains("| 26.4.1 | Tak | Tak | Tak |")
                 && pl.contains("(rozważane)")
                 && pl.contains("**W planach**"),
             "{pl}"

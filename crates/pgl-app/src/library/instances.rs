@@ -628,7 +628,8 @@ pub fn display_name(id: &str, pack: Option<&str>) -> Text {
 }
 
 /// The enabled mods in `mods`: `.jar` files, our own gamepad mod not counted (the launcher puts it
-/// in every game).
+/// in every game), nor a hidden file (the game does not load one; an update check's staged candidates,
+/// `.pgl-staging.…jar`, made a card say „32 mody” for 18 while the check ran).
 pub fn count_mods(mods: &Path) -> u32 {
     let Ok(entries) = std::fs::read_dir(mods) else {
         return 0;
@@ -639,6 +640,7 @@ pub fn count_mods(mods: &Path) -> u32 {
             let name = e.file_name();
             let name = name.to_string_lossy();
             name.ends_with(".jar")
+                && !name.starts_with('.')
                 && !name.starts_with(pgl_core::pad::PREFIX)
                 && e.file_type().is_ok_and(|t| t.is_file())
         })
@@ -1194,6 +1196,24 @@ impl InstanceStore for GameInstances {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cards_mod_count_is_the_jars_the_game_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let pad = format!("{}26.3.jar", pgl_core::pad::PREFIX);
+        for name in [
+            "sodium.jar",
+            "lithium.jar",
+            "off.jar.disabled",
+            ".pgl-staging.42.0.sodium-new.jar",
+            pad.as_str(),
+        ] {
+            std::fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        std::fs::create_dir(dir.path().join("folder.jar")).unwrap();
+        assert_eq!(count_mods(dir.path()), 2);
+        assert_eq!(count_mods(&dir.path().join("none")), 0);
+    }
     use crate::library::servers;
 
     fn dev_game(layout: &Layout, id: &str) -> PathBuf {

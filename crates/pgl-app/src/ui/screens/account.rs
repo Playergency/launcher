@@ -3,9 +3,8 @@
 //! first), „Ustaw jako główne” and „Usuń z tego urządzenia” – then „Dodaj konto”, Skórka and
 //! the way back. An account whose saved sign-in Microsoft refused keeps its card („logowanie
 //! wygasło”, „Zaloguj ponownie” first). Signed out, one card says so and the button signs in. Home's Profil tab shows
-//! the primary's card ([`card_body`]).
+//! the primary account ([`profile_body`]: its card with the skin's figure, the name card, the ways to link accounts).
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Div, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString, Stateful,
     Styled as _, div, rems, rgb,
@@ -89,71 +88,94 @@ pub fn name_qr() -> Option<&'static pgl_core::QrMatrix> {
     NAME_QR_MATRIX.as_ref()
 }
 
-/// The side of the name-change QR code, in rem (scaled with the UI): about 260 px on a 1080p TV, big enough to scan
-/// from a sofa (the 7.5 rem one beside the line was too small and stood outside the card).
+/// The side of a Profil QR code in its dialog, in rem (scaled with the UI): about 260 px on a 1080p TV, big enough to
+/// scan from a sofa.
 pub const NAME_QR_REM: f32 = 12.0;
-/// What stands above and under the name-change line's code in Profil's left column, in rem (the account card, the
-/// line, the paddings): the code takes at most the rest of the body.
-pub const NAME_QR_AROUND_REM: f32 = 23.5;
-/// The same for the linking section's code in the right column (its heading, the card's title, text, steps and
-/// buttons, the paddings), the taller of the two.
-pub const LINK_QR_AROUND_REM: f32 = 26.5;
-/// The least width of the address beside a QR code, in rem: narrower, it goes under the code. 13, not 16: at 1280×800
-/// the linking card's code (at least 4 px a module) and a 16 rem address did not fit side by side, and the address
-/// under the code made the panel taller than the body.
+/// The least width of the address beside a QR code, in rem: narrower, it goes under the code.
 pub const QR_ADDRESS_MIN_REM: f32 = 13.0;
-/// What of the window's width (rem) the linking card's code may not take in the two columns' layout, so its address
-/// stays beside it: the window less the card's panel is 50 rem (the margins, the left column, the gap, the card's
-/// padding), then the panel's padding (3), the gap beside the code (1.5), the address's least width and half a rem
-/// to spare.
-pub const LINK_QR_BESIDE_REM: f32 = 50.0 + 3.0 + 1.5 + QR_ADDRESS_MIN_REM + 0.5;
-
-/// A debug selector of the name-change card (the row, and under it the QR panel once asked).
-pub const NAME_CARD: &str = "account-name-card";
-/// A debug selector of the address under the hint, on one line.
+/// A debug selector of the address beside the code.
 pub const NAME_URL: &str = "account-name-url";
+/// A debug selector of Profil's name card.
+pub const NAME_CARD: &str = "account-name-card";
 
-/// Konto's name-change line (design „Name change – information only”): the rules in one plain line and, once asked
-/// (`shown`), the QR code of the page on minecraft.net INSIDE the same card (the card grows, as wide as the account
-/// cards above), with a short hint and the address on one line beside it. The launcher never
-/// changes the name itself; the focus stays on the row (its toggle). `line` is the focusable row (with its
-/// handlers); `module` the QR's module size; `address`: the code under the row with the hint and address (a short
-/// window has it beside the row, without them).
-pub fn name_line(
-    lang: Lang,
-    line: Stateful<Div>,
-    shown: bool,
-    module: gpui::Pixels,
-    address: bool,
-) -> Div {
-    qr_line(
-        lang,
-        line,
-        shown.then(name_qr).flatten(),
-        shown_name_url(),
-        module,
-        address,
-    )
+/// A Profil card under its column's heading: the outline and fill of every card of the page.
+fn section_card() -> Div {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(space(2))
+        .p(space(5))
+        .rounded(theme::radius())
+        .border(theme::thin())
+        .border_color(rgb(theme::LINE))
+        .bg(rgb(theme::SURFACE))
 }
 
-/// The QR code of `url` with, where there is room (`address`), a hint and the address beside it.
-fn qr_panel(
+/// A Profil column's heading, as Biblioteka's „Polecamy” and „Twoje gry”.
+fn section_heading(text: &'static str) -> Div {
+    div()
+        .flex_none()
+        .text(theme::HEADING)
+        .text_color(rgb(theme::INK))
+        .child(text)
+}
+
+/// Profil's name card (design „Name change – information only”): the rules in plain words and `button`, which shows
+/// the QR code of the page on minecraft.net in a dialog ([`qr_dialog`]). The launcher never changes the name itself.
+pub fn name_card(lang: Lang, button: Stateful<Div>) -> Div {
+    section_card()
+        .debug_selector(|| NAME_CARD.into())
+        .child(
+            div()
+                .text(theme::LABEL)
+                .text_color(rgb(theme::INK))
+                .child(t(lang, Str::AccountNameTitle)),
+        )
+        .child(
+            div()
+                .text(theme::BODY)
+                .text_color(rgb(theme::MUTED))
+                .child(t(lang, Str::AccountNameRules)),
+        )
+        .child(div().pt(space(1)).flex().child(button))
+}
+
+/// A debug selector of the QR dialog's panel.
+pub const QR_DIALOG: &str = "account-qr-dialog";
+
+/// A Profil QR code in its dialog: what it leads to as the heading, the code with the hint and the address beside
+/// it, and `close`. As tall as the code and no more, so it fits every window the page fits (the page itself never
+/// grows: a code that opened inside its card pushed what stood under it below the fold).
+pub fn qr_dialog(
     lang: Lang,
-    m: &pgl_core::QrMatrix,
+    title: SharedString,
+    matrix: &pgl_core::QrMatrix,
     url: &str,
     module: gpui::Pixels,
-    address: bool,
+    close: Stateful<Div>,
 ) -> Div {
     div()
-        .debug_selector(|| NAME_QR.into())
-        .when(address, |d| {
-            // Little under the address: the card's own padding follows (two of them left a band at the bottom, and
-            // the linking card with its code open ran past a 16:9 TV's body in English).
-            d.w_full().px(space(6)).pt(space(2)).pb(space(1))
-        })
-        .when(!address, |d| d.flex_none().p(space(2)))
+        .debug_selector(|| QR_DIALOG.into())
         .flex()
-        // The text goes under the code only where both do not fit side by side (the Deck's 640×360).
+        .flex_col()
+        .gap(space(5))
+        .child(
+            div()
+                .text(theme::HEADING)
+                .text_color(rgb(theme::INK))
+                .child(title),
+        )
+        .child(qr_panel(lang, matrix, url, module))
+        .child(div().flex().child(close))
+}
+
+/// The QR code of `url` with the hint and the address beside it (under it where both do not fit side by side).
+fn qr_panel(lang: Lang, m: &pgl_core::QrMatrix, url: &str, module: gpui::Pixels) -> Div {
+    div()
+        .debug_selector(|| NAME_QR.into())
+        .w_full()
+        .flex()
         .flex_wrap()
         .items_center()
         .gap(space(6))
@@ -162,7 +184,7 @@ fn qr_panel(
                 .flex_none()
                 .child(crate::ui::qr::qr_element(m, module)),
         )
-        .children(address.then(|| {
+        .child(
             div()
                 .flex_1()
                 .min_w(rems(QR_ADDRESS_MIN_REM))
@@ -176,8 +198,8 @@ fn qr_panel(
                         .child(t(lang, Str::AccountNameScan)),
                 )
                 .child(
-                    // The address breaks only after a slash, each piece whole, so it stays inside the card at any
-                    // width (a wide window's narrow left column ran „…/mygames” past the border, test.7).
+                    // The address breaks only after a slash, each piece whole, so it stays inside the panel at any
+                    // width.
                     div()
                         .debug_selector(|| NAME_URL.into())
                         .min_w_0()
@@ -192,8 +214,8 @@ fn qr_panel(
                                 .whitespace_nowrap()
                                 .child(SharedString::from(part.to_string()))
                         })),
-                )
-        }))
+                ),
+        )
 }
 
 /// An address cut after each slash (the slash stays with its piece): where it may break onto the next line.
@@ -204,35 +226,6 @@ pub fn url_parts(url: &str) -> Vec<&str> {
 /// The debug selector of the QR panel address's piece `i` ([`url_parts`]).
 pub fn url_part(i: usize) -> String {
     format!("{NAME_URL}-{i}")
-}
-
-/// The card of a focusable row with a QR code of `url` inside it once `matrix` is given (see [`name_line`]).
-fn qr_line(
-    lang: Lang,
-    line: Stateful<Div>,
-    matrix: Option<&pgl_core::QrMatrix>,
-    url: &str,
-    module: gpui::Pixels,
-    address: bool,
-) -> Div {
-    let panel = matrix.map(|m| qr_panel(lang, m, url, module, address));
-    let open = panel.is_some();
-    // One card: while the code is hidden only the row (as before); shown, the card around both, as the account cards.
-    // A window smaller than the grid has no height for the code under the row: beside it there.
-    div()
-        .debug_selector(|| NAME_CARD.into())
-        .w_full()
-        .flex()
-        // Under the row, whatever the window: Profil's column is narrow, and a code beside the row squeezed it.
-        .flex_col()
-        .when(open, |d| {
-            d.rounded(theme::radius())
-                .border(theme::thin())
-                .border_color(rgb(theme::LINE))
-                .bg(rgb(theme::SURFACE))
-        })
-        .child(div().flex_1().min_w_0().child(line))
-        .children(panel)
 }
 
 /// One way to link a Java and a Bedrock account: its name, when it applies, a few plain steps and the official page
@@ -272,94 +265,66 @@ pub const LINK_METHODS: &[LinkMethod] = &[LinkMethod {
 /// A debug selector of the linking section.
 pub const LINK_SECTION: &str = "account-link-section";
 
-/// One method's buttons: „Pokaż kod QR” (toggles its code) and, for a method with a server, „Dodaj serwer”.
+/// One method's buttons: „Pokaż kod QR” (its page's code in a dialog) and, for a method with a server, „Dodaj
+/// serwer”.
 pub struct LinkButtons {
-    pub toggle: Stateful<Div>,
+    pub show: Stateful<Div>,
     pub add_server: Option<Stateful<Div>>,
 }
 
-/// Profil's linking section: the heading, then each method as one card: its name and when it applies across the
-/// full width, its steps, one row of buttons and, once asked (`shown`), its QR code. `buttons[i]` is method `i`'s.
-pub fn link_section(
-    lang: Lang,
-    buttons: Vec<LinkButtons>,
-    shown: Option<usize>,
-    module: gpui::Pixels,
-    address: bool,
-) -> Div {
-    let heading = div()
-        .px(space(2))
-        .text(theme::LABEL)
-        .text_color(rgb(theme::INK))
-        .child(t(lang, Str::LinkHeading));
+/// The address of a linking method's page as a person reads it: without the `https://`.
+pub fn shown_link_url(method: &LinkMethod) -> &'static str {
+    method.url.strip_prefix("https://").unwrap_or(method.url)
+}
+
+/// Profil's linking cards: each method as one card: its name and when it applies, its steps and one row of
+/// buttons. `buttons[i]` is method `i`'s.
+pub fn link_cards(lang: Lang, buttons: Vec<LinkButtons>) -> Div {
     div()
         .debug_selector(|| LINK_SECTION.into())
         .w_full()
         .flex()
         .flex_col()
         .gap(space(3))
-        .child(heading)
-        .children(
-            buttons
-                .into_iter()
-                .zip(LINK_METHODS)
-                .enumerate()
-                .map(|(i, (b, method))| {
-                    let panel = (shown == Some(i))
-                        .then(|| pgl_core::qr_matrix(method.url).ok())
-                        .flatten()
-                        .map(|m| {
-                            let url = method.url.strip_prefix("https://").unwrap_or(method.url);
-                            qr_panel(lang, &m, url, module, address)
-                        });
+        .children(buttons.into_iter().zip(LINK_METHODS).map(|(b, method)| {
+            section_card()
+                .child(
                     div()
-                        .w_full()
+                        .text(theme::LABEL)
+                        .text_color(rgb(theme::INK))
+                        .child(t(lang, method.name)),
+                )
+                .child(
+                    div()
+                        .text(theme::BODY)
+                        .text_color(rgb(theme::MUTED))
+                        .child(t(lang, method.when)),
+                )
+                .child(
+                    div()
                         .flex()
                         .flex_col()
-                        .gap(space(2))
-                        .p(space(5))
-                        .rounded(theme::radius())
-                        .border(theme::thin())
-                        .border_color(rgb(theme::LINE))
-                        .bg(rgb(theme::SURFACE))
-                        .child(
-                            div()
-                                .text(theme::LABEL)
-                                .text_color(rgb(theme::INK))
-                                .child(t(lang, method.name)),
-                        )
-                        .child(
-                            div()
-                                .text(theme::BODY)
-                                .text_color(rgb(theme::MUTED))
-                                .child(t(lang, method.when)),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(space(1))
-                                .text(theme::BODY)
-                                .text_color(rgb(theme::INK))
-                                .children(
-                                    method
-                                        .steps
-                                        .iter()
-                                        .enumerate()
-                                        .map(|(n, s)| format!("{}. {}", n + 1, t(lang, *s))),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .pt(space(1))
-                                .flex()
-                                .gap(space(3))
-                                .child(b.toggle)
-                                .children(b.add_server),
-                        )
-                        .children(panel)
-                }),
-        )
+                        .gap(space(1))
+                        .text(theme::BODY)
+                        .text_color(rgb(theme::INK))
+                        .children(
+                            method
+                                .steps
+                                .iter()
+                                .enumerate()
+                                .map(|(n, s)| format!("{}. {}", n + 1, t(lang, *s))),
+                        ),
+                )
+                .child(
+                    div()
+                        .pt(space(1))
+                        .flex()
+                        .flex_wrap()
+                        .gap(space(3))
+                        .child(b.show)
+                        .children(b.add_server),
+                )
+        }))
 }
 
 /// What the account is positively known to own, as one plain sentence (`owns` = Java, Bedrock as the sign-in saw
@@ -505,12 +470,7 @@ pub fn body(
     back: Stateful<Div>,
 ) -> Div {
     // „Wstecz” first in the row (review item 18).
-    card_body(
-        info,
-        art,
-        None,
-        std::iter::once(back).chain(actions).collect(),
-    )
+    card_body(info, art, std::iter::once(back).chain(actions).collect())
 }
 
 /// What an account card says: the accounts (the first is shown), its skin's `face`, its Xbox `gamertag`, `owns`
@@ -521,7 +481,7 @@ pub struct CardInfo<'a> {
     pub face: Option<&'a [u32]>,
     pub gamertag: Option<&'a str>,
     pub owns: Option<(bool, bool)>,
-    /// The window is wide enough for Profil's two columns (card and name left, linking right).
+    /// The window is wide enough for Profil's two columns (the account and its name left, linking right).
     pub wide: bool,
 }
 
@@ -539,39 +499,28 @@ fn card_icon(signed_in: bool, face_pixels: Option<&[u32]>, tone: u32) -> gpui::A
     }
 }
 
-/// A signed-in card's second line: „Konto Microsoft”, and the Xbox gamertag after it when it is known.
-pub fn status_line(lang: Lang, gamertag: Option<&str>) -> SharedString {
-    match gamertag {
-        Some(tag) => format!(
-            "{} · {}: {tag}",
-            t(lang, Str::AccountMicrosoft),
-            t(lang, Str::AccountGamertag)
-        )
-        .into(),
-        None => t(lang, Str::AccountMicrosoft).into(),
-    }
+/// Profil's card says the Xbox gamertag on its own line, when it is known.
+pub fn gamertag_line(lang: Lang, gamertag: &str) -> SharedString {
+    format!("{}: {gamertag}", t(lang, Str::AccountGamertag)).into()
 }
 
 /// The side of the face in an account card, in rem (Konto's list uses the same).
 pub const FACE_REM: f32 = 4.0;
+/// The side of the face in Profil's card while the skin's figure is not there, in rem.
+pub const PROFILE_FACE_REM: f32 = 6.0;
+/// The skin's figure in Profil's card, in rem: the 3D preview's picture (`skin3d::PICTURE_REM`, 5:9) at 0.7.
+pub const FIGURE_REM: (f32, f32) = (7.0, 12.6);
+/// A debug selector of the figure in Profil's card.
+pub const FIGURE: &str = "account-figure";
 
-/// The account's card with `buttons` under it: Konto's body when nobody is listed, and Home's Profil tab
-/// (which has no way back). The first account's `face` stands in the icon's place; `owns` (what is positively known to be owned, one sentence)
-/// and `sections` (the name-change and linking lines) go under the card, before the buttons. The second line is the account's status in Konto's words
-/// and colours (amber when its sign-in ran out).
-pub fn card_body(
-    info: CardInfo<'_>,
-    art: Option<home::Art>,
-    sections: Option<ProfileSections>,
-    buttons: Vec<Stateful<Div>>,
-) -> Div {
+/// The account's card with `buttons` under it: Konto's body when nobody is listed, and Home's Profil signed out.
+/// The second line is the account's status in Konto's words and colours (amber when its sign-in ran out).
+pub fn card_body(info: CardInfo<'_>, art: Option<home::Art>, buttons: Vec<Stateful<Div>>) -> Div {
     let CardInfo {
         lang,
         accounts,
         face,
-        gamertag,
-        owns,
-        wide,
+        ..
     } = info;
     let (tone, line_tone, title, line): (u32, u32, SharedString, SharedString) =
         match accounts.first() {
@@ -585,7 +534,7 @@ pub fn card_body(
                 theme::INK,
                 theme::MUTED,
                 player.name.clone().into(),
-                status_line(lang, gamertag),
+                t(lang, Str::AccountMicrosoft).into(),
             ),
             None => (
                 theme::MUTED,
@@ -595,78 +544,155 @@ pub fn card_body(
             ),
         };
     let icon = card_icon(!accounts.is_empty(), face, tone);
-    let owns_text = owns.and_then(|o| owns_line(lang, o));
-    // Signed in on Profil: the buttons stand inside the card on its right (as Konto's card holds its own), and the
-    // name-change and linking sections follow it; elsewhere the card is the plain one with its buttons under it.
-    let in_card = sections.is_some();
-    let (card, buttons) = if in_card {
-        // The editions line is the card's third line, in the OK colour. Two columns: the buttons under the text
-        // (the status line keeps one line); one column: at the card's right, one above the other.
-        let third = owns_text.map(|text| (SharedString::from(text), theme::TEXT_OK));
-        let group = div().flex().gap(space(3)).children(buttons);
-        let (trailing, below) = if wide {
-            (None, Some(group.into_any_element()))
-        } else {
-            (Some(group.flex_none().flex_col().into_any_element()), None)
-        };
-        let card = widgets::card_with(icon, title, line, line_tone, third, trailing, below)
-            .items_center()
-            .debug_selector(|| PANEL.into());
-        (card, Vec::new())
-    } else {
-        (
-            widgets::card_toned(icon, title, line, line_tone).debug_selector(|| PANEL.into()),
-            buttons,
-        )
-    };
-    let Some(ProfileSections { name, link }) = sections else {
-        let card = card.into_any_element();
-        return home::stage_rising(art, home::SOLID_REM, home::card_column(card, buttons, None));
-    };
-    if wide {
-        // Two columns, no picture: the account and its name on the left, the ways to link on the right.
-        let left = div()
-            .flex_none()
-            .w(rems(PROFILE_LEFT_REM))
-            .flex()
-            .flex_col()
-            .gap(space(4))
-            .child(card)
-            .child(name);
-        let right = div().flex_1().min_w_0().child(link);
-        let column = div()
-            .w_full()
-            .flex()
-            .items_start()
-            .gap(space(8))
-            .child(left)
-            .child(right);
-        return home::stage_rising(None, home::SOLID_REM, column);
-    }
-    // One column: the card, the name, then the linking, under the picture's side as on Konto.
-    let column = div()
-        .w(rems(home::HERO_REM))
-        .max_w_full()
-        .flex()
-        .flex_col()
-        .gap(space(4))
-        .child(card)
-        .child(name)
-        .child(link);
-    home::stage_rising(art, home::SOLID_REM, column)
+    let card = widgets::card_toned(icon, title, line, line_tone)
+        .debug_selector(|| PANEL.into())
+        .into_any_element();
+    home::stage_rising(art, home::SOLID_REM, home::card_column(card, buttons, None))
 }
 
-/// Profil's left column in two-column mode, in rem: wide enough for the face, the name, „Konto Microsoft · Gamertag: …”
-/// on one line and the card's two buttons.
+/// Profil's left column in two-column mode, in rem: wide enough for the figure, a 16-letter name at title size and
+/// the card's two buttons.
 pub const PROFILE_LEFT_REM: f32 = 36.0;
 /// The window width (rem) from which Profil has two columns: the left one, the linking card (about 22 rem) and the
 /// margins and gap.
 pub const PROFILE_WIDE_REM: f32 = PROFILE_LEFT_REM + 2.0 + 22.0 + 2.0 * theme::SAFE_X;
 
-/// Profil's two sections under the account card: the name-change line and the ways to link accounts.
-pub struct ProfileSections {
-    pub name: Div,
-    pub link: Div,
+/// What Profil shows signed in, beside the card's own texts: the skin's `figure` (its 3D picture, when it is
+/// drawn), the card's `buttons` („Wyloguj”, „Skórka”), the name card's button and the linking methods' buttons.
+pub struct Profile {
+    pub figure: Option<gpui::AnyElement>,
+    pub buttons: Vec<Stateful<Div>>,
+    pub name: Stateful<Div>,
+    pub link: Vec<LinkButtons>,
+}
+
+/// Profil's account card: who plays, at a glance. The skin's figure (else its face) on the left; beside it the
+/// name, the largest text of the page, then the account's kind, its gamertag, what it owns (the one coloured
+/// line) and the card's buttons.
+fn profile_card(
+    info: &CardInfo<'_>,
+    figure: Option<gpui::AnyElement>,
+    buttons: Vec<Stateful<Div>>,
+) -> Div {
+    let lang = info.lang;
+    let player = info.accounts.first();
+    let expired = player.is_some_and(|p| p.needs_sign_in);
+    let name: SharedString = player.map_or_else(
+        || t(lang, Str::NotSignedIn).into(),
+        |p| p.name.clone().into(),
+    );
+    let picture = match figure {
+        Some(figure) => div()
+            .debug_selector(|| FIGURE.into())
+            .flex_none()
+            .w(rems(FIGURE_REM.0))
+            .h(rems(FIGURE_REM.1))
+            .child(figure)
+            .into_any_element(),
+        None => match card_face(player.is_some(), info.face) {
+            Some(pixels) => face(Some(pixels), PROFILE_FACE_REM).into_any_element(),
+            None => widgets::icon_of(Icon::Person, theme::INK, space(10)).into_any_element(),
+        },
+    };
+    let line =
+        |text: SharedString, tone: u32| div().text(theme::BODY).text_color(rgb(tone)).child(text);
+    let status = if expired {
+        line(t(lang, Str::AccountPrimaryExpired).into(), theme::TEXT_WARN)
+    } else {
+        line(t(lang, Str::AccountMicrosoft).into(), theme::MUTED)
+    };
+    div()
+        .debug_selector(|| PANEL.into())
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(space(6))
+        .p(space(6))
+        .rounded(theme::radius())
+        .border(theme::thin())
+        .border_color(rgb(theme::LINE))
+        .bg(rgb(theme::SURFACE))
+        .child(picture)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(space(1))
+                .child(
+                    div()
+                        .debug_selector(|| NAME.into())
+                        .whitespace_nowrap()
+                        .text(theme::TITLE)
+                        .text_color(rgb(theme::INK))
+                        .child(name),
+                )
+                .child(status)
+                .children(
+                    info.gamertag
+                        .map(|tag| line(gamertag_line(lang, tag), theme::MUTED)),
+                )
+                .children(
+                    info.owns
+                        .and_then(|o| owns_line(lang, o))
+                        .map(|text| line(text.into(), theme::TEXT_OK)),
+                )
+                .child(
+                    div()
+                        .pt(space(3))
+                        .flex()
+                        .flex_wrap()
+                        .gap(space(3))
+                        .children(buttons),
+                ),
+        )
+}
+
+/// Home's Profil, signed in. Two columns where the window has the width, each under its heading as Biblioteka's
+/// sections are: „Konto” (the account card, the name card) and the ways to link Java and Bedrock. Nothing on it
+/// grows or opens in place, so every state fits the body without a scroll; a QR code opens in a dialog. A narrow
+/// window stacks the same cards in one column.
+pub fn profile_body(info: CardInfo<'_>, profile: Profile) -> Div {
+    let lang = info.lang;
+    let Profile {
+        figure,
+        buttons,
+        name,
+        link,
+    } = profile;
+    let account = div()
+        .flex()
+        .flex_col()
+        .gap(space(3))
+        .child(section_heading(t(lang, Str::Account)))
+        .child(profile_card(&info, figure, buttons))
+        .child(name_card(lang, name));
+    let linking = div()
+        .flex()
+        .flex_col()
+        .gap(space(3))
+        .child(section_heading(t(lang, Str::LinkHeading)))
+        .child(link_cards(lang, link));
+    let column = if info.wide {
+        div()
+            .w_full()
+            .flex()
+            .items_start()
+            .gap(space(8))
+            .child(account.flex_none().w(rems(PROFILE_LEFT_REM)))
+            .child(linking.flex_1().min_w_0())
+    } else {
+        div()
+            .w(rems(PROFILE_LEFT_REM))
+            .max_w_full()
+            .flex()
+            .flex_col()
+            .gap(space(6))
+            .child(account)
+            .child(linking)
+    };
+    home::stage_rising(None, home::SOLID_REM, column)
 }
 
 #[cfg(test)]
@@ -749,16 +775,9 @@ mod tests {
     }
 
     #[test]
-    fn the_card_says_the_gamertag_after_the_account_kind_in_both_languages() {
-        assert_eq!(status_line(Lang::Pl, None), "Konto Microsoft");
-        assert_eq!(
-            status_line(Lang::Pl, Some("GraczDemo")),
-            "Konto Microsoft · Gamertag: GraczDemo"
-        );
-        assert_eq!(
-            status_line(Lang::En, Some("GraczDemo")),
-            "Microsoft account · Gamertag: GraczDemo"
-        );
+    fn the_card_says_the_gamertag_on_its_own_line_in_both_languages() {
+        assert_eq!(gamertag_line(Lang::Pl, "GraczDemo"), "Gamertag: GraczDemo");
+        assert_eq!(gamertag_line(Lang::En, "GraczDemo"), "Gamertag: GraczDemo");
     }
 
     /// The card draws the face only when signed in and the face is whole (8×8); else the person icon.

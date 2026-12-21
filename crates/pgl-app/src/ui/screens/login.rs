@@ -196,6 +196,11 @@ fn panel(text: PanelText) -> Div {
     widgets::card(icon, text.title, text.text).debug_selector(|| PANEL.into())
 }
 
+/// The debug selector of where the focus rests while the sign-in has nothing to press (`ids::LOGIN_REST`).
+fn rest_selector() -> String {
+    widgets::selector(crate::state::ids::LOGIN_REST)
+}
+
 /// The code to scan and the code to type, side by side.
 fn code(
     lang: Lang,
@@ -203,8 +208,8 @@ fn code(
     user_code: &str,
     matrix: &QrMatrix,
     left: Option<Duration>,
-    module: Pixels,
-    stacked: bool,
+    (module, stacked): (Pixels, bool),
+    (rests, mark): (bool, Option<AnyElement>),
 ) -> Div {
     let say = |s: Str| {
         div()
@@ -252,18 +257,29 @@ fn code(
                 .child(say(Str::LoginEnter))
                 .child(
                     div()
-                        .debug_selector(|| CODE.into())
+                        .debug_selector(rest_selector)
                         .flex_none()
-                        .px(space(6))
-                        .py(space(3))
-                        .rounded(theme::radius())
-                        .border(theme::thin())
-                        .border_color(rgb(theme::LINE))
-                        .bg(rgb(theme::SURFACE))
-                        .text(CODE_STYLE)
-                        .text_color(rgb(theme::INK))
-                        .whitespace_nowrap()
-                        .child(SharedString::from(shown_code(user_code))),
+                        .children(mark)
+                        .child(
+                            div()
+                                .debug_selector(|| CODE.into())
+                                .flex_none()
+                                .px(space(6))
+                                .py(space(3))
+                                .rounded(theme::radius())
+                                .border(theme::thin())
+                                .border_color(rgb(if rests {
+                                    theme::FOCUS_INERT
+                                } else {
+                                    theme::LINE
+                                }))
+                                .children(rests.then(|| widgets::focus_ring(theme::FOCUS_INERT)))
+                                .bg(rgb(theme::SURFACE))
+                                .text(CODE_STYLE)
+                                .text_color(rgb(theme::INK))
+                                .whitespace_nowrap()
+                                .child(SharedString::from(shown_code(user_code))),
+                        ),
                 )
                 .child(
                     div()
@@ -296,23 +312,45 @@ pub fn body(
     art: Option<home::Art>,
     step: Vec<Stateful<Div>>,
     back: Stateful<Div>,
+    mark: Option<AnyElement>,
 ) -> Div {
     // „Wstecz” first, the step or the browser's button after it (review item 18).
     let buttons = std::iter::once(back).chain(step).collect();
-    match content(state, viewport, scale_factor) {
-        (content, true) => home::stage_beside_growing(
-            art,
-            CODE_REM,
-            home::card_column(content, buttons, Some(CODE_REM)),
-        ),
-        (content, false) => home::stage(art, home::card_column(content, buttons, None)),
+    // A low body (`short_body`): the buttons closer under the card, so the longest message and its buttons are
+    // seen together.
+    let column = |content, buttons, wide| match short_body(viewport, scale_factor) {
+        true => home::card_column_spaced(content, buttons, wide, space(2), space(4)),
+        false => home::card_column(content, buttons, wide),
+    };
+    match content(state, viewport, scale_factor, mark) {
+        (content, true) => {
+            home::stage_beside_growing(art, CODE_REM, column(content, buttons, Some(CODE_REM)))
+        }
+        (content, false) => home::stage(art, column(content, buttons, None)),
     }
+}
+
+/// A body lower than Home's column (a window under the grid's minimum, 640×360 at scale 1): the message's card and
+/// its buttons are packed closer there, so the longest message stands whole above its buttons.
+fn short_body(viewport: Size<Pixels>, scale_factor: f32) -> bool {
+    let rem = theme::rem_for_window(viewport, scale_factor);
+    viewport.height.as_f32() / rem - crate::ui::chrome::AROUND_BODY_REM < home::COLUMN_HIGH_REM
 }
 
 /// What the sign-in shows for its state, without its buttons and stage (the first start's account step shows the
 /// same): the QR code and the code to type (`true`: wider than Home's tile, [`CODE_REM`]), or the state's panel
 /// (nothing while no sign-in was asked for).
-pub fn content(state: &AppState, viewport: Size<Pixels>, scale_factor: f32) -> (AnyElement, bool) {
+///
+/// `mark` is the shell's mark of where the focus is drawn (for the body's reveal), given while the focus rests here.
+pub fn content(
+    state: &AppState,
+    viewport: Size<Pixels>,
+    scale_factor: f32,
+    mark: Option<AnyElement>,
+) -> (AnyElement, bool) {
+    // The focus rests on what is shown while the sign-in has nothing to press: the neutral ring of an item that
+    // takes no A (`ids::LOGIN_REST`).
+    let rests = state.shows_focus(crate::state::ids::LOGIN_REST);
     match &state.login {
         LoginView::Code {
             uri,
@@ -327,15 +365,35 @@ pub fn content(state: &AppState, viewport: Size<Pixels>, scale_factor: f32) -> (
                 user_code,
                 matrix,
                 time_left(state),
-                module,
-                stacked(viewport, scale_factor),
+                (module, stacked(viewport, scale_factor)),
+                (rests, mark),
             );
             (code.into_any_element(), true)
         }
         _ => {
             let card = drawn_panel(state).map_or_else(
                 || div().into_any_element(),
-                |text| panel(text).into_any_element(),
+                |text| {
+                    let card = panel(text);
+                    let card = if short_body(viewport, scale_factor) {
+                        card.p(space(3))
+                    } else {
+                        card
+                    };
+                    let card = if rests {
+                        card.border_color(rgb(theme::FOCUS_INERT))
+                            .child(widgets::focus_ring(theme::FOCUS_INERT))
+                    } else {
+                        card
+                    };
+                    // Where the focus rests (the wait for a code): found by the tests and the body's reveal.
+                    div()
+                        .debug_selector(rest_selector)
+                        .w_full()
+                        .children(mark)
+                        .child(card)
+                        .into_any_element()
+                },
             );
             (card, false)
         }

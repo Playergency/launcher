@@ -20,8 +20,8 @@ use pgl_core::steam::shortcut::{Artwork, Mode, UserProblem, UserReport, apply};
 use pgl_core::steam::vdf::Shortcuts;
 use pgl_core::{Error, Layout, Result};
 
-use super::steam_names::persona_name;
 use super::{SteamAccount, SteamOutcome};
+use pgl_core::steam::loginusers::{AccountHints, Hints, all_accounts, persona_name};
 
 /// How often a closing Steam is looked at, and how long it gets to close.
 const CLOSE_POLL: Duration = Duration::from_millis(500);
@@ -49,6 +49,21 @@ pub(crate) struct SteamEnv {
     pub flatpak: bool,
     pub close_poll: Duration,
     pub close_bound: Duration,
+    /// Where this OS user's own Steam account comes from, ahead of `loginusers.vdf`'s `MostRecent`
+    /// (`pgl_core::steam::loginusers::choose`): the registry (Windows; nothing elsewhere) or fixed values (tests).
+    pub hints: HintSource,
+}
+
+/// [`SteamEnv::hints`].
+#[derive(Debug, Clone)]
+pub(crate) enum HintSource {
+    /// Read when asked: `HKCU\Software\Valve\Steam` on Windows, none elsewhere.
+    Registry,
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "fixed values are the tests' only")
+    )]
+    Fixed(Hints),
 }
 
 impl SteamEnv {
@@ -71,10 +86,30 @@ impl SteamEnv {
             flatpak: pgl_core::host::in_flatpak(),
             close_poll: CLOSE_POLL,
             close_bound: CLOSE_BOUND,
+            hints: HintSource::Registry,
         }
     }
 
-    fn installs(&self) -> Vec<SteamInstall> {
+    /// This OS user's Steam account hints, read now (`ActiveUser` counts only while Steam runs).
+    fn account_hints(&self) -> Box<dyn AccountHints> {
+        match &self.hints {
+            HintSource::Fixed(h) => Box::new(h.clone()),
+            HintSource::Registry if cfg!(windows) => {
+                pgl_core::steam::loginusers::registry_hints(self.running())
+            }
+            HintSource::Registry => Box::new(Hints::default()),
+        }
+    }
+
+    /// The accounts a new entry of ours goes to (`loginusers::targets` with this user's hints).
+    pub(crate) fn targets(
+        &self,
+        installs: &[SteamInstall],
+    ) -> pgl_core::steam::loginusers::Targets {
+        pgl_core::steam::loginusers::targets(installs, &*self.account_hints())
+    }
+
+    pub(crate) fn installs(&self) -> Vec<SteamInstall> {
         if !self.roots.is_empty() {
             return find_installs_in(self.roots.iter().map(|r| (r.clone(), InstallKind::Native)));
         }
@@ -97,7 +132,7 @@ impl SteamEnv {
 
     /// Whether a Steam of this user runs. When that cannot be told (no `/proc`), it counts
     /// as not running: the worst case is a shortcut Steam drops again at its exit.
-    fn running(&self) -> bool {
+    pub(crate) fn running(&self) -> bool {
         #[cfg(windows)]
         if self.program.is_none() {
             return pgl_core::steam::install::steam_running_windows();
@@ -398,10 +433,11 @@ async fn close_steam(env: &SteamEnv, log: &(dyn Fn(&str) + Sync)) -> Option<bool
     Some(closed)
 }
 
-/// Adds the launcher to Steam on every account: the launcher is copied to its fixed place,
-/// then the shortcut and the artwork are written, with Steam closed first (and started again
-/// afterwards) when `restart` allows it. A Flatpak Steam is not supported: nothing is
-/// written under it.
+/// Adds the launcher to Steam on the account signed in last (`loginusers::targets`; never every account: on a shared
+/// PC the others are other people's): the launcher is copied to its fixed place, then the shortcut and the artwork are
+/// written, with Steam closed first (and started again afterwards) when `restart` allows it. Several accounts and none
+/// known to be the last one: nothing is written and Steam is left alone ([`SteamOutcome::AccountUnknown`]). A Flatpak
+/// Steam is not supported: nothing is written under it.
 pub(crate) async fn add(
     env: &SteamEnv,
     layout: &Layout,
@@ -434,6 +470,20 @@ pub(crate) async fn add(
     if !native {
         return Ok(SteamOutcome::FlatpakOnly { exe });
     }
+    // The account first: Steam is never closed for an add that would write nowhere.
+    let to = env.targets(&installs);
+    if to.accounts.is_empty() {
+        if to.undetermined {
+            log("steam: several Steam accounts and none signed in last; nothing written");
+            return Ok(SteamOutcome::AccountUnknown);
+        }
+        return Ok(SteamOutcome::Applied {
+            accounts: Vec::new(),
+            flatpak,
+            restarted: false,
+            exe,
+        });
+    }
     // Nothing is written under a Flatpak install, so only a native one needs Steam closed.
     let guard = if env.running() {
         if !restart {
@@ -460,12 +510,28 @@ pub(crate) async fn add(
     let target = exe.clone();
     // The guard goes into the file work: Steam is started again when the writing is over,
     // also when the flow's own task was aborted meanwhile or the writing panicked.
+    let legacy = crate::testsplit::legacy_steam_programs(layout);
     let (accounts, layouts) = blocking(move || {
-        let reports = apply(&installs, &target, &art, Mode::Full);
-        // Steam Input's "Gamepad with Gyro" layout for the shortcut, while Steam is still stopped; the file
-        // is the Deck controller's, so only on a Deck.
+        // The test build moved out of production's place: the old place's entry becomes this one first (Steam is
+        // closed now), so the add below finds it and never makes a second entry.
+        // That rewrites only entries of ours that are there, on whichever account an older launcher put them.
+        let mut layout_accounts = to.accounts.clone();
+        if let Some(legacy) = legacy {
+            let legacy: Vec<&Path> = legacy.iter().map(PathBuf::as_path).collect();
+            let moved =
+                pgl_core::steam::shortcut::migrate_legacy_exe(&installs, &legacy, &target, &art);
+            for r in moved.into_iter().filter(|r| r.problem.is_none()) {
+                if !layout_accounts.contains(&r.user_dir) {
+                    layout_accounts.push(r.user_dir);
+                }
+            }
+        }
+        let reports = apply(&to.accounts, &target, &art, Mode::Full);
+        // Steam Input's "Gamepad with Gyro" layout for the shortcut, while Steam is still stopped (the account written
+        // to, and those whose renamed entry is keyed by the new name now); the file is the Deck controller's, so only
+        // on a Deck.
         let deck = pgl_core::host::HostInfo::detect().is_steam_deck;
-        let layouts = pgl_core::steam::input::apply(&installs, deck);
+        let layouts = pgl_core::steam::input::apply(&layout_accounts, deck);
         drop(guard);
         (accounts(reports), layouts)
     })
@@ -538,12 +604,53 @@ pub(crate) fn shortcut_exe(env: &SteamEnv, layout: &Layout) -> PathBuf {
     }
 }
 
-/// `playergency-launcher --steam-artwork` (install.sh `--add-to-steam`, right after SteamOS's own "Add to Steam"):
+/// The accounts whose entry of ours counts as "the launcher is in Steam": the account „Dodaj do Steam” writes to, or,
+/// when that is not known, every account. Another person's account holding an entry an older launcher wrote there
+/// never stands for this one's.
+fn entry_accounts(env: &SteamEnv, installs: &[SteamInstall]) -> Vec<PathBuf> {
+    let to = env.targets(installs);
+    if to.accounts.is_empty() {
+        all_accounts(installs)
+    } else {
+        to.accounts
+    }
+}
+
+/// The name Steam shows for the account „Dodaj do Steam” would write to, only when this device has several accounts
+/// (one account needs no name) and Steam has one for it. For the screen only: never logged.
+pub(crate) fn target_name(env: &SteamEnv) -> Option<String> {
+    let installs = env.installs();
+    if all_accounts(&installs).len() < 2 {
+        return None;
+    }
+    match env.targets(&installs).accounts.as_slice() {
+        [one] => persona_name(one),
+        _ => None,
+    }
+}
+
+/// Whether the Steam account „Dodaj do Steam” writes to already has the launcher's entry (install.sh added it, or an
+/// earlier add; [`entry_accounts`]): read only, nothing is written (`pgl_core::steam::shortcut::entry_in`).
+pub(crate) fn entry_exists(env: &SteamEnv, layout: &Layout) -> bool {
+    let installs = env.installs();
+    pgl_core::steam::shortcut::entry_in(&entry_accounts(env, &installs), &shortcut_exe(env, layout))
+        // The test build's entry from before its move (rewritten as soon as Steam is closed): it is there.
+        || crate::testsplit::legacy_steam_programs(layout).is_some_and(|legacy| {
+            let legacy: Vec<&Path> = legacy.iter().map(PathBuf::as_path).collect();
+            pgl_core::steam::shortcut::legacy_exe_entry_in(&installs, &legacy)
+        })
+}
+
+/// `playergency-launcher --steam-artwork` (install.sh: whether an entry of ours is there, and after SteamOS's "Add to Steam"):
 /// what a start by Steam does ([`Mode::ArtworkOnly`]: the library pictures of an entry that exists, `shortcuts.vdf`
 /// never written, so safe while Steam runs), at once. One line per account; `true` when at least one account has our
-/// entry and its pictures now.
+/// entry, read before any picture is written ([`entry_exists`]'s check): pictures that cannot be written never make
+/// install.sh hand the menu entry to SteamOS's "Add to Steam" a second time. The pictures go to every account with our
+/// entry (an older launcher's entries included); "found" is the target account's ([`entry_accounts`]).
 pub(crate) fn artwork_now(env: &SteamEnv, exe: &Path, art: &Artwork) -> (Vec<String>, bool) {
-    let reports = apply(&env.installs(), exe, art, Mode::ArtworkOnly);
+    let installs = env.installs();
+    let found = pgl_core::steam::shortcut::entry_in(&entry_accounts(env, &installs), exe);
+    let reports = apply(&all_accounts(&installs), exe, art, Mode::ArtworkOnly);
     let mut lines: Vec<String> = reports
         .iter()
         .map(|r| {
@@ -564,7 +671,7 @@ pub(crate) fn artwork_now(env: &SteamEnv, exe: &Path, art: &Artwork) -> (Vec<Str
     if reports.is_empty() {
         lines.push("steam: no Steam account found".to_string());
     }
-    (lines, reports.iter().any(|r| r.problem.is_none()))
+    (lines, found)
 }
 
 /// Writes the library pictures of an entry that exists; `shortcuts.vdf` is never touched, so
@@ -575,8 +682,9 @@ pub(crate) async fn refresh_artwork(
     art: Artwork,
     log: &(dyn Fn(&str) + Sync),
 ) {
-    let (installs, exe) = (env.installs(), exe.to_path_buf());
-    match blocking(move || apply(&installs, &exe, &art, Mode::ArtworkOnly)).await {
+    // Every account with an entry of ours (also one an older launcher wrote): only our own pictures are written.
+    let (accounts, exe) = (all_accounts(&env.installs()), exe.to_path_buf());
+    match blocking(move || apply(&accounts, &exe, &art, Mode::ArtworkOnly)).await {
         Ok(reports) => {
             log_problems(&reports, log);
             let done = reports.iter().filter(|r| r.problem.is_none()).count();
@@ -586,5 +694,48 @@ pub(crate) async fn refresh_artwork(
             ));
         }
         Err(e) => log(&format!("steam: artwork: {e}")),
+    }
+}
+
+/// The test build moved out of the production launcher's place (`crate::testsplit`): Steam's entry of the old place's
+/// program (`legacy_exe`) becomes this build's own (`exe`: its name, a new appid, its artwork). Steam closed: done,
+/// `Ok(line)`. Steam running (its copy of `shortcuts.vdf` would be written back): only the old entry's library
+/// pictures become this build's (safe while it runs), and `Err` says why, so the step is tried again at the next
+/// start. No such entry: `Ok`.
+pub(crate) fn migrate_legacy_entry(
+    env: &SteamEnv,
+    legacy_exe: &[&Path],
+    exe: &Path,
+) -> std::result::Result<String, String> {
+    let installs = env.installs();
+    if !pgl_core::steam::shortcut::legacy_exe_entry_in(&installs, legacy_exe) {
+        return Ok("steam: no entry of the old place".into());
+    }
+    let art = crate::steam_art::ARTWORK;
+    if env.running() {
+        for legacy in legacy_exe {
+            let _ = apply(&all_accounts(&installs), legacy, &art, Mode::ArtworkOnly);
+        }
+        return Err(
+            "steam: the old place's entry is rewritten once Steam is closed (its pictures are this build's now)"
+                .into(),
+        );
+    }
+    let reports = pgl_core::steam::shortcut::migrate_legacy_exe(&installs, legacy_exe, exe, &art);
+    // Steam Input's layout is kept by the shortcut's name: the new name gets ours (Steam closed; the Deck only), as
+    // „Dodaj do Steam” does – on the accounts whose entry was renamed, no other.
+    let deck = pgl_core::host::HostInfo::detect().is_steam_deck;
+    let moved: Vec<PathBuf> = (reports.iter())
+        .filter(|r| r.problem.is_none())
+        .map(|r| r.user_dir.clone())
+        .collect();
+    let _ = pgl_core::steam::input::apply(&moved, deck);
+    match reports.iter().find_map(|r| r.problem.as_ref()) {
+        Some(p) => Err(format!("steam: the old place's entry: {p:?}")),
+        None => Ok(format!(
+            "steam: the old place's entry is now {} on {} account(s)",
+            crate::APP_TITLE,
+            reports.len()
+        )),
     }
 }

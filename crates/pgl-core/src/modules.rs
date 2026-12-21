@@ -98,7 +98,7 @@ pub fn planned() -> &'static [Planned] {
     &data().planned
 }
 
-/// The released modules' versions, in the list's order (for 1.0: 26.3 and 26.4).
+/// The released modules' versions, in the list's order (26.3, 26.4 and 26.4.1).
 pub fn released_versions() -> Vec<&'static str> {
     (modules().iter())
         .filter(|m| m.released)
@@ -170,12 +170,12 @@ mod tests {
 
     #[test]
     fn the_list_reads_and_releases_26_3_and_26_4_only() {
-        assert_eq!(released_versions(), ["26.3", "26.4"]);
+        assert_eq!(released_versions(), ["26.3", "26.4", "26.4.1"]);
         for m in modules() {
             assert!(!m.version.is_empty());
             assert!(m.ids().contains(&m.version.as_str()), "{}", m.version);
         }
-        assert!(is_released("26.3") && is_released("26.4"));
+        assert!(is_released("26.3") && is_released("26.4") && is_released("26.4.1"));
         // Exact ids: a pre-release or snapshot of a released version is not released, nor a candidate.
         for id in [
             "26.4-pre-1",
@@ -199,7 +199,11 @@ mod tests {
             .collect();
         assert_eq!(quilt, ["26.3"]);
         assert!(modules().iter().all(|m| m.loaders().contains(&"fabric")));
-        assert!(has_loader("26.3", "quilt") && !has_loader("26.4", "quilt"));
+        assert!(
+            has_loader("26.3", "quilt")
+                && !has_loader("26.4", "quilt")
+                && !has_loader("26.4.1", "quilt")
+        );
         assert!(!has_loader("26.3-pre-3", "quilt") && !has_loader("26.3", "neoforge"));
         assert!(crate::quilt::with_our_mod("26.3") && !crate::quilt::with_our_mod("26.4"));
         scoped(false, || {

@@ -65,15 +65,38 @@ impl Layout {
         Self { root: root.into() }
     }
 
-    /// `$PGL_HOME`, else `$XDG_DATA_HOME/playergency-launcher`, else
-    /// `$HOME/.local/share/playergency-launcher`; on Windows `%PGL_HOME%`, else
-    /// `%LOCALAPPDATA%\\Playergency Launcher` (local, not roaming: game files and per-device accounts).
+    /// `$PGL_HOME`, else `$XDG_DATA_HOME/<data dir>`, else `$HOME/.local/share/<data dir>`; on Windows `%PGL_HOME%`,
+    /// else `%LOCALAPPDATA%\\<data dir>` (local, not roaming: game files and per-device accounts). The data dir is this
+    /// build's identity's ([`crate::identity`]: `playergency-launcher` / `Playergency Launcher`, the test build's
+    /// `playergency-launcher-test` / `Playergency Launcher Test`). A test build that still runs as the old place's own
+    /// test install (an old updater swapped it in there) keeps that place until it moves itself
+    /// ([`crate::testsplit::legacy_root`], on Windows [`crate::testsplit::windows_legacy_data`]).
     pub fn from_env() -> Result<Self> {
-        Self::from_vars(|k| std::env::var(k).ok())
+        let get = |k: &str| std::env::var(k).ok();
+        let id = crate::identity::current();
+        if let Ok(exe) = std::env::current_exe() {
+            let legacy = if cfg!(windows) {
+                crate::testsplit::windows_legacy_data(id, &get, &exe)
+            } else {
+                crate::testsplit::legacy_root(id, &get, &exe)
+            };
+            if let Some(legacy) = legacy {
+                return Ok(Self::new(legacy));
+            }
+        }
+        Self::from_vars_as(id, get)
     }
 
-    /// Same as `from_env` with an injectable variable lookup.
+    /// The production identity's [`Layout::from_vars_as`].
     pub fn from_vars(get: impl Fn(&str) -> Option<String>) -> Result<Self> {
+        Self::from_vars_as(crate::identity::STABLE, get)
+    }
+
+    /// Same as `from_env` with an injectable identity and variable lookup (no old-place check).
+    pub fn from_vars_as(
+        id: crate::identity::Identity,
+        get: impl Fn(&str) -> Option<String>,
+    ) -> Result<Self> {
         // XDG: a relative path in these variables is invalid and must be ignored.
         let absolute = |k: &str| get(k).filter(|v| Path::new(v).is_absolute());
         if let Some(home) = absolute("PGL_HOME") {
@@ -81,24 +104,20 @@ impl Layout {
         }
         if cfg!(windows) {
             return absolute("LOCALAPPDATA")
-                .map(|d| Self::new(PathBuf::from(d).join("Playergency Launcher")))
+                .map(|d| Self::new(PathBuf::from(d).join(id.windows_dir)))
                 .ok_or_else(|| {
                     Error::Config(
                         "cannot locate data directory: set PGL_HOME or LOCALAPPDATA".into(),
                     )
                 });
         }
-        if let Some(xdg) = absolute("XDG_DATA_HOME") {
-            return Ok(Self::new(PathBuf::from(xdg).join("playergency-launcher")));
-        }
-        if let Some(home) = absolute("HOME") {
-            return Ok(Self::new(
-                PathBuf::from(home).join(".local/share/playergency-launcher"),
-            ));
-        }
-        Err(Error::Config(
-            "cannot locate data directory: set PGL_HOME or an absolute HOME".into(),
-        ))
+        crate::testsplit::linux_root(id, &get)
+            .map(Self::new)
+            .ok_or_else(|| {
+                Error::Config(
+                    "cannot locate data directory: set PGL_HOME or an absolute HOME".into(),
+                )
+            })
     }
 
     pub fn root(&self) -> &Path {
@@ -299,6 +318,23 @@ mod tests {
             Layout::from_vars(vars(&[("XDG_DATA_HOME", r"C:\xdg"), ("HOME", r"C:\h")])),
             Err(Error::Config(_))
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_test_build_has_its_own_folder() {
+        let t = crate::identity::TEST;
+        let l =
+            Layout::from_vars_as(t, vars(&[("XDG_DATA_HOME", "/xdg"), ("HOME", "/h")])).unwrap();
+        assert_eq!(l.root(), Path::new("/xdg/playergency-launcher-test"));
+        let l = Layout::from_vars_as(t, vars(&[("HOME", "/h")])).unwrap();
+        assert_eq!(
+            l.root(),
+            Path::new("/h/.local/share/playergency-launcher-test")
+        );
+        // An explicit PGL_HOME is the folder for both.
+        let l = Layout::from_vars_as(t, vars(&[("PGL_HOME", "/p"), ("HOME", "/h")])).unwrap();
+        assert_eq!(l.root(), Path::new("/p"));
     }
 
     #[cfg(unix)]

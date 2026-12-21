@@ -3,6 +3,9 @@
 	"package": "gg.playergency.pad.game.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
+		"AdvancementsHoverMixin",
+		"AdvancementsScreenAccess",
+		"AdvancementTabAccess",
 		"ChatComponentMixin",
 		"ChatScreenAccess",
 		"ClientPackSourceMixin",

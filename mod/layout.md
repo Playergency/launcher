@@ -140,6 +140,17 @@ hint strip says „przywróć”, Y hides or shows it (Xaero's Disable/Enable), 
 saves each one at once). Waypoints need Xaero's Minimap. Both screens show a hint strip. In game the waypoint list has no control of its
 own (no button is free); it is one Y away on the map.
 
+Advancements (`core.focus.TreePan`, `game.AdvancementsNav`; the 26.x-source jars, 1.14 on): vanilla's
+advancements screen („Postępy”) is a cursor screen, whatever widgets it has (from 1.20.5 its Done button made it a
+focus screen where nothing but Done could be reached). The left stick or the D-pad pans the tree (240 GUI pixels a
+second at full deflection, vanilla's own drag limits), the right stick moves the cursor, which starts in the window's
+middle, so panning alone brings each advancement under it; the advancement under the cursor shows vanilla's tooltip. LB/RB
+go to the previous or next tab, wrapping (vanilla's own click on that tab); A clicks at the cursor (a tab, Done), B or
+Start closes. A hint strip below the window names them (pan, cursor, tab, select, close), with the one hints switch.
+Statistics („Statystyki”) needs nothing of its own: its lists take the focus and the right stick scrolls them (seen on
+26.4 and 1.20.1); its tabs are ordinary widgets (a tab bar from 1.20.5, three buttons before), not yet seen changed
+with the pad (a fresh world has them switched off).
+
 
 Radial menu (pad batch A; `core.radial.Radial`, `RadialMenu`; pad batch C:
 `core.radial.ServerCommands`). The setting „Menu kołowe” in Ustawienia pada → Przyciski (per pad profile, key

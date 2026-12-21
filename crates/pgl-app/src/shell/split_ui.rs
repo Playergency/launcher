@@ -32,6 +32,21 @@ const KB_JOIN: FocusId = FocusId::new("split-kb-join");
 const ALLOW: FocusId = FocusId::new("split-allow");
 const ALLOW_COPY: FocusId = FocusId::new("split-allow-copy");
 
+#[cfg(test)]
+thread_local! {
+    /// A layout test draws the Flatpak's line (the command with „Kopiuj”) on any host.
+    pub(super) static AS_FLATPAK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the launcher runs in its Flatpak (no way to ask for root there: the setup shows the command instead).
+fn in_flatpak() -> bool {
+    #[cfg(test)]
+    if AS_FLATPAK.with(std::cell::Cell::get) {
+        return true;
+    }
+    pgl_core::host::in_flatpak()
+}
+
 fn entry_id(i: usize) -> FocusId {
     FocusId::at("split-entry", u32::try_from(i).unwrap_or(u32::MAX))
 }
@@ -216,7 +231,7 @@ impl Shell {
                 .items_center()
                 .gap(space(2))
         };
-        let flatpak = pgl_core::host::in_flatpak();
+        let flatpak = in_flatpak();
         let (missing, in_flatpak) = if setup.access == Access::OneLocked {
             (Str::SplitSecondKeyboard, Str::SplitSecondKeyboardFlatpak)
         } else {
@@ -240,14 +255,17 @@ impl Shell {
                         .gap(space(1))
                         .child(caption(t(lang, in_flatpak)))
                         .child(
+                            // The command wraps in the room „Kopiuj” leaves; the button stays whole.
                             row()
                                 .child(
                                     div()
+                                        .flex_1()
+                                        .min_w_0()
                                         .text(theme::CAPTION)
                                         .text_color(rgb(theme::INK))
                                         .child(pgl_core::split::seats::copy_command()),
                                 )
-                                .child(self.wired(copy, ALLOW_COPY, cx)),
+                                .child(self.wired(copy, ALLOW_COPY, cx).flex_none()),
                         )
                         .into_any_element(),
                 )
@@ -265,9 +283,11 @@ impl Shell {
                     t(lang, missing)
                 };
                 Some(
+                    // The sentence takes the room the button leaves and wraps in it (`min_w_0`: without it the
+                    // sentence keeps its one-line width and pushes the button over the page's edge).
                     row()
-                        .child(div().flex_1().child(caption(text)))
-                        .child(allow)
+                        .child(div().flex_1().min_w_0().child(caption(text)))
+                        .child(allow.flex_none())
                         .into_any_element(),
                 )
             }

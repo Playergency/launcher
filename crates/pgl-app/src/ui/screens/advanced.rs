@@ -4,9 +4,8 @@
 //!
 //! On a tuning row Left and Right change the value and A puts its default back; the row shows
 //! "Przywróć domyślne" beside its label while it is not at the default, for the mouse and so
-//! that nobody has to guess. The game's screen settings (gamescope's four rows) are on the
-//! screen only where they can be changed: in Steam's gaming mode, or without gamescope, one
-//! section in their place says why ([`section`]). What was changed is saved when the screen
+//! that nobody has to guess. Where the platform starts the game its own way, one section in the
+//! place of the start's own rows says so ([`section`]). What was changed is saved when the screen
 //! is left.
 //!
 //! The list is as wide as the frame's grid (the header's badge and the bar's hints end on
@@ -60,14 +59,8 @@ pub struct Row {
 fn value_text(state: &AppState, tuning: &Tuning, opt: Opt, recommended_heap_mb: u32) -> String {
     let lang = state.lang;
     let word = |s: Str| t(lang, s).to_string();
-    let g = &tuning.gamescope;
     match opt {
         Opt::Heap => i18n::heap_value(lang, tuning.java_heap_mb, recommended_heap_mb),
-        Opt::Gamescope => word(if g.enabled { Str::On } else { Str::Off }),
-        Opt::GamescopeSize => i18n::resolution(g.width, g.height),
-        Opt::GamescopeRefresh if g.refresh == 0 => word(Str::Auto),
-        Opt::GamescopeRefresh => i18n::hertz(g.refresh),
-        Opt::GamescopeFilter => g.upscale.clone().unwrap_or_else(|| word(Str::Nothing)),
         Opt::GameMode => word(match tuning.gamemode {
             GameModePref::Auto => Str::Auto,
             GameModePref::Off => Str::Off,
@@ -92,10 +85,6 @@ fn value_text(state: &AppState, tuning: &Tuning, opt: Opt, recommended_heap_mb: 
 fn option_texts(opt: Opt) -> (Str, Str) {
     match opt {
         Opt::Heap => (Str::AdvHeap, Str::AdvHeapHelp),
-        Opt::Gamescope => (Str::AdvGamescope, Str::AdvGamescopeHelp),
-        Opt::GamescopeSize => (Str::AdvGamescopeSize, Str::AdvGamescopeSizeHelp),
-        Opt::GamescopeRefresh => (Str::AdvGamescopeRefresh, Str::AdvGamescopeRefreshHelp),
-        Opt::GamescopeFilter => (Str::AdvGamescopeFilter, Str::AdvGamescopeFilterHelp),
         // GameMode's line is its status, picked below.
         Opt::GameMode => (Str::AdvGameMode, Str::GameModeFound),
         Opt::JvmArgs => (Str::AdvJvmArgs, Str::AdvJvmArgsHelp),
@@ -328,14 +317,11 @@ pub struct Section {
 /// screen settings are rows ([`AppState::screen_rows_folded`]).
 pub fn section(state: &AppState) -> Option<(usize, Section)> {
     let why = state.screen_rows_folded()?;
-    let text = match why {
-        Str::GamescopeNotInstalled => Str::ScreenRowsNeedGamescope,
-        Str::OwnStartTitle => Str::ScreenRowsOwnStart,
-        _ => Str::ScreenRowsInGamingMode,
-    };
+    let text = Str::ScreenRowsOwnStart;
     let rows = state.advanced_rows();
+    // After the memory row, where the first of the start's own rows would be.
     let above = (ids::TUNING.iter())
-        .take_while(|id| **id != ids::ADV_GAMESCOPE)
+        .take_while(|id| **id != ids::ADV_GAMEMODE)
         .filter(|id| rows.contains(id))
         .count();
     let section = Section {
@@ -908,24 +894,6 @@ mod tests {
             value(ids::ADV_HEAP),
             (steps("Domyślnie\u{a0}(8192\u{a0}MB)", true, true), false)
         );
-        // The showcase's gamescope is on, at 1920 × 1080: not the defaults.
-        assert_eq!(
-            value(ids::ADV_GAMESCOPE),
-            (steps("włączone", true, true), true)
-        );
-        assert_eq!(
-            value(ids::ADV_GAMESCOPE_SIZE),
-            (steps("1920\u{a0}×\u{a0}1080", true, true), true)
-        );
-        // "Auto" (the display's own refresh) is the first step and the default.
-        assert_eq!(
-            value(ids::ADV_GAMESCOPE_REFRESH),
-            (steps("automatycznie", false, true), false)
-        );
-        assert_eq!(
-            value(ids::ADV_GAMESCOPE_FILTER),
-            (steps("brak", true, true), false)
-        );
         assert_eq!(
             value(ids::ADV_GAMEMODE),
             (steps("automatycznie", true, true), false)
@@ -963,10 +931,6 @@ mod tests {
             }
         );
         assert_eq!(
-            row(&state, ids::ADV_GAMESCOPE).text.label,
-            "The game’s own resolution"
-        );
-        assert_eq!(
             row(&state, ids::ADV_GAMEMODE).kind,
             Kind::Option {
                 value: steps("automatic", true, true),
@@ -975,74 +939,48 @@ mod tests {
         );
     }
 
-    /// The game's screen settings are rows only where they can be changed. In Steam's gaming
-    /// mode, and without gamescope, one section in their place says why and what it stands
-    /// for: never four rows that each say "niedostępne".
+    /// The game's own resolution, refresh rate and upscaling filter (gamescope's four rows) are not on the screen:
+    /// not on a desktop with gamescope whose game's file still asks for it, not in Steam's gaming mode, and no
+    /// section stands in their place or says to install anything.
     #[test]
-    fn screen_settings_that_cannot_be_changed_are_one_section() {
-        let gamescope = [
-            ids::ADV_GAMESCOPE,
-            ids::ADV_GAMESCOPE_SIZE,
-            ids::ADV_GAMESCOPE_REFRESH,
-            ids::ADV_GAMESCOPE_FILTER,
-        ];
-        for (name, why, text) in [
-            (
-                "advanced-gaming-mode",
-                Str::GamescopeInGamingMode,
-                Str::ScreenRowsInGamingMode,
-            ),
-            (
-                "advanced-no-gamescope",
-                Str::GamescopeNotInstalled,
-                Str::ScreenRowsNeedGamescope,
-            ),
+    fn no_screen_settings_and_nothing_in_their_place() {
+        for name in [
+            "advanced-heap",
+            "advanced-gaming-mode",
+            "advanced-no-gamemode",
         ] {
             for lang in [Lang::Pl, Lang::En] {
                 let state = reach(name, lang);
-                let shown: Vec<FocusId> = rows(&state).iter().map(|row| row.id).collect();
-                for id in gamescope {
-                    assert!(!shown.contains(&id), "{name} {id:?}");
-                }
-                // In the place of the first of them: under the memory row.
-                let section = section(&state).unwrap_or_else(|| panic!("{name}: no section"));
-                assert_eq!(
-                    section,
-                    (
-                        1,
-                        Section {
-                            title: t(lang, why),
-                            text: t(lang, text)
-                        }
-                    ),
-                    "{name}"
-                );
-                assert_eq!(shown[0], ids::ADV_HEAP, "{name}");
-                assert_eq!(item_count(&state), shown.len() + 1, "{name}");
-                // The section names what it stands for.
-                let named = match lang {
-                    Lang::Pl => ["rozdzielczość", "odświeżanie", "skalowania"],
-                    Lang::En => ["resolution", "refresh", "upscaling"],
-                };
-                for word in named {
-                    assert!(section.1.text.contains(word), "{name}: {word}");
-                }
-                // The rows left are as ever, and none of them is unavailable for the
-                // section's reason.
-                assert!(row(&state, ids::ADV_HEAP).text.is_available());
-                assert!(row(&state, ids::ADV_GAMEMODE).text.is_available());
-                for row in rows(&state) {
-                    assert_ne!(row.text.help.as_deref(), Some(t(lang, why)), "{name}");
+                let shown = rows(&state);
+                assert_eq!(shown[0].id, ids::ADV_HEAP, "{name}");
+                assert_eq!(shown[1].id, ids::ADV_GAMEMODE, "{name}");
+                assert_eq!(section(&state), None, "{name}");
+                assert_eq!(item_count(&state), ids::TUNING.len(), "{name}");
+                for row in &shown {
+                    let said = format!(
+                        "{} {}",
+                        row.text.label,
+                        row.text.help.as_deref().unwrap_or_default()
+                    )
+                    .to_lowercase();
+                    for word in [
+                        "gamescope",
+                        "rozdzielczość",
+                        "resolution",
+                        "odświeżani",
+                        "refresh rate",
+                    ] {
+                        assert!(!said.contains(word), "{name} {lang:?}: {said}");
+                    }
                 }
             }
         }
-        // Where they can be changed they are rows, and there is no section.
-        let state = reach("advanced-heap", Lang::Pl);
-        assert_eq!(section(&state), None);
-        assert_eq!(item_count(&state), ids::TUNING.len());
-        for id in gamescope {
-            assert!(row(&state, id).text.is_available(), "{id:?}");
-        }
+        // The example game's file does ask for gamescope: an older launcher's setting is simply not shown.
+        assert!(
+            crate::ui::screens::settings::showcase_config()
+                .gamescope
+                .enabled
+        );
         // Without settings there is nothing to fold.
         assert_eq!(section(&reach("advanced-no-settings", Lang::Pl)), None);
         // GameMode can be set where it is missing; the row says the game starts without it.

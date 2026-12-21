@@ -6,13 +6,29 @@
 
 use pgl_core::steam::shortcut::Artwork;
 
-/// What `pgl_core::steam::shortcut::apply` writes into each Steam account's `config/grid/`.
-pub const ARTWORK: Artwork = Artwork {
+/// The production launcher's pictures.
+pub const PRODUCTION: Artwork = Artwork {
     portrait: include_bytes!("../assets/steam/portrait.png"),
     wide: include_bytes!("../assets/steam/wide.png"),
     hero: include_bytes!("../assets/steam/hero.png"),
     logo: include_bytes!("../assets/steam/logo.png"),
     icon: include_bytes!("../assets/steam/icon.png"),
+};
+
+/// The test build's: the same pictures with the Playergency mark in the test violet (`scripts/make-test-art.sh`).
+pub const TEST: Artwork = Artwork {
+    portrait: include_bytes!("../assets/steam-test/portrait.png"),
+    wide: include_bytes!("../assets/steam-test/wide.png"),
+    hero: include_bytes!("../assets/steam-test/hero.png"),
+    logo: include_bytes!("../assets/steam-test/logo.png"),
+    icon: include_bytes!("../assets/steam-test/icon.png"),
+};
+
+/// What `pgl_core::steam::shortcut::apply` writes into each Steam account's `config/grid/`: this build's identity's.
+pub const ARTWORK: Artwork = if crate::IDENTITY.is_test() {
+    TEST
+} else {
+    PRODUCTION
 };
 
 /// The eight bytes every PNG starts with.
@@ -83,6 +99,15 @@ mod tests {
     /// The sizes Steam's library expects (`assets/steam/README.md`).
     #[test]
     fn artwork_has_steam_sizes() {
+        for art in [PRODUCTION, TEST] {
+            assert_eq!(png_size(art.portrait), Some((600, 900)));
+            assert_eq!(png_size(art.wide), Some((920, 430)));
+            assert_eq!(png_size(art.logo), Some((1280, 720)));
+            assert_eq!(png_size(art.icon), Some((256, 256)));
+        }
+        // The two differ where the mark is; the hero shows no mark.
+        assert_ne!(PRODUCTION.icon, TEST.icon);
+        assert_ne!(PRODUCTION.portrait, TEST.portrait);
         assert_eq!(png_size(ARTWORK.portrait), Some((600, 900)));
         assert_eq!(png_size(ARTWORK.wide), Some((920, 430)));
         assert_eq!(png_size(ARTWORK.hero), Some((3840, 1240)));

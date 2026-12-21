@@ -22,6 +22,7 @@ use ashpd::flatpak::update_monitor::UpdateMonitor;
 use ashpd::flatpak::{CreateUpdateMonitorOptions, Flatpak, SpawnFlags, SpawnOptions};
 use futures_util::StreamExt;
 use pgl_update::backend::{BoxFuture, ProgressFn, UpdateBackend, UpdateError};
+use pgl_update::http::FetchError;
 use pgl_update::install::Staged;
 use pgl_update::manifest::{Changelog, Found, Offer};
 use pgl_update::{Channel, InstallKind, Version};
@@ -39,19 +40,14 @@ struct Seen {
 
 pub struct Portal {
     current: Version,
-    /// Steam's Gaming Mode: the portal's `Update` is never called (its one-time Access dialog has no portal backend
-    /// there – Bazzite: "Could not activate remote peer org.freedesktop.impl.portal.desktop.gtk"); the
-    /// monitor still tells that a build is out, and the system's own updater installs it.
-    gaming_mode: bool,
     monitor: tokio::sync::Mutex<Option<Arc<UpdateMonitor>>>,
     seen: Arc<Mutex<Seen>>,
 }
 
 impl Portal {
-    pub fn new(current: Version, gaming_mode: bool) -> Portal {
+    pub fn new(current: Version) -> Portal {
         Portal {
             current,
-            gaming_mode,
             monitor: tokio::sync::Mutex::new(None),
             seen: Arc::new(Mutex::new(Seen::default())),
         }
@@ -131,8 +127,15 @@ impl UpdateBackend for Portal {
     fn kind(&self) -> InstallKind {
         InstallKind::Flatpak
     }
+    /// In Steam's Gaming Mode too: neither SteamOS (its update runs no Flatpak update) nor Bazzite (`uupd` off by
+    /// preset, Gaming Mode's update `--disable-module-flatpak`) updates Flatpaks by itself, so this is the player's
+    /// update. The portal's one-time question needs an Access dialog, which only a desktop session has: flatpak-portal
+    /// finds none in Gaming Mode ("No Access portal implementation found": SteamOS keeps gamescope's in
+    /// `xdg-desktop-portal/gamescope-portals/`, where it does not look; Bazzite has none), so there `Update` fails
+    /// until the player allowed it once on the desktop, and is told so ([`crate::update::Fail::Portal`]); once
+    /// allowed (the permission store's `flatpak`/`updates`), it needs no dialog, in Gaming Mode too.
     fn can_install(&self) -> bool {
-        !self.gaming_mode
+        true
     }
     fn check(&self, _: Channel) -> BoxFuture<'_, Result<Found, UpdateError>> {
         Box::pin(async move {
@@ -149,13 +152,11 @@ impl UpdateBackend for Portal {
         progress: &'a ProgressFn<'a>,
     ) -> BoxFuture<'a, Result<Staged, UpdateError>> {
         Box::pin(async move {
-            if self.gaming_mode {
-                return Err(UpdateError::NotInstallable);
-            }
             self.monitor().await.map_err(portal_error)?;
             let guard = self.monitor.lock().await;
             let mon = guard.as_ref().ok_or_else(|| portal_error("no monitor"))?;
             let mut events = mon.receive_progress().await.map_err(portal_error)?;
+            // Refused here: the player said no, or the session has no dialog to ask in (Gaming Mode).
             mon.update(None, Default::default())
                 .await
                 .map_err(portal_error)?;
@@ -175,10 +176,13 @@ impl UpdateBackend for Portal {
                             media_failed: Vec::new(),
                         });
                     }
+                    // Allowed, but Flatpak's pull or deploy failed (no network, the remote unreachable): said as a
+                    // network failure, tried again later – not the refusal's message.
                     Some(S::Failed) => {
-                        return Err(portal_error(
-                            p.error_message().or(p.error()).unwrap_or("update failed"),
-                        ));
+                        return Err(UpdateError::Fetch(FetchError::Network(format!(
+                            "flatpak: {}",
+                            p.error_message().or(p.error()).unwrap_or("update failed")
+                        ))));
                     }
                     _ => {}
                 }
@@ -246,6 +250,107 @@ pub fn restart_latest() -> Result<i32, String> {
     })
 }
 
+/// Gaming Mode, also after „Uruchom ponownie”: gamescope shows a window only when it knows the window's game, which it
+/// finds through the process's parents (Steam's `reaper SteamLaunch AppId=…`) unless the window says it itself
+/// (`STEAM_GAME`). After a restart the portal is the launcher's parent, not Steam, and without the tag Gaming Mode
+/// stays black over the running launcher, and over the game it starts (Minecraft, split screen's sway: the launcher's
+/// children, as lost as it is). So every client window (one with a `WM_CLASS`) on `$DISPLAY`, gamescope's display of
+/// the running game, that has no `STEAM_GAME` gets Steam's `SteamAppId` (carried by [`carried_env`]), for as long as
+/// the launcher runs: the first window can be replaced by the one that stays, and the game's come later. A window
+/// that already has one (another game's) is left alone.
+/// Every Flatpak start in Gaming Mode does it, not only a restarted one: the launcher that restarts may be an older
+/// version that marks nothing, and under Steam's `reaper` the tag is the very appid gamescope finds there. Failures
+/// are logged, never fatal.
+pub fn tag_window_for_gamescope(log: impl Fn(&str) + Send + 'static) {
+    if !std::path::Path::new("/.flatpak-info").exists() {
+        return;
+    }
+    let (Some(display), Some(appid)) = (
+        std::env::var("DISPLAY").ok(),
+        std::env::var("SteamAppId")
+            .ok()
+            .and_then(|a| a.parse::<u32>().ok())
+            .filter(|a| *a != 0),
+    ) else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("pgl-steam-game".into())
+        .spawn(move || {
+            if let Err(e) = watch_windows(&display, appid, &log) {
+                log(&format!("gamescope: STEAM_GAME not set: {e}"));
+            }
+        });
+    if let Err(e) = spawned {
+        eprintln!("gamescope: {e}");
+    }
+}
+
+/// Tags every viewable top-level client window on `display` that has no `STEAM_GAME` with `appid`, looking every second
+/// for the first two minutes, then every five; returns only when the X server goes away. A window that vanishes
+/// between the listing and the tag is skipped.
+fn watch_windows(display: &str, appid: u32, log: &dyn Fn(&str)) -> Result<(), String> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, MapState, PropMode};
+    use x11rb::wrapper::ConnectionExt as _;
+    let e = |err: &dyn std::fmt::Display| err.to_string();
+    let (conn, screen) = x11rb::connect(Some(display)).map_err(|err| e(&err))?;
+    let root = conn.setup().roots.get(screen).ok_or("no X11 screen")?.root;
+    let atom = conn
+        .intern_atom(false, b"STEAM_GAME")
+        .map_err(|err| e(&err))?
+        .reply()
+        .map_err(|err| e(&err))?
+        .atom;
+    let start = std::time::Instant::now();
+    loop {
+        let children = conn
+            .query_tree(root)
+            .map_err(|err| e(&err))?
+            .reply()
+            .map_err(|err| e(&err))?
+            .children;
+        for w in children {
+            let viewable = conn
+                .get_window_attributes(w)
+                .map_err(|err| e(&err))?
+                .reply()
+                .is_ok_and(|a| a.map_state == MapState::VIEWABLE);
+            if !viewable {
+                continue;
+            }
+            let client = conn
+                .get_property(false, w, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 64)
+                .map_err(|err| e(&err))?
+                .reply()
+                .is_ok_and(|p| is_client_class(&p.value));
+            let tagged = conn
+                .get_property(false, w, atom, AtomEnum::CARDINAL, 0, 1)
+                .map_err(|err| e(&err))?
+                .reply()
+                .is_ok_and(|p| p.value32().and_then(|mut v| v.next()).is_some());
+            if client && !tagged {
+                conn.change_property32(PropMode::REPLACE, w, atom, AtomEnum::CARDINAL, &[appid])
+                    .map_err(|err| e(&err))?;
+                log(&format!("gamescope: STEAM_GAME {appid} on window {w:#x}"));
+            }
+        }
+        conn.flush().map_err(|err| e(&err))?;
+        let pause = if start.elapsed() < Duration::from_secs(120) {
+            1
+        } else {
+            5
+        };
+        std::thread::sleep(Duration::from_secs(pause));
+    }
+}
+
+/// A `WM_CLASS` (instance and class, each NUL-ended) that names something: an application's window, not gamescope's
+/// own helper windows (`steamcompmgr` and the like have none).
+fn is_client_class(value: &[u8]) -> bool {
+    value.split(|b| *b == 0).any(|part| !part.is_empty())
+}
+
 /// Registers every java under this process with GameMode through the portal, by pidfd, as each appears (a split
 /// session's several); runs until aborted (the caller aborts it when the game ends). Without the portal or
 /// gamemoded it logs once and stops.
@@ -295,6 +400,16 @@ pub async fn register_games(log: impl Fn(&str) + Send) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_window_is_known_by_its_wm_class() {
+        assert!(is_client_class(
+            b"playergency-launcher\0playergency-launcher\0"
+        ));
+        assert!(is_client_class(b"Minecraft 26.4\0Minecraft 26.4\0"));
+        assert!(!is_client_class(b""));
+        assert!(!is_client_class(b"\0\0"));
+    }
 
     #[test]
     fn a_new_build_is_named_by_its_commit() {

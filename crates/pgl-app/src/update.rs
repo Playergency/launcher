@@ -66,8 +66,11 @@ pub enum Fail {
     Checksum,
     /// The new version does not start on this machine: not installed.
     Preflight,
-    /// The Flatpak portal before stage 4b.
+    /// No updater for this copy.
     NotAvailable,
+    /// The Flatpak portal refused the update: the player denied its one-time question, or the session has no dialog
+    /// to ask it in (Gaming Mode). A pull that fails after it was allowed is [`Fail::Network`].
+    Portal,
     /// A file could not be written.
     Disk,
 }
@@ -80,8 +83,6 @@ pub enum Event {
         kind: InstallKind,
         channel: Channel,
     },
-    /// Right after `Kind` for a Flatpak in Steam's Gaming Mode: the system installs its updates.
-    BySystem,
     Checking,
     UpToDate,
     Available {
@@ -161,7 +162,7 @@ pub fn current_version() -> Option<Version> {
 
 #[cfg(not(windows))]
 fn paths(layout: &Layout) -> Paths {
-    Paths::new(layout.root().join("bin"), crate::APP_ID)
+    Paths::new(layout.root().join("bin"), crate::EXE_NAME)
 }
 
 /// Windows: the installer puts the program where the player chose (by default
@@ -193,7 +194,9 @@ fn installed_here() -> Option<PathBuf> {
 pub fn installed_program() -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        crate::setup::sys::installed().map(|i| i.dir.join(crate::setup::plan::EXE))
+        crate::setup::sys::installed()
+            .map(|i| i.dir.join(crate::setup::plan::EXE))
+            .or_else(crate::testsplit::old_place_program)
     }
     #[cfg(not(windows))]
     {
@@ -231,21 +234,26 @@ pub fn detect_kind(layout: &Layout) -> InstallKind {
 }
 
 /// The channel: the player's choice, else the install record's, else stable.
-pub fn channel(layout: &Layout, settings: &AppSettings) -> Channel {
-    settings.update_channel.unwrap_or_else(|| {
-        record(layout)
-            .as_ref()
-            .and_then(|r| r.get("channel"))
-            .and_then(|c| c.as_str())
-            .and_then(Channel::from_code)
-            .unwrap_or_default()
-    })
+pub fn channel(_layout: &Layout, _settings: &AppSettings) -> Channel {
+    // The build's identity decides its channel (`pgl_core::identity`): the test build reads the
+    // test channel only, production the stable channel only. A production build following the test channel would
+    // swap a test build into production's place (and the test build would then take production's folder for its old
+    // place). The saved choice and the record's channel of older versions are not read any more.
+    identity_channel()
+}
+
+/// The channel this build's identity reads.
+pub fn identity_channel() -> Channel {
+    Channel::from_code(crate::IDENTITY.channel).unwrap_or_default()
 }
 
 /// The one-off finishing steps of this version's install (pgl_update::complete::Step), in order: a release that needs
 /// its install changed once (a file moved, a layout renamed) adds an item here instead of changing the updater. Each is
 /// idempotent and a no-op on a fresh install; its id is never reused.
-const FINISHING_STEPS: &[Step] = &[];
+const FINISHING_STEPS: &[Step] = &[
+    // 1.0.0-test.11: the test build's own place (crate::testsplit; a no-op in production and on a fresh install).
+    crate::testsplit::STEP,
+];
 
 /// The data files this version requires beside the program (media.toml's still and tile of each clip), only when the
 /// folder the clips are read from is this install's own (`video::media_dir`: not a Flatpak or a package, whose files
@@ -379,12 +387,7 @@ fn sources(layout: &Layout) -> Option<Sources> {
 const PORTAL_LOOK: Duration = Duration::from_secs(300);
 
 /// The backend for this copy; `None` for an unmanaged one (and when the build's key or version is unusable).
-/// `gaming_mode`: a Flatpak there leaves the install to the system's own updates (no portal dialog there).
-fn backend(
-    layout: &Layout,
-    kind: InstallKind,
-    gaming_mode: bool,
-) -> Option<Box<dyn UpdateBackend>> {
+fn backend(layout: &Layout, kind: InstallKind) -> Option<Box<dyn UpdateBackend>> {
     let own = || -> Option<SelfUpdater> {
         Some(SelfUpdater {
             sources: sources(layout)?,
@@ -399,26 +402,18 @@ fn backend(
         #[cfg(target_os = "linux")]
         InstallKind::Flatpak => Some(Box::new(crate::flatpak_portal::Portal::new(
             current_version()?,
-            gaming_mode,
         ))),
         // No Flatpak outside Linux.
         #[cfg(not(target_os = "linux"))]
-        InstallKind::Flatpak => {
-            let _ = gaming_mode;
-            None
-        }
+        InstallKind::Flatpak => None,
         InstallKind::Unmanaged => None,
     }
 }
 
 /// Starts the worker for the real launcher (not a demo, not the dev build: they get no handle).
-pub fn spawn(
-    layout: &Layout,
-    settings: &AppSettings,
-    gaming_mode: bool,
-) -> (Handle, async_channel::Receiver<Event>) {
+pub fn spawn(layout: &Layout, settings: &AppSettings) -> (Handle, async_channel::Receiver<Event>) {
     let kind = detect_kind(layout);
-    let backend = backend(layout, kind, gaming_mode);
+    let backend = backend(layout, kind);
     let restart_exe = backend.as_ref().and_then(|b| b.restart_exe());
     let channel = channel(layout, settings);
     let (req_tx, req_rx) = async_channel::unbounded();
@@ -439,7 +434,6 @@ pub fn spawn(
         pruned: false,
         mode: settings.update_mode,
         channel,
-        gaming_mode,
         rx: req_rx,
         tx: ev_tx,
         game: game.clone(),
@@ -473,8 +467,6 @@ struct Worker {
     pruned: bool,
     mode: Mode,
     channel: Channel,
-    /// Steam's Gaming Mode (a Flatpak there is updated by the system).
-    gaming_mode: bool,
     rx: async_channel::Receiver<Request>,
     tx: async_channel::Sender<Event>,
     /// Set while a game runs: also the download's pause flag.
@@ -510,6 +502,12 @@ enum Finish {
     Paused,
 }
 
+/// The channel file of this platform is not there (404 or 410: GitHub's answer for a missing asset): the channel has
+/// no release for this platform yet. Every other status, a refused signature or a cut connection stays a failure.
+fn no_release(e: &UpdateError) -> bool {
+    matches!(e, UpdateError::Fetch(FetchError::Status(404 | 410)))
+}
+
 fn fail_of(e: &UpdateError) -> Fail {
     match e {
         UpdateError::NotAvailable | UpdateError::NotInstallable => Fail::NotAvailable,
@@ -523,7 +521,7 @@ fn fail_of(e: &UpdateError) -> Fail {
         UpdateError::Install(InstallError::Checksum | InstallError::Size) => Fail::Checksum,
         UpdateError::Install(InstallError::Preflight(_)) => Fail::Preflight,
         UpdateError::Install(InstallError::Io(_)) => Fail::Disk,
-        UpdateError::Portal(_) => Fail::Network,
+        UpdateError::Portal(_) => Fail::Portal,
     }
 }
 
@@ -560,9 +558,6 @@ impl Worker {
                 kind: self.kind,
                 channel: self.channel,
             });
-            if self.kind == InstallKind::Flatpak && self.gaming_mode {
-                self.send(Event::BySystem);
-            }
             if self.kind == InstallKind::Own
                 && let Some(((bad, restored), err)) = install::take_rollback_notice(&self.paths)
             {
@@ -594,6 +589,8 @@ impl Worker {
         };
         let mut offer: Option<Offer> = None;
         let mut owed = Owed::default();
+        // A channel with no release for this platform yet said so once this run (see `no_release`).
+        let mut no_release_said = false;
         // Self-completion: due once the shell is up (the health mark first), then again on its own backoff while
         // something is missing.
         let mut finish_at = never();
@@ -747,6 +744,22 @@ impl Worker {
                                 }
                             }
                         }
+                    }
+                    Err(e) if no_release(&e) => {
+                        // The channel has no file for this platform (404): nothing to update to, not a failure.
+                        // A release may ship Linux only: a Windows install made from a privately handed setup
+                        // then reads no stable-windows-x86_64.json until a later release lists it. Up to date, one
+                        // log line per run, the normal 6 h rhythm.
+                        if !std::mem::replace(&mut no_release_said, true) {
+                            self.log(&format!(
+                                "check ({}): no release for {} on this channel yet ({e})",
+                                self.channel.code(),
+                                pgl_update::TARGET
+                            ));
+                        }
+                        next = soon(schedule.succeeded());
+                        offer = None;
+                        self.send(Event::UpToDate);
                     }
                     Err(e) => {
                         self.log(&format!("check ({}): {e}", self.channel.code()));
@@ -939,11 +952,11 @@ pub struct OfferView {
 pub enum Prompt {
     /// „Dostępna nowa wersja X” (mode „Pytaj”).
     Offer,
-    /// A Flatpak in Steam's Gaming Mode: „Dostępna aktualizacja – zainstaluje się z aktualizacją systemu” (once per
-    /// version and run; nothing to press).
-    BySystem,
     /// „Aktualizuj” finished: restart now?
     Ready,
+    /// „Aktualizuj” of a Flatpak that the portal did not deploy ([`Fail::Portal`]): the way on, at once (the
+    /// status line alone sits in Ustawienia, away from Home's offer where it was pressed).
+    PortalRefused,
     RolledBack {
         bad: String,
         restored: String,
@@ -971,26 +984,22 @@ pub struct UpdateView {
     pub prompt: Option<Prompt>,
     /// The offer the player answered „Później” this run: not offered again until another version appears.
     pub postponed: Option<String>,
-    /// [`Event::BySystem`]: a Flatpak in Steam's Gaming Mode is updated by the system (Bazzite and SteamOS update
-    /// Flatpaks themselves), never through the portal, whose one-time Access dialog has no backend there.
-    pub by_system: bool,
 }
 
 impl UpdateView {
     pub fn new(settings: &AppSettings) -> UpdateView {
         UpdateView {
             mode: settings.update_mode,
-            channel: settings.update_channel.unwrap_or_default(),
+            channel: identity_channel(),
             channel_choice: settings.update_channel,
             ..Default::default()
         }
     }
 
-    /// Whether this copy installs updates itself (a Flatpak through the portal: on a desktop it asks once,
-    /// „Zezwól”).
+    /// Whether this copy installs updates itself (a Flatpak through the portal, in Gaming Mode too: neither SteamOS
+    /// nor Bazzite updates Flatpaks by itself; the portal asks once, „Zezwól”).
     pub fn can_install(&self) -> bool {
-        self.kind == Some(InstallKind::Own)
-            || (self.kind == Some(InstallKind::Flatpak) && !self.by_system)
+        matches!(self.kind, Some(InstallKind::Own | InstallKind::Flatpak))
     }
 
     /// Whether the screen's button can check now.
@@ -1013,7 +1022,6 @@ impl UpdateView {
                     self.channel = channel;
                 }
             }
-            Event::BySystem => self.by_system = true,
             Event::Checking => self.status = Status::Checking,
             Event::UpToDate => {
                 self.status = Status::UpToDate;
@@ -1035,10 +1043,7 @@ impl UpdateView {
                 });
                 // „Pytaj” offers it once per version and run; „Automatycznie” installs without a word;
                 // „Tylko ręcznie” only shows it on the screen. A package only tells.
-                if fresh && self.by_system {
-                    // Any mode: nothing to choose, the system installs it.
-                    self.prompt = Some(Prompt::BySystem);
-                } else if fresh
+                if fresh
                     && self.mode == Mode::Ask
                     && matches!(
                         self.kind,
@@ -1064,8 +1069,11 @@ impl UpdateView {
                 }
                 self.prompt = Some(Prompt::Ready);
             }
-            Event::Failed { fail, .. } => {
+            Event::Failed { fail, manual } => {
                 self.status = Status::Failed(fail);
+                if fail == Fail::Portal && manual {
+                    self.prompt = Some(Prompt::PortalRefused);
+                }
             }
             Event::RolledBack { bad, restored } => {
                 self.prompt = Some(Prompt::RolledBack { bad, restored });
@@ -1106,34 +1114,33 @@ mod tests {
     }
 
     #[test]
-    fn a_flatpak_installs_through_the_portal_on_a_desktop_only() {
-        let flatpak = |by_system: bool| {
-            let mut u = UpdateView {
-                mode: Mode::Ask,
-                ..Default::default()
-            };
-            u.on_event(Event::Kind {
-                kind: InstallKind::Flatpak,
-                channel: Channel::Stable,
-            });
-            if by_system {
-                u.on_event(Event::BySystem);
-            }
-            u.on_event(available("0.2.0"));
-            u
+    fn a_flatpak_installs_through_the_portal_in_gaming_mode_too() {
+        // Neither SteamOS nor Bazzite updates Flatpaks by itself: „Pytaj” offers it and „Aktualizuj” goes to the
+        // portal wherever the launcher runs; a refused or impossible portal update says the way on.
+        let mut u = UpdateView {
+            mode: Mode::Ask,
+            ..Default::default()
         };
-        // Desktop: „Pytaj” offers it, „Aktualizuj” goes to the portal (its one-time „Zezwól”).
-        let desk = flatpak(false);
-        assert!(desk.can_install());
-        assert_eq!(desk.prompt, Some(Prompt::Offer));
-        // Gaming Mode: nothing to press, the system installs it; said once per version.
-        let mut gm = flatpak(true);
-        assert!(!gm.can_install() && gm.by_system);
-        assert_eq!(gm.prompt.take(), Some(Prompt::BySystem));
-        gm.on_event(available("0.2.0"));
-        assert_eq!(gm.prompt, None);
-        gm.on_event(available("0.2.1"));
-        assert_eq!(gm.prompt, Some(Prompt::BySystem));
+        u.on_event(Event::Kind {
+            kind: InstallKind::Flatpak,
+            channel: Channel::Stable,
+        });
+        u.on_event(available("0.2.0"));
+        assert!(u.can_install());
+        assert_eq!(u.prompt, Some(Prompt::Offer));
+        assert_eq!(
+            fail_of(&UpdateError::Portal("No portal support found".into())),
+            Fail::Portal
+        );
+        // Gaming Mode's sessions have no Access dialog for the portal's one-time question: „Aktualizuj” fails, and
+        // the player is told the way on at once.
+        u.prompt = None;
+        u.on_event(Event::Failed {
+            fail: Fail::Portal,
+            manual: true,
+        });
+        assert_eq!(u.status, Status::Failed(Fail::Portal));
+        assert_eq!(u.prompt, Some(Prompt::PortalRefused));
     }
 
     #[test]
@@ -1303,7 +1310,6 @@ mod tests {
             pruned: false,
             mode: Mode::Manual,
             channel: Channel::Test,
-            gaming_mode: false,
             rx: req_rx,
             tx: ev_tx,
             game: game.clone(),
@@ -1347,6 +1353,106 @@ mod tests {
         assert!(installed.load(Ordering::SeqCst));
         drop(handle);
         thread.join().unwrap();
+    }
+
+    /// A channel that answers the check with an HTTP status (no file for this platform: 404).
+    struct Answers(u16);
+
+    impl UpdateBackend for Answers {
+        fn kind(&self) -> InstallKind {
+            InstallKind::Own
+        }
+        fn can_install(&self) -> bool {
+            true
+        }
+        fn check(
+            &self,
+            _: Channel,
+        ) -> pgl_update::backend::BoxFuture<'_, Result<Found, UpdateError>> {
+            let s = self.0;
+            Box::pin(async move { Err(UpdateError::Fetch(FetchError::Status(s))) })
+        }
+        fn download<'a>(
+            &'a self,
+            _: &'a Offer,
+            _: &'a AtomicBool,
+            _: &'a pgl_update::backend::ProgressFn<'a>,
+        ) -> pgl_update::backend::BoxFuture<'a, Result<pgl_update::install::Staged, UpdateError>>
+        {
+            Box::pin(async { Err(UpdateError::NotAvailable) })
+        }
+        fn install(&self, _: &pgl_update::install::Staged) -> Result<(), UpdateError> {
+            Ok(())
+        }
+        fn restart_exe(&self) -> Option<PathBuf> {
+            None
+        }
+        fn complete<'a>(
+            &'a self,
+            _: Channel,
+            _: &'a [MediaReq],
+            _: &'a AtomicBool,
+        ) -> pgl_update::backend::BoxFuture<'a, Result<complete::Completion, UpdateError>> {
+            Box::pin(async { Err(UpdateError::NotAvailable) })
+        }
+    }
+
+    /// A release without Windows: a channel with no file for this platform (404) is "up to date", quietly: no failure for the UI, one log line per run however often it is checked. Any
+    /// other status stays a failure.
+    #[test]
+    fn a_channel_without_this_platform_is_up_to_date_and_said_once() {
+        for (status, quiet) in [(404, true), (410, true), (500, false), (403, false)] {
+            let dir = tempfile::tempdir().unwrap();
+            let (req_tx, req_rx) = async_channel::unbounded();
+            let (ev_tx, ev_rx) = async_channel::unbounded();
+            let game = Arc::new(AtomicBool::new(false));
+            let worker = Worker {
+                layout: Layout::new(dir.path()),
+                backend: Some(Box::new(Answers(status))),
+                kind: InstallKind::Own,
+                paths: Paths::new(dir.path().join("bin"), "playergency-launcher"),
+                media: Vec::new(),
+                steps: &[],
+                pruned: false,
+                mode: Mode::Auto,
+                channel: Channel::Stable,
+                rx: req_rx,
+                tx: ev_tx,
+                game: game.clone(),
+            };
+            let thread = std::thread::spawn(move || worker.run());
+            let handle = Handle {
+                tx: req_tx,
+                restart_exe: None,
+                game,
+            };
+            for _ in 0..3 {
+                handle.send(Request::Check { manual: false });
+                let outcome = loop {
+                    let e = ev_rx.recv_blocking().expect("the worker ended");
+                    if matches!(e, Event::UpToDate | Event::Failed { .. }) {
+                        break e;
+                    }
+                };
+                if quiet {
+                    assert_eq!(outcome, Event::UpToDate, "{status}");
+                } else {
+                    assert!(
+                        matches!(outcome, Event::Failed { .. }),
+                        "{status}: {outcome:?}"
+                    );
+                }
+            }
+            drop(handle);
+            thread.join().unwrap();
+            let log =
+                std::fs::read_to_string(dir.path().join("logs/launcher.log")).unwrap_or_default();
+            let lines = log.lines().filter(|l| l.contains("check (stable)")).count();
+            assert_eq!(lines, if quiet { 1 } else { 3 }, "{status}: {log}");
+            if quiet {
+                assert!(log.contains("no release for"), "{log}");
+            }
+        }
     }
 
     /// Self-completion's stand-in: each call counts; the first "downloads" (10 ms chunks) until the pause flag stops
@@ -1449,7 +1555,6 @@ mod tests {
             pruned: false,
             mode: Mode::Manual,
             channel: Channel::Test,
-            gaming_mode: false,
             rx: req_rx,
             tx: ev_tx,
             game: game.clone(),

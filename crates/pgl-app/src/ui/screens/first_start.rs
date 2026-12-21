@@ -14,12 +14,13 @@ use crate::state::{AppState, Msg, SteamStart, ids};
 /// How long the showcase's sign-in code claims to work (the sign-in's showcases use the same).
 const CODE_LIFETIME: Duration = super::login::SHOWCASE_CODE_LIFETIME;
 
-/// Every state of the setup the showcase holds: a desktop start with all three steps (each step, the sign-in's code,
-/// its wait, a failure and the account signed in), and Steam's gaming mode, where the setup has two (no Steam step,
-/// no copy buttons by the code).
-pub const NAMES: [&str; 9] = [
+/// Every state of the setup the showcase holds: a desktop start with its three steps (each step, the sign-in's code,
+/// its wait, a failure and the account signed in), the VR step of a start where VR can run (four steps), and Steam's
+/// gaming mode, where the setup has two (no Steam step, no copy buttons by the code).
+pub const NAMES: [&str; 10] = [
     "first-start-language",
     "first-start-steam",
+    "first-start-vr",
     "first-start-account",
     "first-start-account-wait",
     "first-start-account-code",
@@ -30,14 +31,15 @@ pub const NAMES: [&str; 9] = [
 ];
 
 /// A fresh install's first start in `settings`' language (the system's guess), from the desktop or in gaming mode,
-/// the backend's first words said (nobody signed in, the game not installed).
-pub fn fresh(settings: &AppSettings, gaming: bool) -> AppState {
+/// with VR possible here or not, the backend's first words said (nobody signed in, the game not installed).
+pub fn fresh(settings: &AppSettings, gaming: bool, vr: bool) -> AppState {
     let mut state = AppState::new(&AppSettings {
         first_start: Some(SetupStep::Language),
         ..settings.clone()
     });
     state.steam_start = SteamStart::Desktop;
     state.gaming_mode = gaming;
+    state.vr_possible = vr;
     state.settle_first_start();
     for event in [
         BackendEvent::Accounts(vec![]),
@@ -54,7 +56,7 @@ pub fn showcase(name: &str, settings: &AppSettings) -> Option<AppState> {
         return None;
     }
     let gaming = name.starts_with("first-start-gaming-");
-    let mut state = fresh(settings, gaming);
+    let mut state = fresh(settings, gaming, name.starts_with("first-start-vr"));
     let click = |id: FocusId| Msg::Pointer { id, click: true };
     let event = Msg::Backend;
     let lang = if settings.lang == crate::i18n::Lang::Pl {
@@ -81,7 +83,7 @@ pub fn showcase(name: &str, settings: &AppSettings) -> Option<AppState> {
     if step != "language" {
         msgs.push(click(lang));
     }
-    if step.starts_with("account") && !gaming {
+    if (step.starts_with("account") || step.starts_with("vr")) && !gaming {
         msgs.push(click(ids::SETUP_STEAM_LATER));
     }
     if step.starts_with("account-") {
@@ -137,11 +139,19 @@ mod tests {
                     SetupStep::Language
                 } else if name.contains("steam") {
                     SetupStep::Steam
+                } else if name.contains("-vr") {
+                    SetupStep::Vr
                 } else {
                     SetupStep::Account
                 };
                 assert_eq!(setup.at, want, "{name}");
-                let of = if name.contains("gaming") { 2 } else { 3 };
+                let of = if name.contains("gaming") {
+                    2
+                } else if name.contains("-vr") {
+                    4
+                } else {
+                    3
+                };
                 assert_eq!(setup.position().1, of, "{name}");
                 assert_eq!(
                     matches!(s.login, LoginView::Code { .. }),

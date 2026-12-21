@@ -1,14 +1,24 @@
 #!/usr/bin/env python3
-"""Selftest: the metainfo's <release> is stamped by both Flatpak builds.
+"""Selftest: the metainfo's <release> is stamped by both Flatpak builds, notes included.
 
 Runs the manifests' own stamping build-commands on a copy of the metainfo, after the placeholder substitution
 flatpak/build.sh does over the whole manifest (version, sha, date) and with the Flathub manifest's env filled the way
-its publish step fills it; the result must carry the version and the date. Also: an unstamped date fails the guard."""
+its publish step fills it; the result must carry the version, the date and the
+release's notes as its description (software centres show it as the release's details), escaped, English and Polish. Also: an
+unstamped date fails the guard; a release or a signed build without notes is refused (flatpak/release-notes.py stage,
+which flatpak/build.sh runs; stable-repo.sh's check before signing; the Flathub manifest, always a release)."""
+import argparse
+import base64
+import importlib.machinery
+import importlib.util
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 try:
@@ -19,54 +29,180 @@ except ImportError:  # the CI image has no PyYAML; local checks run it (as scrip
 
 ROOT = Path(__file__).resolve().parent.parent
 META = "/app/share/metainfo/com.playergency.Launcher.metainfo.xml"
+NOTES = "target/release-notes"
+NOTES_PY = ROOT / "flatpak/release-notes.py"
+# Everything that breaks text into XML or a shell line: an apostrophe, &, <, >, /, quotes, Polish letters, two
+# paragraphs and a list.
+EN = "What's new: split screen & <pads> for 2/4 players, \"quoted\".\n\n- Faster start\n- Notes in Bazaar"
+PL = "Nowość: podzielony ekran dla 2/4 graczy – zażółć gęślą jaźń.\n- Szybszy start"
 
 
-def stamp_commands(manifest_text: str):
-    man = yaml.safe_load(manifest_text)
-    app = next(m for m in man["modules"] if isinstance(m, dict) and m.get("name") == "playergency-launcher")
-    cmds = [c for c in app["build-commands"] if META in c and not c.startswith("install ")]
-    return app["build-options"]["env"], cmds
+def load(name: str, path: Path):
+    loader = importlib.machinery.SourceFileLoader(name, str(path))
+    spec = importlib.util.spec_from_loader(name, loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
 
 
-def run(env: dict, cmds: list) -> tuple:
+def stamp_commands(manifest: dict):
+    app = next(m for m in manifest["modules"] if isinstance(m, dict) and m.get("name") == "playergency-launcher")
+    cmds = [c for c in app["build-commands"] if (META in c or NOTES in c) and not c.startswith("install ")]
+    return app, app["build-options"]["env"], cmds
+
+
+def run(env: dict, cmds: list, notes: str | None) -> tuple:
+    """The stamping commands in a build dir of their own, the staged notes file there when notes is not None."""
     with tempfile.TemporaryDirectory() as d:
         meta = Path(d) / "m.xml"
         meta.write_text((ROOT / "flatpak/com.playergency.Launcher.metainfo.xml").read_text())
+        if notes is not None:
+            (Path(d) / NOTES).mkdir(parents=True)
+            (Path(d) / NOTES / "description.xml").write_text(notes)
         e = dict(os.environ, **{k: str(v) for k, v in env.items()})
-        ok = all(subprocess.run(["sh", "-c", c.replace(META, str(meta))], env=e).returncode == 0 for c in cmds)
+        ok = all(subprocess.run(["sh", "-c", c.replace(META, str(meta))], env=e, cwd=d,
+                                stderr=subprocess.DEVNULL).returncode == 0 for c in cmds)
         return ok, meta.read_text()
 
 
+def release(out: str, version: str):
+    for r in ET.fromstring(out).iter("release"):
+        if r.get("version") == version:
+            return r
+    return None
+
+
+def notes_py(*args, env_notes=None) -> subprocess.CompletedProcess:
+    e = dict(os.environ)
+    e.pop("PGL_RELEASE_NOTES", None)
+    if env_notes is not None:
+        e["PGL_RELEASE_NOTES"] = env_notes
+    return subprocess.run([sys.executable, "-I", str(NOTES_PY), *args], env=e, capture_output=True, text=True)
+
+
 def main() -> int:
-    fails = 0
+    fails = []
+    rn = load("release_notes", NOTES_PY)
     build_sh = (ROOT / "flatpak/build.sh").read_text()
     for ph in ("@PGL_VERSION@", "@PGL_GIT_SHA@", "@PGL_RELEASE_DATE@"):
         if f'"s/{ph}/' not in build_sh:
-            print(f"metainfo-selftest: flatpak/build.sh no longer substitutes {ph}"); fails += 1
-    # flatpak/build.sh: the same substitutions over the whole manifest text.
+            fails.append(f"flatpak/build.sh no longer substitutes {ph}")
+    if not re.search(r"release-notes\.py stage target/release-notes/description\.xml .*\n?.*--signed", build_sh):
+        fails.append("flatpak/build.sh no longer stages the release's notes (release-notes.py stage … --signed)")
+    if "release-notes.py check" not in (ROOT / "flatpak/stable-repo.sh").read_text():
+        fails.append("flatpak/stable-repo.sh no longer checks the release's description before it signs")
+
+    # flatpak/build.sh: the same substitutions over the whole manifest text, the notes as build.sh stages them.
     text = (ROOT / "flatpak/com.playergency.Launcher.yml").read_text()
     for ph, val in (("@PGL_VERSION@", "1.0.0-test.9"), ("@PGL_GIT_SHA@", "abc123"), ("@PGL_RELEASE_DATE@", "2026-12-15")):
         text = text.replace(ph, val)
-    env, cmds = stamp_commands(text)
+    man = yaml.safe_load(text)
+    app, env, cmds = stamp_commands(man)
     if len(cmds) < 2:
         print("metainfo-selftest: the manifest has no stamping commands"); return 1
-    ok, out = run(env, cmds)
-    if not ok or '<release version="1.0.0-test.9" date="2026-12-15"/>' not in out:
-        print("metainfo-selftest: flatpak/build.sh's build does not stamp the metainfo"); fails += 1
-    # Flathub: the generated manifest, its placeholders filled at publish.
-    fh = (ROOT / "flatpak/flathub/com.playergency.Launcher.yml").read_text()
-    env, cmds = stamp_commands(fh)
-    env = dict(env, PGL_VERSION="1.0.0", PGL_RELEASE_DATE="2027-01-02")
-    ok, out = run(env, cmds)
-    if not ok or '<release version="1.0.0" date="2027-01-02"/>' not in out:
-        print("metainfo-selftest: the Flathub build does not stamp the metainfo"); fails += 1
-    # A build with no date fails its guard.
-    ok, _ = run(dict(env, PGL_RELEASE_DATE=""), cmds)
-    if ok:
-        print("metainfo-selftest: an empty date passed the guard"); fails += 1
-    if re.search(r"@PGL_(VERSION|RELEASE_DATE)@", out):
-        print("metainfo-selftest: a placeholder is left"); fails += 1
-    print("metainfo-selftest: ok" if not fails else f"metainfo-selftest: {fails} failure(s)")
+    if not any(isinstance(s, dict) and s.get("path") == f"../{NOTES}" and s.get("dest") == NOTES for s in app["sources"]):
+        fails.append(f"the manifest does not carry ../{NOTES} into the build")
+    b64 = notes_py("encode", "--en", EN, "--pl", PL).stdout.strip()
+    with tempfile.TemporaryDirectory() as d:
+        staged = Path(d) / "description.xml"
+        r = notes_py("stage", str(staged), "--version", "1.0.0", "--signed", env_notes=b64)
+        notes = staged.read_text() if r.returncode == 0 else ""
+    if r.returncode != 0 or "</description>" not in notes:
+        fails.append(f"release-notes.py stage wrote no description from PGL_RELEASE_NOTES ({r.stderr.strip()})")
+    ok, out = run(env, cmds, notes)
+    try:
+        rel = release(out, "1.0.0-test.9")
+    except ET.ParseError as e:
+        rel = None; fails.append(f"the stamped metainfo is not XML: {e}")
+    if not ok or rel is None or rel.get("date") != "2026-12-15":
+        fails.append("flatpak/build.sh's build does not stamp the version and date")
+    else:
+        d = rel.find("description")
+        en = [p for p in (d if d is not None else []) if not p.get("{http://www.w3.org/XML/1998/namespace}lang")]
+        pl = [x for x in (d.iter() if d is not None else []) if x.get("{http://www.w3.org/XML/1998/namespace}lang") == "pl"]
+        if not en or (en[0].text or "") != "What's new: split screen & <pads> for 2/4 players, \"quoted\".":
+            fails.append(f"the release's English description is wrong: {[ET.tostring(x, 'unicode') for x in en]}")
+        if [x.text for x in pl] != ["Nowość: podzielony ekran dla 2/4 graczy – zażółć gęślą jaźń.", "Szybszy start"]:
+            fails.append(f"the release's Polish description is wrong: {[x.text for x in pl]}")
+        if d is not None and any(u.get("{http://www.w3.org/XML/1998/namespace}lang") for u in d.iter("ul")):
+            fails.append("a translated <ul> (AppStream refuses it: translate the <li>)")
+        if not rn.has_description(out, "1.0.0-test.9"):
+            fails.append("release-notes.py check does not see the stamped description")
+    if shutil.which("appstreamcli") and ok:
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "com.playergency.Launcher.metainfo.xml"; p.write_text(out)
+            v = subprocess.run(["appstreamcli", "validate", "--no-net", str(p)], capture_output=True, text=True)
+            if v.returncode != 0:
+                fails.append(f"appstreamcli validate: {v.stdout.strip()}")
+
+    # A test build without notes (an empty staged file): stamped, no description, no placeholder left.
+    ok, out = run(env, cmds, "")
+    if not ok or "@PGL_" in out or release(out, "1.0.0-test.9") is None:
+        fails.append("an unsigned test build without notes does not stamp cleanly")
+    elif rn.has_description(out, "1.0.0-test.9"):
+        fails.append("release-notes.py check passed a release without a description")
+    p = subprocess.run([sys.executable, "-I", str(NOTES_PY), "check", "-", "1.0.0-test.9"], input=out, text=True,
+                       capture_output=True)
+    if p.returncode == 0:
+        fails.append("release-notes.py check - passed a release without a description (stable-repo.sh would sign it)")
+
+    # release-notes.py stage: a release (X.Y.Z) or a signed build without notes is refused; a test build is not.
+    with tempfile.TemporaryDirectory() as d:
+        o = str(Path(d) / "x.xml")
+        for args, want in ((["--version", "1.0.0"], 1), (["--version", "1.0.0-test.9", "--signed"], 1),
+                           (["--version", "1.0.0-test.9"], 0), (["--version", "dev"], 0)):
+            for en_text in (None, json.dumps({"en": "  ", "pl": "x"})):
+                envn = None if en_text is None else base64.b64encode(en_text.encode()).decode()
+                rc = notes_py("stage", o, *args, env_notes=envn).returncode
+                if rc != want:
+                    fails.append(f"release-notes.py stage {' '.join(args)} without English notes: rc {rc}, not {want}")
+        if notes_py("stage", o, "--version", "1.0.0", env_notes="not base64!").returncode == 0:
+            fails.append("a malformed PGL_RELEASE_NOTES passed")
+    if notes_py("encode", "--en", "", "--pl", "x").returncode == 0:
+        fails.append("release-notes.py encode passed notes without English")
+
+    # Flathub: the manifest flathub-manifest writes for a release, its notes inline.
+    fm = load("flathub_manifest", ROOT / "scripts/flathub-manifest")
+    ns = dict(repo_url="https://example.org/r.git", commit="c0ffee", jar_base="https://example.org/j", version="1.0.0",
+              date="2027-01-02", notes_en=EN, notes_pl=PL)
+    fh = fm.transform(argparse.Namespace(**ns))
+    app, env, cmds = stamp_commands(fh)
+    inline = [s for s in app["sources"] if isinstance(s, dict) and s.get("type") == "inline" and s.get("dest") == NOTES]
+    if len(inline) != 1 or inline[0].get("dest-filename") != "description.xml":
+        fails.append("the Flathub manifest does not carry the notes as one inline description.xml")
+    else:
+        ok, out = run(env, cmds, inline[0]["contents"])
+        rel = release(out, "1.0.0") if ok else None
+        if rel is None or rel.get("date") != "2027-01-02" or not rn.has_description(out, "1.0.0"):
+            fails.append("the Flathub build does not stamp the version, date and notes")
+        # A build with no date, or the 1970 one a tree without .git used to get, fails its guard.
+        for bad in ("", "1970-01-01"):
+            if run(dict(env, PGL_RELEASE_DATE=bad), cmds, inline[0]["contents"])[0]:
+                fails.append(f"the date {bad!r} passed the guard")
+        # Flathub builds are releases: an empty notes file, or the committed manifest's placeholder, fails the build.
+        if run(env, cmds, "")[0]:
+            fails.append("the Flathub build passed without a release description")
+    committed = yaml.safe_load((ROOT / "flatpak/flathub/com.playergency.Launcher.yml").read_text())
+    app, env, cmds = stamp_commands(committed)
+    inline = [s for s in app["sources"] if isinstance(s, dict) and s.get("type") == "inline"]
+    if not inline or run(dict(env, PGL_VERSION="1.0.0", PGL_RELEASE_DATE="2027-01-02"), cmds, inline[0]["contents"])[0]:
+        fails.append("the committed Flathub manifest (notes still a placeholder) would build")
+    try:
+        fm.main.__globals__["sys"].argv = ["flathub-manifest", "--version", "1.0.0", "--check"]
+        with open(os.devnull, "w") as null:
+            old, sys.stderr = sys.stderr, null
+            try:
+                fm.main()
+                fails.append("flathub-manifest took a release version without --notes-en")
+            finally:
+                sys.stderr = old
+    except SystemExit as e:
+        if e.code != 2:
+            fails.append(f"flathub-manifest without notes: exit {e.code}, not 2")
+
+    for f in fails:
+        print(f"metainfo-selftest: {f}")
+    print("metainfo-selftest: ok" if not fails else f"metainfo-selftest: {len(fails)} failure(s)")
     return 1 if fails else 0
 
 

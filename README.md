@@ -5,7 +5,7 @@
 <h1 align="center">Playergency Launcher</h1>
 
 <p align="center">
-  <b>A full Minecraft: Java Edition launcher for your PC, and the only one made for the couch: everything on a gamepad, up to four players on one screen.</b><br>
+  <b>Minecraft: Java Edition from the couch: everything on a gamepad, up to four players on one screen.</b><br>
   Steam Deck · SteamOS · Bazzite · Linux · Windows — free and open source
 </p>
 
@@ -20,13 +20,16 @@
 
 > NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
-## On the couch, the TV and the Steam Deck
+## Features
 
 - <img src="docs/img/icons/pad-support.svg" width="20" height="20" alt=""> **Gamepad from menu to last block** – launcher and game, also in Steam Deck Game Mode
 - <img src="docs/img/icons/split.svg" width="20" height="20" alt=""> **Split screen for up to four** – each player with their own account, pad or keyboard and mouse
 - <img src="docs/img/icons/lan.svg" width="20" height="20" alt=""> **LAN games** – play together on your home network
 - <img src="docs/img/icons/vr.svg" width="20" height="20" alt=""> **VR** – our VR pack with Vivecraft (needs SteamVR)
+- **Ready packs** – mods and shaders tuned by us, always on the newest Minecraft
+- **Every Minecraft version, Beta and Alpha included** – Fabric, Quilt, Forge, NeoForge; mods and modpacks from Modrinth
 - **Sign in on your phone** – a code on Microsoft's page, no password on the pad
+- **Server management**, world backups, skins with a 3D preview
 - Xbox, PlayStation and Steam Deck glyphs · gyro aiming · rumble · on-screen keyboard
 - The gamepad also works in mod screens: Sodium, Iris, Xaero's Minimap and World Map
 
@@ -35,15 +38,6 @@
   <img src="docs/img/split-2p.webp" alt="Two players in split screen, each in their own game." width="49%"><br>
   <sub>Real split-screen play.</sub>
 </p>
-
-## On a PC, with mouse and keyboard
-
-- **Every Minecraft version, Beta and Alpha included**
-- **Every loader** – Fabric, Quilt, Forge, NeoForge, Legacy Fabric, Babric, Ornithe
-- **Modpacks** from Modrinth and ATLauncher; MultiMC and Prism import
-- **Mods, shaders and resource packs** per game, from Modrinth
-- **Server management**, worlds, world backups, skins with a 3D preview
-- **Discord status** – what you play, if you want it there
 
 ## Ready packs
 
@@ -59,6 +53,7 @@
 |---|---|---|---|
 | 26.3 | Yes | Yes | Yes |
 | 26.4 | Yes | Yes | Yes |
+| 26.4.1 | Yes | Yes | Yes |
 | b1.7.3 | Later | Yes | Later |
 | 1.8.9 | Later | Yes | Yes |
 | 1.12.2 | Later | Yes | Yes |
@@ -67,7 +62,7 @@
 Every other version: split screen, and LAN from 1.3, without the gamepad.
 <!-- /support-table -->
 
-The gamepad and split screen also work on NeoForge (beta).
+The gamepad and split screen also work on NeoForge (beta) on 26.3, 26.4 and 26.4.1.
 
 ## Download
 
@@ -75,25 +70,32 @@ From [Releases](https://github.com/Playergency/launcher/releases). Install once,
 
 | | System | File |
 |---|---|---|
-| <img src="docs/img/os/windows.svg" width="20" height="20" alt=""> | Windows x64 | `Playergency-Launcher-Setup-<version>.exe` or `…-windows-x86_64.zip` |
-| <img src="docs/img/os/windows.svg" width="20" height="20" alt=""> | Windows ARM64 (experimental) | `Playergency-Launcher-Setup-<version>-arm64-experimental.exe` |
-| <img src="docs/img/os/steamdeck.svg" width="20" height="20" alt=""> | Steam Deck, SteamOS, Bazzite, Linux x86_64 | `playergency-launcher-<version>-linux-x86_64.tar.gz` |
+| <img src="docs/img/os/windows.svg" width="20" height="20" alt=""> | Windows x64 | Coming soon |
+| <img src="docs/img/os/windows.svg" width="20" height="20" alt=""> | Windows ARM64 (experimental) | Coming soon |
+| <img src="docs/img/os/steamdeck.svg" width="20" height="20" alt=""> | Steam Deck, SteamOS, Linux x86_64 | `playergency-launcher-<version>-linux-x86_64.tar.gz` |
+| <img src="docs/img/os/linux.svg" width="20" height="20" alt=""> | Bazzite, Fedora Atomic and other immutable systems | Flatpak `com.playergency.Launcher` (below) |
 | <img src="docs/img/os/linux.svg" width="20" height="20" alt=""> | Linux ARM64, Steam Frame | `playergency-launcher-<version>-linux-aarch64.tar.gz` |
-| <img src="docs/img/os/archlinux.svg" width="20" height="20" alt=""> | Arch, CachyOS, Manjaro | AUR `playergency-launcher-bin` |
 
-**Windows:** run the installer, or unpack the zip anywhere.
-
-**Linux:** unpack, then run the installer; the first start offers to add the launcher to Steam.
+**Steam Deck / SteamOS:** take the x86_64 archive. In Desktop Mode, in a terminal in the folder with the download:
 
 ```sh
 tar xzf playergency-launcher-<version>-linux-x86_64.tar.gz && cd playergency-launcher-<version>
-./install.sh playergency-launcher
+./install.sh
 ```
 
-**Steam Deck / SteamOS:** the same in Desktop Mode, with `./install.sh --add-to-steam playergency-launcher`;
-then play from Library → Non-Steam.
+No password needed. It adds itself to Steam (even with Steam closed) and updates itself, in Gaming Mode too. Play
+from Library → Non-Steam. The same works on any other Linux.
 
-**AUR:** `yay -S playergency-launcher-bin`
+**Flatpak (Bazzite, Fedora Atomic and other immutable systems):** in a terminal:
+
+```sh
+flatpak install --user --from https://flatpak.playergency.com/com.playergency.Launcher.flatpakref && flatpak permission-set flatpak updates com.playergency.Launcher yes
+```
+
+It installs for your user (no password) and lets the launcher update itself, in Gaming Mode too. On a desktop with
+Discover or GNOME Software, the
+[.flatpakref](https://flatpak.playergency.com/com.playergency.Launcher.flatpakref) also installs in one click. On
+the Steam Deck, use the archive.
 
 ### Installing on the Steam Frame
 

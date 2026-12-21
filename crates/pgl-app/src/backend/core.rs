@@ -333,12 +333,6 @@ async fn serve(
                     }
                 });
             }
-            Cmd::PlayOffline { instance } => {
-                let logouts = w.logouts.load(Ordering::SeqCst);
-                w.start_job(&mut tasks, JobKind::Play, move |w| async move {
-                    w.play(logouts, &instance, PlayHow::Offline).await
-                });
-            }
             Cmd::SplitAllowInput => {
                 let w = w.clone();
                 tasks.spawn(async move {
@@ -418,6 +412,15 @@ async fn serve(
                 let w = w.clone();
                 let logouts = w.logouts.load(Ordering::SeqCst);
                 tasks.spawn(async move { w.skin(SkinOp::Reset, logouts).await });
+            }
+            Cmd::CapeSet { id } => {
+                let w = w.clone();
+                let logouts = w.logouts.load(Ordering::SeqCst);
+                let op = match id {
+                    Some(id) => SkinOp::SetCape { id },
+                    None => SkinOp::HideCape,
+                };
+                tasks.spawn(async move { w.skin(op, logouts).await });
             }
             Cmd::SaveSettings(settings) => {
                 // Small and rare: written here, in order, under the folder lock this thread
@@ -702,13 +705,8 @@ impl Worker {
     /// and what kind of failure it was.
     fn failure(&self, origin: Origin, e: &Error) -> BackendEvent {
         self.log.line(&format!("{origin:?}: {e}"));
-        // A Play that failed on the network may go on offline, when the primary signed in on this device.
-        if origin == Origin::Play
-            && e.kind() == ErrorKind::Network
-            && self.accounts.cached_profile(None).is_some()
-        {
-            self.emit(BackendEvent::OfflineOffer);
-        }
+        // Narrow offline play is only for sign-in servers that cannot be reached, which Play's sign-in decides itself
+        // (review 1.0 F1); a download's network failure (a Modrinth 503) is shown as itself.
         BackendEvent::Failed(origin, Failure::from(e))
     }
 
@@ -1003,6 +1001,11 @@ impl Worker {
         if !matches!(&editions, BackendEvent::AccountEditions(e) if e.is_empty()) {
             self.emit(editions);
         }
+        // Only when there are capes to show (the UI forgets them itself when the primary changes).
+        let capes = self.capes();
+        if matches!(&capes, BackendEvent::Capes(Some(_))) {
+            self.emit(capes);
+        }
     }
 
     fn send_instance(&self) {
@@ -1238,11 +1241,15 @@ impl Worker {
             SkinOp::Read => "read",
             SkinOp::Upload { .. } => "upload",
             SkinOp::Reset => "reset",
+            SkinOp::SetCape { .. } => "cape",
+            SkinOp::HideCape => "cape off",
         };
         let action = match &op {
             SkinOp::Read => None,
             SkinOp::Upload { .. } => Some(SkinAction::Upload),
             SkinOp::Reset => Some(SkinAction::Reset),
+            SkinOp::SetCape { .. } => Some(SkinAction::CapeSet),
+            SkinOp::HideCape => Some(SkinAction::CapeHide),
         };
         let logged_out = || self.logouts.load(Ordering::SeqCst) != logouts;
         let result = {
@@ -1258,11 +1265,35 @@ impl Worker {
                 }
             };
             let r = match self.primary_store().await {
-                Ok((_held, store)) => session::skin_call(&self.ctx, &store, &op, &signed_in).await,
-                Err(e) => Err(e),
+                Ok((_held, store)) => {
+                    let r = session::skin_call(&self.ctx, &store, &op, &signed_in).await;
+                    self.log
+                        .line(&format!("skin {what}: {}", skin::log_status(&r)));
+                    // A cape the profile no longer owns: the list shown was stale, so it is read again (once, never
+                    // on a 429).
+                    match r {
+                        Err(e) if SkinFailure::from(&e) == SkinFailure::CapeNotOwned => {
+                            let again =
+                                session::skin_call(&self.ctx, &store, &SkinOp::Read, &signed_in)
+                                    .await;
+                            self.log
+                                .line(&format!("skin read: {}", skin::log_status(&again)));
+                            if let Ok(skins) = &again {
+                                let uuid = uuid.lock().map(|u| u.clone()).unwrap_or_default();
+                                self.cache_skin(&uuid, skins).await;
+                            }
+                            Err(e)
+                        }
+                        r => r,
+                    }
+                }
+                Err(e) => {
+                    let r = Err(e);
+                    self.log
+                        .line(&format!("skin {what}: {}", skin::log_status(&r)));
+                    r
+                }
             };
-            self.log
-                .line(&format!("skin {what}: {}", skin::log_status(&r)));
             if let Ok(skins) = &r {
                 let uuid = uuid.lock().map(|u| u.clone()).unwrap_or_default();
                 self.cache_skin(&uuid, skins).await;
@@ -1288,6 +1319,7 @@ impl Worker {
     /// downloaded only when its URL is new. No active skin forgets the cache. Says
     /// [`BackendEvent::SkinChanged`] when the cache changed.
     async fn cache_skin(&self, uuid: &str, skins: &skin::ProfileSkins) {
+        self.cache_capes(uuid, skins).await;
         let Some(dir) = skin_cache::profile_dir(&self.skin_dir(), uuid) else {
             return;
         };
@@ -1304,7 +1336,7 @@ impl Worker {
             uuid: uuid.to_string(),
             url: active.url.clone(),
             slim: active.slim,
-            cape: skins.cape.clone(),
+            cape: skins.active_cape().map(|c| c.alias.clone()),
         };
         let have_png = dir.join("profile.png").is_file();
         if old.as_ref() == Some(&meta) && have_png {
@@ -1332,6 +1364,53 @@ impl Worker {
             }
             Err(e) => self.log.line(&format!("skin cache: {e}")),
         }
+    }
+
+    /// Caches the owned capes of account `uuid` (`skin/profiles/<uuid>/capes.*`): a picture is downloaded only when
+    /// its cape is new, its URL changed or its file is gone (a failed download is tried again at the next read).
+    /// Says [`BackendEvent::Capes`] when the cache changed.
+    async fn cache_capes(&self, uuid: &str, skins: &skin::ProfileSkins) {
+        let Some(dir) = skin_cache::profile_dir(&self.skin_dir(), uuid) else {
+            return;
+        };
+        let old = skin_cache::capes_meta(&dir).unwrap_or_default();
+        let metas: Vec<skin_cache::CapeMeta> = (skins.capes.iter())
+            .map(|c| skin_cache::CapeMeta {
+                id: c.id.clone(),
+                alias: c.alias.clone(),
+                url: c.url.clone(),
+                active: c.active,
+            })
+            .collect();
+        let mut pngs = Vec::new();
+        for c in &skins.capes {
+            let cached = old.iter().any(|o| o.id == c.id && o.url == c.url)
+                && skin_cache::cape_png(&dir, &c.id).is_some_and(|p| p.is_file());
+            if cached {
+                continue;
+            }
+            let r = skin::cape_texture(&self.ctx, &c.url).await;
+            self.log
+                .line(&format!("cape picture: {}", skin::log_status(&r)));
+            if let Ok(png) = r {
+                pngs.push((c.id.clone(), png));
+            }
+        }
+        let listed = skin_cache::capes_meta(&dir).is_some();
+        if listed && old == metas && pngs.is_empty() {
+            return;
+        }
+        match skin_cache::save_capes(&dir, &metas, &pngs) {
+            Ok(()) => self.emit(self.capes()),
+            Err(e) => self.log.line(&format!("cape cache: {e}")),
+        }
+    }
+
+    /// The primary account's cached capes ([`BackendEvent::Capes`]).
+    fn capes(&self) -> BackendEvent {
+        let dir = (self.accounts.primary_uuid())
+            .and_then(|uuid| skin_cache::profile_dir(&self.skin_dir(), &uuid));
+        BackendEvent::Capes(dir.and_then(|d| skin_cache::owned_capes(&d)))
     }
 
     // ---- play ----
@@ -1396,13 +1475,9 @@ impl Worker {
                 if logged_out() {
                     return last;
                 }
-                let r = match *how == PlayHow::Offline {
-                    // „Graj offline”: Microsoft is not asked.
-                    true => self
-                        .offline_session()
-                        .ok_or_else(|| Error::from(AuthError::NotSignedIn)),
-                    false => session::sign_in_account(&self.ctx, &self.accounts, None).await,
-                };
+                // Offline only when the sign-in servers cannot be reached (below; review 1.0 F1): reachable, the game
+                // gets a normal session and any other failure shows as itself.
+                let r = session::sign_in_account(&self.ctx, &self.accounts, None).await;
                 if let Ok(s) = &r
                     && !s.is_offline()
                 {
@@ -1528,6 +1603,8 @@ impl Worker {
             crash_dir: crash_dir.clone(),
             // The device's „MangoHud” (launcher.toml); core leaves it out where it does not apply.
             mangohud: crate::settings::AppSettings::load(&ctx.layout).mangohud,
+            // No gamescope around the game, whatever an older file of the game says (the option left the settings).
+            no_gamescope: true,
             ..launch::PlanOpts::default()
         };
         let mut plan = launch::prepare_with(ctx, name, session, &self.host, &opts, |p| {
@@ -1672,7 +1749,7 @@ impl Worker {
                 self.log.line(&format!("play, LAN: joining {address}"));
                 (address.clone(), None)
             }
-            PlayHow::Online | PlayHow::Offline | PlayHow::Server { .. } => return Ok(None),
+            PlayHow::Online | PlayHow::Server { .. } => return Ok(None),
         };
         let late = self.joins_late(name, &cfg)?;
         let args = server_join_args(&cfg.minecraft, &to, &plain, late)?;
@@ -2109,6 +2186,7 @@ impl Worker {
                 // Split's sandbox binds the launcher's runtimes only, and no overlay over the tiles.
                 mangohud: false,
                 java: None,
+                no_gamescope: true,
             };
             let mut plan = launch::plan_in(&ctx.layout, &g.inst, &g.cfg, s, &self.host, &opts)?;
             if !is_primary {
@@ -2157,7 +2235,7 @@ impl Worker {
                 // „Nowy świat”: the pad mod opens the create-world screen (a JVM property, before the main class; a
                 // split plan is `bare`, so its program is java and its first argument the JVM's, as `game_props`).
                 plan.args
-                    .insert(0, launch::Arg::Plain(sp::new_world_prop().to_string()));
+                    .insert(0, launch::Arg::Plain(sp::new_world_prop()));
             }
             // 1.14–1.16.5 and their snapshots crash when they connect at start: our jar joins after the first
             // resource load (`sp::LATE_JOIN_ARG`); without it such a game is refused, not started into a crash.
@@ -2894,7 +2972,6 @@ impl Log {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum PlayHow {
     Online,
-    Offline,
     HostLan {
         world: String,
     },

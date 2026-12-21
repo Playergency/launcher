@@ -137,7 +137,7 @@
     ],
     "name": "Mod Menu",
     "schemaVersion": 1,
-    "version": "22.0.0-rc.1"
+    "version": "22.0.0-rc.3"
   },
   "nested": {
     "META-INF/jars/fabric-api-base-2.1.2+59cb0b3ba2.jar": {

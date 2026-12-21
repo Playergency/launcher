@@ -19,6 +19,7 @@ pub mod forge;
 mod fsutil;
 pub mod gamelang;
 pub mod host;
+pub mod identity;
 pub mod import;
 pub mod instance;
 pub mod java;
@@ -63,6 +64,7 @@ pub mod steam;
 pub mod support;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
+pub mod testsplit;
 pub mod tokens;
 pub mod voicechat;
 pub mod vr;

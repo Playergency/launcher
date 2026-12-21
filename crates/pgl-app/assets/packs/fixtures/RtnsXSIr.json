@@ -47,7 +47,7 @@
     "name": "Xaero's Minimap",
     "schemaVersion": 1,
     "suggests": {},
-    "version": "26.6.3"
+    "version": "26.6.4"
   },
   "nested": {
     "META-INF/jars/xaerolib-fabric-26.4-1.8.12.jar": {

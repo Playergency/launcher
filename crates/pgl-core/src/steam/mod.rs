@@ -3,6 +3,8 @@
 
 pub mod input;
 pub mod install;
+pub mod localconfig;
+pub mod loginusers;
 pub mod shortcut;
 pub mod vdf;
 

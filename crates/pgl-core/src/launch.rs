@@ -162,6 +162,9 @@ pub struct PlanOpts {
     /// A Java the player chose for this game (`InstanceConfig::java_path`, checked by the caller with
     /// [`crate::java::probe`] against the game's major version) instead of the launcher's runtime.
     pub java: Option<PathBuf>,
+    /// The instance's own gamescope options are left out as if they were off, with no warning: the launcher's
+    /// starts set this (its settings no longer offer them; a file that still says `enabled = true` is not changed).
+    pub no_gamescope: bool,
 }
 
 /// The screen's size in Steam's gaming mode (width in the high half, height in the low; 0: not known), kept by the
@@ -395,7 +398,7 @@ pub fn plan_in(
         warnings.push(LaunchWarning::OptionLeftOut);
     }
     let mut wrappers: Vec<Arg> = Vec::new();
-    if cfg.gamescope.enabled && !opts.bare {
+    if cfg.gamescope.enabled && !opts.bare && !opts.no_gamescope {
         if host.gaming_mode {
             warnings.push(LaunchWarning::NestedGamescopeSkipped);
         } else if let Some(gs) = &host.gamescope {
@@ -1157,6 +1160,9 @@ async fn run(
     let mut child =
         crate::fsutil::spawn_retrying_busy(|| cmd.spawn()).map_err(io_err(&plan.program))?;
     let mut guard = GroupGuard(group.and(child.id()));
+    // Windows has no process groups: the game goes into a job object of its own at once, before it can start anything.
+    #[cfg(windows)]
+    let job = group.and_then(|_| GameJob::of(child.raw_handle()?));
     drop(child.stdin.take());
     // The keyboard player's game in a Windows split raises its window (the mod's `Split.raiseFrame`), but Windows
     // lets only the foreground process take the foreground: the launcher, foreground at Play, hands it that right
@@ -1269,8 +1275,140 @@ async fn run(
     // be written, say) it may still run: the guard then asks it to close as this returns.
     if status.is_ok() {
         guard.0 = None;
+        // The game is over when what it started in its group is too: a pack's helper with its output elsewhere (a
+        // second, small JVM in the game's group once outlived the game by 5.7 s while the tile already said ready).
+        // Waited for, never signalled, at most GROUP_LINGER.
+        let waited = std::time::Instant::now();
+        #[cfg(unix)]
+        let ended = group_ended(pgid, GROUP_LINGER).await;
+        #[cfg(windows)]
+        let ended = match &job {
+            Some(job) => until_over(|| job.alive(), GROUP_LINGER).await,
+            None => true,
+        };
+        if !ended {
+            eprintln!(
+                "game: its process group still runs {} s after the game ended; left alone",
+                GROUP_LINGER.as_secs()
+            );
+        } else if waited.elapsed() >= Duration::from_millis(200) {
+            eprintln!(
+                "game: its process group ended {:.1} s after the game",
+                waited.elapsed().as_secs_f32()
+            );
+        }
     }
     status
+}
+
+/// The longest a game's group is waited for once the game itself has ended ([`group_ended`]).
+pub const GROUP_LINGER: Duration = Duration::from_secs(15);
+
+/// Waits until no process is left in group `pgid` (the game's, once the game itself was reaped), at most `bound`;
+/// `true` when the group is empty. (Windows follows the game's job object instead: [`GameJob`].)
+#[cfg(unix)]
+async fn group_ended(pgid: Option<u32>, bound: Duration) -> bool {
+    let Some(pgid) = pgid.and_then(|id| i32::try_from(id).ok()) else {
+        return true;
+    };
+    until_over(|| group_alive(pgid), bound).await
+}
+
+/// Asks `alive` every 100 ms until it says no, at most `bound`; `true` when it did.
+async fn until_over(mut alive: impl FnMut() -> bool, bound: Duration) -> bool {
+    let end = std::time::Instant::now() + bound;
+    while alive() {
+        if std::time::Instant::now() >= end {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    true
+}
+
+/// The game's processes on Windows, which has no process groups: a job object the game is put in right after its
+/// start. Whatever the game starts is in it too (a child process joins its parent's job), and stays counted after its
+/// parent has ended, so a pack mod's helper started through a short-lived process is still followed. The job only
+/// counts: no limit is set, nothing is ended when it is closed, and a game that cannot be put in one (the launcher's
+/// own job forbids it) is simply not waited for.
+#[cfg(windows)]
+struct GameJob(win32job::Job);
+
+#[cfg(windows)]
+impl GameJob {
+    fn of(process: std::os::windows::io::RawHandle) -> Option<Self> {
+        let made = win32job::Job::create().and_then(|job| {
+            job.assign_process(process as isize)?;
+            Ok(job)
+        });
+        match made {
+            Ok(job) => Some(Self(job)),
+            Err(e) => {
+                eprintln!("game: not followed past its own process ({e})");
+                None
+            }
+        }
+    }
+
+    /// Whether a process of the job still runs (an answer that cannot be read counts as none).
+    fn alive(&self) -> bool {
+        self.0
+            .query_basic_and_io_accounting_info()
+            .is_ok_and(|info| info.active_processes > 0)
+    }
+}
+
+/// Whether a process of group `pgid` is still there (`kill(-pgid, 0)`: no such group is the only "no"; a member
+/// that may not be signalled is still a member). On Linux a group whose members are all zombies is over: they have
+/// exited, and where nothing reaps orphans (a container whose PID 1 waits for no one) they stay in the group forever.
+#[cfg(unix)]
+fn group_alive(pgid: i32) -> bool {
+    let signalled = ::rustix::process::Pid::from_raw(pgid).is_some_and(|pid| {
+        !matches!(
+            ::rustix::process::test_kill_process_group(pid),
+            Err(::rustix::io::Errno::SRCH)
+        )
+    });
+    #[cfg(target_os = "linux")]
+    if signalled && let Some(live) = group_has_live_member(std::path::Path::new("/proc"), pgid) {
+        return live;
+    }
+    signalled
+}
+
+/// Whether `proc` (a procfs root) lists a process of group `pgid` that is not a zombie; `None` when it cannot be read.
+#[cfg(target_os = "linux")]
+fn group_has_live_member(proc: &std::path::Path, pgid: i32) -> Option<bool> {
+    for entry in std::fs::read_dir(proc).ok()?.flatten() {
+        let name = entry.file_name();
+        if !name
+            .to_str()
+            .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        {
+            continue;
+        }
+        let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
+            continue; // gone since the listing
+        };
+        if let Some((state, group)) = stat_state_and_group(&stat)
+            && group == pgid
+            && state != 'Z'
+            && state != 'X'
+        {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
+/// The state and the process group from a `/proc/<pid>/stat` line (`pid (comm) state ppid pgrp …`; the name may hold
+/// spaces and parentheses, so the fields are read after the last `)`).
+#[cfg(target_os = "linux")]
+fn stat_state_and_group(stat: &str) -> Option<(char, i32)> {
+    let mut rest = stat.get(stat.rfind(')')? + 1..)?.split_ascii_whitespace();
+    let state = rest.next()?.chars().next()?;
+    let _ppid = rest.next()?;
+    Some((state, rest.next()?.parse().ok()?))
 }
 
 /// `-Dplayergency.pad.off=true` ([`crate::pad::PAD_OFF_PROPERTY`]) for a game that carries our jar while the pad's
@@ -1867,6 +2005,32 @@ mod tests {
         let p = plan(&layout, &installed("j"), &cfg, &session(), &h).unwrap();
         assert_eq!(p.program, PathBuf::from("/usr/bin/gamemoderun"));
         assert_eq!(p.warnings, vec![LaunchWarning::GamescopeMissing]);
+    }
+
+    /// The launcher's own starts (`PlanOpts::no_gamescope`): a file that still says `enabled = true` starts
+    /// without gamescope and without a word about it, with gamescope there, without it and in gaming mode.
+    #[test]
+    fn no_gamescope_leaves_a_saved_gamescope_out_silently() {
+        let (_d, layout, mut cfg) = setup();
+        cfg.gamescope.enabled = true;
+        cfg.gamescope.upscale = Some("fsr".into());
+        let opts = PlanOpts {
+            no_gamescope: true,
+            ..PlanOpts::default()
+        };
+        let mut missing = host();
+        missing.gamescope = None;
+        let mut gaming = host();
+        gaming.gaming_mode = true;
+        for h in [host(), missing, gaming] {
+            let p = plan_in(&layout, &installed("j"), &cfg, &session(), &h, &opts).unwrap();
+            assert_eq!(p.program, PathBuf::from("/usr/bin/gamemoderun"));
+            assert!(!plain(&p).iter().any(|a| a.contains("gamescope")));
+            assert_eq!(p.warnings, vec![]);
+        }
+        // Without the switch the same file still starts under gamescope (the CLI).
+        let p = plan(&layout, &installed("j"), &cfg, &session(), &host()).unwrap();
+        assert_eq!(p.program, PathBuf::from("/usr/bin/gamescope"));
     }
 
     /// The game's own launch options (Zaawansowane): the allowed JVM arguments in, a refused one left out with a
@@ -2691,6 +2855,157 @@ mod tests {
             (Duration::from_millis(300)..Duration::from_secs(600)).contains(&took),
             "{took:?}"
         );
+    }
+
+    /// A group whose members are all zombies is over (nothing reaps them where PID 1 waits for no one); a member in any
+    /// other state keeps it alive; names with spaces and parentheses are read whole; an unreadable root says nothing.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_group_of_zombies_is_over() {
+        let root = tempfile::tempdir().unwrap();
+        let proc_entry = |pid: &str, stat: &str| {
+            std::fs::create_dir_all(root.path().join(pid)).unwrap();
+            std::fs::write(root.path().join(pid).join("stat"), stat).unwrap();
+        };
+        proc_entry("1", "1 (sleep) S 0 1 1 0 -1");
+        proc_entry("700", "700 (java) Z 1 700 700 0 -1");
+        proc_entry("701", "701 (a (b) c) Z 1 700 700 0 -1");
+        std::fs::create_dir_all(root.path().join("self")).unwrap();
+        assert_eq!(group_has_live_member(root.path(), 700), Some(false));
+        proc_entry("702", "702 (a (b) c) S 1 700 700 0 -1");
+        assert_eq!(group_has_live_member(root.path(), 700), Some(true));
+        assert_eq!(group_has_live_member(root.path(), 1), Some(true));
+        assert_eq!(group_has_live_member(root.path(), 9), Some(false));
+        assert_eq!(group_has_live_member(&root.path().join("none"), 700), None);
+        assert_eq!(stat_state_and_group("12 (x) R 1 34 34"), Some(('R', 34)));
+        assert_eq!(stat_state_and_group("garbage"), None);
+    }
+
+    /// A game whose helper outlives it (started in its group, its output elsewhere, as a pack's crash watcher's own
+    /// JVM is): the call returns only once the helper has ended too, so the tile never says ready while anything the
+    /// game started still runs. A helper that never ends is waited for at most the bound, and left alone.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_game_is_over_when_its_group_is() {
+        use std::os::unix::process::CommandExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let stop = Stop::new();
+        let log = dir.path().join("game.log");
+        let started = std::time::Instant::now();
+        let status = spawn_in_group(
+            script(
+                dir.path(),
+                "(sleep 1.5; echo done > helper) </dev/null >/dev/null 2>&1 & echo bye; exit 0",
+            ),
+            &log,
+            &[],
+            &stop,
+            STOP_GRACE,
+        )
+        .await
+        .unwrap();
+        assert_eq!(status.code(), Some(0));
+        assert!(
+            started.elapsed() >= Duration::from_millis(1400),
+            "returned before the helper ended: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("helper")).unwrap(),
+            "done\n"
+        );
+
+        // The bound: a group that outlives it is answered `false` then, untouched.
+        let mut child = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "(sleep 30) </dev/null >/dev/null 2>&1 & echo $! > helper2; exit 0",
+            ])
+            .current_dir(dir.path())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pgid = child.id();
+        child.wait().unwrap();
+        let started = std::time::Instant::now();
+        assert!(!group_ended(Some(pgid), Duration::from_millis(300)).await);
+        assert!(started.elapsed() >= Duration::from_millis(300));
+        assert!(group_alive(pgid as i32), "left alone");
+        signal_group(Some(pgid), rustix::process::Signal::KILL);
+        assert!(group_ended(Some(pgid), Duration::from_secs(10)).await);
+        assert!(group_ended(None, Duration::from_secs(10)).await);
+    }
+
+    /// Windows: a game whose helper outlives it, started through a process that has ended before it (as a pack
+    /// mod's watcher JVM may be) and holding none of the game's output (started by the shell, no handles inherited): the
+    /// call returns only once the helper has ended too. A helper that never ends is waited for at most the bound, and
+    /// left alone.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_game_is_over_when_its_job_is() {
+        let dir = tempfile::tempdir().unwrap();
+        // PowerShell's Start-Process: the shell's start, so the helper inherits no handle of the game's.
+        let helper = |sleep_ms: u32, out: &str| {
+            format!(
+                "Start-Process -WindowStyle Hidden -WorkingDirectory '{}' -FilePath powershell.exe -ArgumentList \
+                 '-NoProfile','-Command','Set-Content {out}.pid $PID; Start-Sleep -Milliseconds {sleep_ms}; \
+                 Set-Content {out} done'",
+                dir.path().display()
+            )
+        };
+        let plan = LaunchPlan {
+            program: "powershell.exe".into(),
+            args: [
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                &helper(3000, "helper"),
+            ]
+            .into_iter()
+            .map(|a| Arg::Plain(a.to_string()))
+            .collect(),
+            cwd: dir.path().into(),
+            warnings: vec![],
+            env: Vec::new(),
+            redact: Vec::new(),
+            user_env: Vec::new(),
+        };
+        let stop = Stop::new();
+        let log = dir.path().join("game.log");
+        let status = spawn_in_group(plan, &log, &[], &stop, STOP_GRACE)
+            .await
+            .unwrap();
+        assert_eq!(status.code(), Some(0));
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("helper"))
+                .map(|t| t.trim().to_string())
+                .unwrap_or_default(),
+            "done",
+            "returned before the helper ended"
+        );
+
+        // The bound: a job that outlives it is answered `false` then, untouched.
+        let mut child = std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                &helper(60_000, "helper2"),
+            ])
+            .spawn()
+            .unwrap();
+        let job = GameJob::of(std::os::windows::io::AsRawHandle::as_raw_handle(&child)).unwrap();
+        assert!(child.wait().unwrap().success());
+        let pid = wait_for(dir.path().join("helper2.pid")).await;
+        let started = std::time::Instant::now();
+        assert!(!until_over(|| job.alive(), Duration::from_millis(300)).await);
+        assert!(started.elapsed() >= Duration::from_millis(300));
+        assert!(job.alive(), "left alone");
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/PID", pid.trim()])
+            .output();
+        assert!(until_over(|| job.alive(), Duration::from_secs(10)).await);
+        assert!(!dir.path().join("helper2").exists());
     }
 
     #[tokio::test]

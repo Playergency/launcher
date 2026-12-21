@@ -282,7 +282,6 @@ async fn serve(d: Arc<Demo>, mut cmds: mpsc::UnboundedReceiver<Cmd>) {
                 d.send_home();
             }
             Cmd::Play { .. }
-            | Cmd::PlayOffline { .. }
             | Cmd::PlayLan { .. }
             | Cmd::JoinLan { .. }
             | Cmd::JoinServer { .. }
@@ -354,6 +353,13 @@ async fn serve(d: Arc<Demo>, mut cmds: mpsc::UnboundedReceiver<Cmd>) {
             )),
             Cmd::SkinReset => d.emit(BackendEvent::Skin(
                 SkinAction::Reset,
+                Err(SkinFailure::Unavailable),
+            )),
+            Cmd::CapeSet { id } => d.emit(BackendEvent::Skin(
+                match id {
+                    Some(_) => SkinAction::CapeSet,
+                    None => SkinAction::CapeHide,
+                },
                 Err(SkinFailure::Unavailable),
             )),
             // No accounts to sign in in a demo.
@@ -575,7 +581,7 @@ pub enum Scenario {
     Running,
     /// Ready; the game was played and ended normally (code 0).
     AfterGame,
-    /// Ready; a launch warning is showing (gamescope missing).
+    /// Ready; a launch warning is showing (a launch option left out).
     Warning,
     /// Ready, two stored accounts (the primary first), both with a skin face: Konto's list.
     Accounts,
@@ -589,9 +595,6 @@ pub enum Scenario {
     NotConfigured,
     /// Ready; Play (and a sign-in) fails for want of a network.
     ErrorNetwork,
-    /// Play cannot reach the internet and the primary signed in on this device: the failure offers „Graj
-    /// offline” (narrow offline play).
-    OfflineOffer,
     /// A Play that went on offline, its game starting: the tile says „Gra offline – …”.
     OfflineLaunching,
     /// Ready; the game starts and exits with code 1.
@@ -639,7 +642,7 @@ const PHASE_NAMES: [(Phase, &str); 5] = [
 ];
 
 /// The scenarios without a parameter, by name.
-const PLAIN: [(Scenario, &str); 33] = [
+const PLAIN: [(Scenario, &str); 32] = [
     (Scenario::Fresh, "fresh"),
     (Scenario::Ready, "ready"),
     (Scenario::InstallNeeded, "install-needed"),
@@ -649,7 +652,6 @@ const PLAIN: [(Scenario, &str); 33] = [
     (Scenario::WaitingApproval, "waiting-approval"),
     (Scenario::NotConfigured, "not-configured"),
     (Scenario::ErrorNetwork, "error-network"),
-    (Scenario::OfflineOffer, "offline-offer"),
     (Scenario::OfflineLaunching, "offline-launching"),
     (Scenario::ErrorCrash, "error-crash"),
     (Scenario::ErrorDisk, "error-disk"),
@@ -794,6 +796,12 @@ impl Scenario {
         all
     }
 
+    /// The name the Steam offer shows for the account it adds to, for the scenario of a device with several Steam
+    /// accounts: Kuba's, as the add's answer below (only the account signed in last gets the shortcut).
+    pub fn steam_target(self) -> Option<&'static str> {
+        (self == Scenario::SteamOffer).then_some("Blokowy Kuba")
+    }
+
     /// `Some` for the scenarios of the Steam flow: they play a start from the desktop,
     /// outside Steam (the Steam screen opens only there), `true` when it is the first one,
     /// before the launcher was ever added. The state takes this in place of the real start
@@ -853,7 +861,7 @@ impl Scenario {
             Scenario::SteamFlatpakOnly => SteamOutcome::FlatpakOnly {
                 exe: PathBuf::from(DEMO_STEAM_EXE),
             },
-            Scenario::SteamOffer => applied(vec![kuba(), ania()], false),
+            Scenario::SteamOffer => applied(vec![kuba()], false),
             Scenario::SteamDuplicate => applied(
                 vec![
                     kuba(),
@@ -999,7 +1007,7 @@ impl Scenario {
                 (demo_second_player().uuid, demo_face(0xd9_a441)),
             ]))),
             Scenario::Warning => events.push(now(BackendEvent::Warnings(vec![
-                LaunchWarning::GamescopeMissing,
+                LaunchWarning::OptionLeftOut,
             ]))),
             _ => {}
         }
@@ -1015,6 +1023,7 @@ impl Scenario {
                 "GraczDemo".into(),
             )])));
             events.push(now(BackendEvent::AccountEditions(vec![(uuid, true, true)])));
+            events.push(now(BackendEvent::Capes(Some(demo_capes()))));
         }
         events
     }
@@ -1027,10 +1036,6 @@ impl Scenario {
             // The demo has no network.
             Cmd::LanWatch => Vec::new(),
             Cmd::Refresh => self.events(),
-            // „Graj offline”: the game starts offline (the tile says so).
-            Cmd::PlayOffline { .. } => {
-                vec![now(BackendEvent::Offline), now(BackendEvent::GameStarted)]
-            }
             Cmd::Play { .. }
             | Cmd::PlayLan { .. }
             | Cmd::JoinLan { .. }
@@ -1039,13 +1044,6 @@ impl Scenario {
                     Origin::Play,
                     failure(ErrorKind::Network, None),
                 ))],
-                Scenario::OfflineOffer => vec![
-                    now(BackendEvent::OfflineOffer),
-                    now(BackendEvent::Failed(
-                        Origin::Play,
-                        failure(ErrorKind::Network, None),
-                    )),
-                ],
                 Scenario::ErrorDisk => vec![now(BackendEvent::Failed(
                     Origin::Play,
                     failure(ErrorKind::DiskFull, None),
@@ -1122,6 +1120,7 @@ impl Scenario {
             | Cmd::SetVersion { .. }
             | Cmd::SkinUpload { .. }
             | Cmd::SkinReset
+            | Cmd::CapeSet { .. }
             | Cmd::SetPrimary { .. }
             | Cmd::SplitStart(_)
             | Cmd::SplitAllowInput => {
@@ -1129,6 +1128,25 @@ impl Scenario {
             }
         }
     }
+}
+
+/// The demo account's capes: two made-up ones (nothing of Mojang's), the first worn.
+pub fn demo_capes() -> Vec<crate::library::skins::OwnedCape> {
+    use crate::library::skins::{OwnedCape, demo_cape};
+    vec![
+        OwnedCape {
+            id: "demo-cape-aurora".into(),
+            alias: "Aurora".into(),
+            active: true,
+            texture: Some(demo_cape(0x1f4f8f, 0x7fe0c0)),
+        },
+        OwnedCape {
+            id: "demo-cape-pine".into(),
+            alias: "Pine".into(),
+            active: false,
+            texture: Some(demo_cape(0x2f5a2a, 0xd8c070)),
+        },
+    ]
 }
 
 /// The scenario a scripted demo plays, and where the next one is named.
@@ -1453,7 +1471,7 @@ mod scenario_tests {
         );
         assert!(matches!(
             Scenario::SteamOffer.steam(false),
-            Some(SteamOutcome::Applied { accounts, flatpak: false, .. }) if accounts.len() == 2
+            Some(SteamOutcome::Applied { accounts, flatpak: false, .. }) if accounts.len() == 1
         ));
         assert_eq!(
             Scenario::SteamTimeout.steam(true),
@@ -1607,6 +1625,7 @@ mod scenario_tests {
         feed(&mut state, Scenario::Ready, Msg::Nav(NavInput::Accept));
         frame(&state, 2);
         state.update(Msg::Nav(NavInput::Move(crate::input::Dir::Down)));
+        state.update(Msg::Nav(NavInput::Move(crate::input::Dir::Right)));
         state.update(Msg::Nav(NavInput::Accept));
         frame(&state, 3);
         let lines: Vec<serde_json::Value> = std::fs::read_to_string(&path)

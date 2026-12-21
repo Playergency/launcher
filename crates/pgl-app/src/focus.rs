@@ -14,6 +14,9 @@
 //! - **Rows of different lengths are drawn left-aligned** (column 0 under column 0), because
 //!   Up and Down keep the column index. A row drawn centred or right-aligned would make Down
 //!   jump sideways on screen.
+//! - **A screen drawn in columns says so** ([`Layer::set_columns`]): its rows are listed one column after the
+//!   other, so Down walks the left column and then the right one, and Left and Right also step between the
+//!   columns („to get to the right side you have to press down”).
 
 use crate::input::Dir;
 
@@ -45,7 +48,16 @@ pub struct Layer {
     col: usize,
     /// The column Up/Down aim for, so passing a short row does not lose it.
     want_col: usize,
+    /// Which drawn column an item's row stands in ([`Layer::set_columns`]); `None`: one column.
+    columns: Option<ColumnOf>,
+    /// The last step across columns: where it left (row, column) and the row it landed in. The step back from
+    /// that row returns there.
+    crossed: Option<((usize, usize), usize)>,
 }
+
+/// The drawn column of a row, asked of the row's first item: `Some(0)` the left one, `Some(1)` the one right of
+/// it, …; `None` for a row that spans them all (a tab bar, a footer), which no sideways step enters or leaves.
+pub type ColumnOf = fn(FocusId) -> Option<u8>;
 
 impl Layer {
     /// A layer over `rows` with the first item focused. Empty rows are dropped (row indices
@@ -58,6 +70,8 @@ impl Layer {
             row: 0,
             col: 0,
             want_col: 0,
+            columns: None,
+            crossed: None,
         })
     }
 
@@ -69,7 +83,45 @@ impl Layer {
             row: 0,
             col: 0,
             want_col: 0,
+            columns: None,
+            crossed: None,
         })
+    }
+
+    /// Says which rows are drawn side by side (a screen of two or more columns whose rows are listed one column
+    /// after the other, so Up and Down walk them in that order). With it, Left at a row's start and Right at its
+    /// end step into the neighbouring column: to the row as far down that column as this one is down its own (the
+    /// last, when that column is shorter), on its near end; and the step straight back returns to the item it
+    /// came from. The answer is kept when the rows are replaced. `None`: one column, as before.
+    pub fn set_columns(&mut self, columns: Option<ColumnOf>) {
+        self.columns = columns;
+        self.crossed = None;
+    }
+
+    /// The drawn column of row `row` (`None`: no columns, or a row that spans them).
+    fn column(&self, row: usize) -> Option<u8> {
+        self.columns.and_then(|of| of(self.rows[row][0]))
+    }
+
+    /// Left at a row's start or Right at its end: the item of the neighbouring column to go to.
+    fn across(&self, right: bool) -> Option<(usize, usize)> {
+        let here = self.column(self.row)?;
+        let there = if right {
+            here.checked_add(1)?
+        } else {
+            here.checked_sub(1)?
+        };
+        if let Some(((row, col), landed)) = self.crossed
+            && landed == self.row
+            && self.rows.get(row).is_some_and(|r| col < r.len())
+            && self.column(row) == Some(there)
+        {
+            return Some((row, col));
+        }
+        let of = |column: u8| (0..self.rows.len()).filter(move |&r| self.column(r) == Some(column));
+        let nth = of(here).position(|r| r == self.row)?;
+        let row = of(there).take(nth + 1).last()?;
+        Some((row, if right { 0 } else { self.rows[row].len() - 1 }))
     }
 
     /// The focused item.
@@ -102,6 +154,7 @@ impl Layer {
                 };
                 self.row = row;
                 self.col = self.want_col.min(self.rows[row].len() - 1);
+                self.crossed = None;
             }
             Dir::Left | Dir::Right => {
                 let target = match d {
@@ -109,7 +162,15 @@ impl Layer {
                     _ => Some(self.col + 1).filter(|&c| c < self.rows[self.row].len()),
                 };
                 let Some(col) = target else {
-                    return false;
+                    // The row ends here: the column beside it, where the screen has one.
+                    let Some((row, col)) = self.across(d == Dir::Right) else {
+                        return false;
+                    };
+                    self.crossed = Some(((self.row, self.col), row));
+                    self.row = row;
+                    self.col = col;
+                    self.want_col = col;
+                    return true;
                 };
                 self.col = col;
                 self.want_col = col;
@@ -125,6 +186,7 @@ impl Layer {
                 self.row = row;
                 self.col = col;
                 self.want_col = col;
+                self.crossed = None;
                 true
             }
             None => false,
@@ -156,6 +218,7 @@ impl Layer {
         };
         (self.row, self.col) = stops[next];
         self.want_col = self.col;
+        self.crossed = None;
         true
     }
 
@@ -182,6 +245,10 @@ impl Layer {
         });
         if kept.is_none() || col != self.col {
             self.want_col = col;
+        }
+        // The same rows again (every message rebuilds them): where the last sideways step came from still holds.
+        if rows != self.rows {
+            self.crossed = None;
         }
         self.rows = rows;
         self.row = row;
@@ -261,6 +328,11 @@ impl FocusStack {
         self.root.replace_rows(rows);
     }
 
+    /// The screen's layer is drawn in these columns now ([`Layer::set_columns`]); its rows and focus stay.
+    pub fn set_root_columns(&mut self, columns: Option<ColumnOf>) {
+        self.root.set_columns(columns);
+    }
+
     /// Puts another screen's layer at the bottom (a screen was opened or closed under whatever
     /// modal is open). The new layer brings its own focus.
     pub fn replace_root(&mut self, root: Layer) {
@@ -291,6 +363,104 @@ mod tests {
             .enumerate()
             .map(|(r, &n)| (0..n).map(|c| id(r, c)).collect())
             .collect()
+    }
+
+    /// Rows 1–3 are the left column, rows 4–5 the right one; row 0 (a tab bar) and row 6 (a footer) span both.
+    fn two_columns(id: FocusId) -> Option<u8> {
+        match id.index / 10 {
+            1..=3 => Some(0),
+            4 | 5 => Some(1),
+            _ => None,
+        }
+    }
+
+    fn columns() -> Layer {
+        let mut l = Layer::new(grid(&[3, 2, 1, 1, 2, 1, 2])).unwrap();
+        l.set_columns(Some(two_columns));
+        l
+    }
+
+    /// Right at a row's end goes to the row as far down the right column, on its first item; Left at a row's
+    /// start to the left column's, on its last item; a shorter column gives its last row.
+    #[test]
+    fn right_and_left_step_between_drawn_columns() {
+        let mut l = columns();
+        l.set(id(1, 0));
+        assert!(l.move_dir(Dir::Right), "inside the row first");
+        assert_eq!(l.current(), id(1, 1));
+        assert!(l.move_dir(Dir::Right));
+        assert_eq!(l.current(), id(4, 0), "the right column's first row");
+        assert!(l.move_dir(Dir::Right));
+        assert_eq!(l.current(), id(4, 1));
+        assert!(!l.move_dir(Dir::Right), "nothing right of the last column");
+        l.set(id(2, 0));
+        assert!(l.move_dir(Dir::Right));
+        assert_eq!(l.current(), id(5, 0), "second row to second row");
+        l.set(id(3, 0));
+        assert!(l.move_dir(Dir::Right));
+        assert_eq!(l.current(), id(5, 0), "the shorter column's last row");
+        l.set(id(4, 0));
+        assert!(l.move_dir(Dir::Left));
+        assert_eq!(l.current(), id(1, 1), "the left row's near end");
+        assert!(l.move_dir(Dir::Left));
+        assert_eq!(l.current(), id(1, 0));
+        assert!(!l.move_dir(Dir::Left), "nothing left of the first column");
+    }
+
+    /// The step straight back returns to the item it came from, also after a walk along the landing row; a step
+    /// up or down in between forgets it.
+    #[test]
+    fn the_step_back_returns_where_it_came_from() {
+        let mut l = columns();
+        l.set(id(3, 0));
+        assert!(l.move_dir(Dir::Right));
+        assert_eq!(l.current(), id(5, 0));
+        assert!(l.move_dir(Dir::Left));
+        assert_eq!(l.current(), id(3, 0), "not the nearest row: the one left");
+        l.set(id(1, 0));
+        assert!(l.move_dir(Dir::Right) && l.move_dir(Dir::Right) && l.move_dir(Dir::Right));
+        assert_eq!(l.current(), id(4, 1));
+        assert!(l.move_dir(Dir::Left) && l.move_dir(Dir::Left));
+        assert_eq!(l.current(), id(1, 1));
+        l.set(id(3, 0));
+        assert!(l.move_dir(Dir::Right) && l.move_dir(Dir::Up) && l.move_dir(Dir::Down));
+        assert!(l.move_dir(Dir::Left));
+        assert_eq!(
+            l.current(),
+            id(2, 0),
+            "after Up and Down the nearest row again"
+        );
+    }
+
+    /// Down and Up walk the columns one after the other exactly as without them, a row that spans the columns
+    /// is never left or entered sideways, and the columns survive a change of the rows.
+    #[test]
+    fn columns_change_nothing_but_the_blocked_sideways_step() {
+        let (mut plain, mut l) = (Layer::new(grid(&[3, 2, 1, 1, 2, 1, 2])).unwrap(), columns());
+        for d in [Dir::Down; 6].into_iter().chain([Dir::Up; 6]) {
+            assert_eq!(l.move_dir(d), plain.move_dir(d));
+            assert_eq!(l.current(), plain.current());
+        }
+        l.set(id(0, 2));
+        assert!(!l.move_dir(Dir::Right), "the tab bar's end");
+        l.set(id(6, 0));
+        assert!(!l.move_dir(Dir::Left), "the footer's start");
+        let mut rows = grid(&[3, 2, 1, 1, 2, 1, 2]);
+        rows.remove(2);
+        l.set(id(1, 1));
+        l.replace_rows(rows);
+        assert!(l.move_dir(Dir::Right));
+        assert_eq!(l.current(), id(4, 0), "the columns are kept with new rows");
+        // The same rows put in again forget nothing: the step back still returns where it came from.
+        l.set(id(3, 0));
+        assert!(l.move_dir(Dir::Right));
+        let rows = l.rows().to_vec();
+        l.replace_rows(rows);
+        assert!(l.move_dir(Dir::Left));
+        assert_eq!(l.current(), id(3, 0));
+        l.set_columns(None);
+        l.set(id(1, 1));
+        assert!(!l.move_dir(Dir::Right), "one column again");
     }
 
     #[test]
@@ -600,7 +770,14 @@ mod tests {
                     }
                 }
                 3 => {
-                    if let Some(l) = Layer::new(random_rows(&mut rng, step)) {
+                    if let Some(mut l) = Layer::new(random_rows(&mut rng, step)) {
+                        // Half the layers are drawn in columns (by the row's first id).
+                        if rng.next(2) == 0 {
+                            l.set_columns(Some(|id: FocusId| match id.index % 4 {
+                                0 => None,
+                                n => Some(n as u8 - 1),
+                            }));
+                        }
                         s.push(l);
                         max_depth = max_depth.max(s.depth());
                     }

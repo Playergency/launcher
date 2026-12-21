@@ -36,7 +36,7 @@ jobs:
             ~/.cache/pgl-rig/tools
             ~/.cache/pgl-mojmap
           key: jvm-${{ hashFiles('scripts/jvm-tools.sh', 'mod/**/*.gradle', 'mod/**/gradle.properties', 'mod/jars.toml') }}
-      - name: cargo-deny and cargo-audit
-        run: cargo install --locked cargo-deny@0.22.0 cargo-audit@0.23.0
+      - name: cargo-nextest, cargo-deny and cargo-audit
+        run: cargo install --locked cargo-nextest@0.9.152 cargo-deny@0.22.0 cargo-audit@0.23.0
       - name: Quality gate
         run: scripts/ci-public.sh

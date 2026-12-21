@@ -56,3 +56,11 @@ ids_fn = "n264_ids"
 lock = "dist-neoforge-26.4.lock"
 dir = "neoforge-26.4"
 family = "neoforge"
+
+[[jar]]
+key = "neoforge-26.4.1"
+variant = "N2641"
+ids_fn = "n2641_ids"
+lock = "dist-neoforge-26.4.1.lock"
+dir = "neoforge-26.4.1"
+family = "neoforge"

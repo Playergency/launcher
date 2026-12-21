@@ -5,8 +5,9 @@
 # needs neither tool. Needs rsvg-convert and ImageMagick 7 (`magick`), as scripts/make-steam-art.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-src=crates/pgl-app/assets/brand/logo-mark.svg
-out=crates/pgl-app/assets/windows/playergency.ico
+# scripts/make-windows-icon.sh [mark svg] [out .ico] (scripts/make-test-art.sh: the test build's violet mark)
+src=${1:-crates/pgl-app/assets/brand/logo-mark.svg}
+out=${2:-crates/pgl-app/assets/windows/playergency.ico}
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 pngs=()

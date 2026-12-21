@@ -330,7 +330,10 @@ impl Feed {
 
     /// A pad's new state.
     pub fn state(&self, path: &str, s: State) {
-        Shared::lock(&self.0.states).insert(path.to_string(), s);
+        // Sent under the states' lock: a stream opening now takes its snapshot under the same lock, so it gets this
+        // state exactly once (in its snapshot, or sent here after it subscribed).
+        let mut states = Shared::lock(&self.0.states);
+        states.insert(path.to_string(), s);
         self.0.send(path, || Msg::State(s));
     }
 
@@ -562,15 +565,34 @@ fn serve(shared: &Arc<Shared>, stream: TcpStream) -> std::io::Result<()> {
                         continue;
                     };
                     let (tx, rx) = mpsc::sync_channel(QUEUE);
-                    write(&format!("OPEN\t{}\t{}\n", d.path, d.caps()))?;
-                    if let Some(s) = Shared::lock(&shared.states).get(&d.path) {
-                        write(&s.line())?;
+                    // Subscribed before the answer, under the devices' lock and only while the pad is still listed: a
+                    // removal is then either before (no such pad) or after (this stream gets its GONE). Subscribed
+                    // after the answer, a pad gone in between left the stream open with no GONE ever (the game read a
+                    // dead pad). The pad's last state goes first into the stream's own queue, taken under the states'
+                    // lock that `Feed::state` sends under, so a state arriving meanwhile comes once, after it. The
+                    // queue is written only by the stream's thread, started after the answer: `OPEN` comes first.
+                    // Lock order: devices, states, subs.
+                    let listed = {
+                        let devices = Shared::lock(&shared.devices);
+                        let listed = devices.iter().any(|(_, x)| x.path == d.path);
+                        if listed {
+                            let states = Shared::lock(&shared.states);
+                            if let Some(s) = states.get(&d.path) {
+                                let _ = tx.try_send(Msg::State(*s));
+                            }
+                            Shared::lock(&shared.subs).push(Sub {
+                                key: key.clone(),
+                                path: d.path.clone(),
+                                tx,
+                            });
+                        }
+                        listed
+                    };
+                    if !listed {
+                        write("ERR no such pad\n")?;
+                        continue;
                     }
-                    Shared::lock(&shared.subs).push(Sub {
-                        key: key.clone(),
-                        path: d.path.clone(),
-                        tx,
-                    });
+                    write(&format!("OPEN\t{}\t{}\n", d.path, d.caps()))?;
                     let w = Arc::clone(&out);
                     std::thread::Builder::new()
                         .name("pad-bridge-stream".into())

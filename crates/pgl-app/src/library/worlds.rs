@@ -95,7 +95,7 @@ impl SavesFolder {
     pub fn backup_dir(&self, instance: &str) -> Result<PathBuf, String> {
         let game = self.game_dir(instance)?;
         Ok(match &self.folder {
-            Folder::Instances(dirs) => dirs.layout().root().join("backups").join(instance),
+            Folder::Instances(dirs) => backups_of(dirs.layout(), instance),
             Folder::Fixed(_) => Self::old_backups(&game),
         })
     }
@@ -343,6 +343,149 @@ fn stamp(t: SystemTime) -> String {
         rest / 60 % 60,
         rest % 60
     )
+}
+
+/// Where game `instance`'s world copies are kept: `<data>/backups/<instance>/` („Kopie” lists them by world).
+pub fn backups_of(layout: &pgl_core::Layout, instance: &str) -> PathBuf {
+    layout.root().join("backups").join(instance)
+}
+
+/// What [`copy_worlds`] left: where the copies are and each one made.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WorldCopies {
+    pub dir: PathBuf,
+    pub files: Vec<PathBuf>,
+}
+
+/// Why [`copy_worlds`] made no copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CopyError {
+    /// The disk has `free` bytes, the copies need `need`.
+    NoSpace {
+        need: u64,
+        free: u64,
+    },
+    Failed(String),
+}
+
+/// Room kept free beside the copies' own size.
+pub const COPY_MARGIN: u64 = 64 * 1024 * 1024;
+
+/// Every world folder under `saves` (a link to a world elsewhere too), by name.
+fn world_dirs(saves: &Path) -> Vec<(String, PathBuf)> {
+    let mut out: Vec<(String, PathBuf)> = (std::fs::read_dir(saves).into_iter().flatten())
+        .flatten()
+        .filter(|e| std::fs::metadata(e.path()).is_ok_and(|m| m.is_dir()))
+        .filter_map(|e| Some((e.file_name().into_string().ok()?, e.path())))
+        .filter(|(name, _)| !name.starts_with('.'))
+        .collect();
+    out.sort();
+    out
+}
+
+/// Whether zip `at` holds exactly `dir`'s files under `top`, each read back whole (the zip's own CRC check) and of
+/// the size on disk.
+fn zip_matches(dir: &Path, top: &str, at: &Path) -> Result<(), String> {
+    let f = std::fs::File::open(at).map_err(|e| e.to_string())?;
+    let mut z = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| e.to_string())?;
+    let mut want: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+    for (rel, path) in files_of(dir).map_err(|e| e.to_string())? {
+        if !rel.ends_with('/') {
+            let len = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+            want.insert(format!("{top}/{rel}"), len);
+        }
+    }
+    for i in 0..z.len() {
+        let mut e = z.by_index(i).map_err(|e| e.to_string())?;
+        if e.is_dir() {
+            continue;
+        }
+        let name = e.name().map_err(|e| e.to_string())?.into_owned();
+        let read = std::io::copy(&mut e, &mut std::io::sink()).map_err(|e| e.to_string())?;
+        match want.remove(&name) {
+            Some(len) if len == read => {}
+            Some(len) => return Err(format!("{name}: {read} bytes of {len}")),
+            None => return Err(format!("{name}: not a file of the world")),
+        }
+    }
+    match want.keys().next() {
+        Some(missing) => Err(format!("{missing}: missing from the copy")),
+        None => Ok(()),
+    }
+}
+
+/// A copy of every world of a game before a change that converts them (a pack update to a newer Minecraft
+/// version): each world of `game`'s `saves/`, and of its split players' own folders (`players/<id>/saves`), zipped
+/// into `to` as „Kopie” does (`<world>-<stamp>-pack-update.zip`, the world's folder on top: Światy → Kopie lists it
+/// under its world and „Przywróć” unpacks it as a new world), then read back and compared with the world.
+/// `free` answers how many bytes `to`'s disk still takes (`None`: unknown, the copy is tried); too little refuses
+/// before anything is written. Any failure removes the copies this call made.
+pub fn copy_worlds(
+    game: &Path,
+    to: &Path,
+    now: SystemTime,
+    free: &dyn Fn(&Path) -> Option<u64>,
+) -> Result<WorldCopies, CopyError> {
+    let mut worlds: Vec<(String, String, PathBuf)> = (world_dirs(&game.join("saves")).into_iter())
+        .map(|(name, dir)| (name, String::new(), dir))
+        .collect();
+    // A split player's own folder is `players/<id>/` beside the game folder or in it.
+    let players = [
+        game.parent().map(|p| p.join("players")),
+        Some(game.join("players")),
+    ];
+    for dir in players.into_iter().flatten() {
+        for (player, at) in world_dirs(&dir) {
+            let tag: String = player
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .take(8)
+                .collect();
+            for (name, dir) in world_dirs(&at.join("saves")) {
+                worlds.push((name, format!("-player-{tag}"), dir));
+            }
+        }
+    }
+    let mut copies = WorldCopies {
+        dir: to.to_path_buf(),
+        files: Vec::new(),
+    };
+    if worlds.is_empty() {
+        return Ok(copies);
+    }
+    let need = (worlds.iter().map(|(_, _, d)| size_of(d)).sum::<u64>()).saturating_add(COPY_MARGIN);
+    if let Some(free) = free(to)
+        && free < need
+    {
+        return Err(CopyError::NoSpace { need, free });
+    }
+    let stamp = stamp(now);
+    let made = (|| -> Result<(), String> {
+        std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
+        for (name, tag, dir) in &worlds {
+            let base = format!("{name}-{stamp}{tag}-pack-update");
+            let at = (0..100)
+                .map(|n| match n {
+                    0 => to.join(format!("{base}.zip")),
+                    n => to.join(format!("{base}-{n}.zip")),
+                })
+                .find(|p| !p.exists())
+                .ok_or("no free name")?;
+            zip_folder(dir, name, &at).map_err(|e| format!("{name}: {e}"))?;
+            copies.files.push(at.clone());
+            zip_matches(dir, name, &at).map_err(|e| format!("{name}: {e}"))?;
+        }
+        Ok(())
+    })();
+    match made {
+        Ok(()) => Ok(copies),
+        Err(why) => {
+            for f in &copies.files {
+                let _ = std::fs::remove_file(f);
+            }
+            Err(CopyError::Failed(why))
+        }
+    }
 }
 
 impl SavesFolder {
@@ -1362,6 +1505,135 @@ pub fn open_dir(dir: &Path) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn two_worlds(game: &Path) {
+        for (world, file, body) in [
+            ("Alfa", "level.dat", "a".repeat(10)),
+            ("Alfa", "region/r.0.0.mca", "b".repeat(5000)),
+            ("Beta", "level.dat", "c".repeat(20)),
+        ] {
+            let at = game.join("saves").join(world).join(file);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, body).unwrap();
+        }
+        std::fs::create_dir_all(game.join("saves/Alfa/data")).unwrap();
+    }
+
+    /// Before a pack update that converts worlds: every world, a split player's too, is a verified zip in the copies
+    /// folder that „Kopie” lists under its world.
+    #[test]
+    fn every_world_is_copied_and_read_back() {
+        let d = tempfile::tempdir().unwrap();
+        let game = d.path().join("inst/game");
+        two_worlds(&game);
+        let p2 = d.path().join("inst/players/0a1b2c3d-ffff/saves/Gamma");
+        std::fs::create_dir_all(&p2).unwrap();
+        std::fs::write(p2.join("level.dat"), "g").unwrap();
+        let to = d.path().join("backups/inst");
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_768_000);
+        let asked = std::cell::RefCell::new(Vec::new());
+        let copies = copy_worlds(&game, &to, at, &|p| {
+            asked.borrow_mut().push(p.to_path_buf());
+            Some(u64::MAX)
+        })
+        .unwrap();
+        assert_eq!(*asked.borrow(), std::slice::from_ref(&to));
+        let names: Vec<String> = (copies.files.iter())
+            .map(|f| f.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        let stamp = stamp(at);
+        assert_eq!(
+            names,
+            [
+                format!("Alfa-{stamp}-pack-update.zip"),
+                format!("Beta-{stamp}-pack-update.zip"),
+                format!("Gamma-{stamp}-player-0a1b2c3d-pack-update.zip"),
+            ]
+        );
+        assert_eq!(copies.dir, to);
+        for (f, world) in copies.files.iter().zip(["Alfa", "Beta", "Gamma"]) {
+            assert_eq!(zip_top(f).as_deref(), Some(world));
+        }
+        // The copy holds the world's bytes and its empty folder.
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&copies.files[0]).unwrap()).unwrap();
+        let mut body = String::new();
+        (z.by_name("Alfa/region/r.0.0.mca").unwrap())
+            .read_to_string(&mut body)
+            .unwrap();
+        assert_eq!(body, "b".repeat(5000));
+        assert!(z.by_name("Alfa/data/").is_ok());
+        // A second copy in the same second takes another name, never the first one's.
+        let again = copy_worlds(&game, &to, at, &|_| None).unwrap();
+        assert!(again.files.iter().all(|f| !copies.files.contains(f)));
+        assert!(copies.files.iter().all(|f| f.is_file()));
+        // A game without worlds: nothing to copy, no folder made.
+        let empty = d.path().join("other/game");
+        let none = copy_worlds(&empty, &d.path().join("backups/other"), at, &|_| Some(0)).unwrap();
+        assert!(none.files.is_empty());
+        assert!(!d.path().join("backups/other").exists());
+    }
+
+    /// Too little room refuses before anything is written; a copy that differs from its world is no copy.
+    #[test]
+    fn a_world_copy_without_room_or_whole_files_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let game = d.path().join("inst/game");
+        two_worlds(&game);
+        let to = d.path().join("backups/inst");
+        let at = SystemTime::UNIX_EPOCH;
+        let need = 5030 + COPY_MARGIN;
+        assert_eq!(
+            copy_worlds(&game, &to, at, &|_| Some(need - 1)),
+            Err(CopyError::NoSpace {
+                need,
+                free: need - 1
+            })
+        );
+        assert!(!to.exists());
+        assert!(copy_worlds(&game, &to, at, &|_| Some(need)).is_ok());
+        // The copies folder cannot be made (a file is in its place): refused.
+        let blocked = d.path().join("blocked");
+        std::fs::write(&blocked, "").unwrap();
+        assert!(matches!(
+            copy_worlds(&game, &blocked.join("inst"), at, &|_| None),
+            Err(CopyError::Failed(_))
+        ));
+        // A zip that lacks a file of the world, or holds one of another size, does not pass.
+        let whole = d.path().join("whole.zip");
+        zip_folder(&game.join("saves/Alfa"), "Alfa", &whole).unwrap();
+        assert_eq!(
+            zip_matches(&game.join("saves/Alfa"), "Alfa", &whole),
+            Ok(())
+        );
+        std::fs::write(game.join("saves/Alfa/new.dat"), "n").unwrap();
+        let why = zip_matches(&game.join("saves/Alfa"), "Alfa", &whole).unwrap_err();
+        assert!(why.contains("new.dat: missing"), "{why}");
+        std::fs::remove_file(game.join("saves/Alfa/new.dat")).unwrap();
+        std::fs::write(game.join("saves/Alfa/level.dat"), "longer than it was").unwrap();
+        let why = zip_matches(&game.join("saves/Alfa"), "Alfa", &whole).unwrap_err();
+        assert!(why.contains("level.dat: 10 bytes of 18"), "{why}");
+    }
+
+    /// A world that cannot be copied (a file name a zip would change) fails the whole copy: the copies already
+    /// made are removed.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_world_copy_leaves_no_copies() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let d = tempfile::tempdir().unwrap();
+        let game = d.path().join("inst/game");
+        two_worlds(&game);
+        let bad = std::ffi::OsStr::from_bytes(b"bad-\xff.dat");
+        std::fs::write(game.join("saves/Beta").join(bad), "x").unwrap();
+        let to = d.path().join("backups/inst");
+        let Err(CopyError::Failed(why)) =
+            copy_worlds(&game, &to, SystemTime::UNIX_EPOCH, &|_| None)
+        else {
+            panic!("copied");
+        };
+        assert!(why.starts_with("Beta: "), "{why}");
+        assert_eq!(std::fs::read_dir(&to).unwrap().count(), 0);
+    }
 
     const DAY_MS: i64 = 86_400_000;
     /// 12:00 UTC.

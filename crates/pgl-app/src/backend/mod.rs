@@ -9,8 +9,7 @@
 pub mod core;
 pub mod demo;
 pub mod fake;
-mod steam;
-mod steam_names;
+pub(crate) mod steam;
 // The fake Steam is a shell script: its tests run on unix only.
 #[cfg(test)]
 #[cfg_attr(not(unix), allow(dead_code, unused_imports))]
@@ -28,6 +27,142 @@ pub fn steam_artwork(layout: &pgl_core::Layout) -> (Vec<String>, bool) {
     let env = steam::SteamEnv::real(layout);
     let exe = steam::shortcut_exe(&env, layout);
     steam::artwork_now(&env, &exe, &crate::steam_art::ARTWORK)
+}
+
+/// Whether a Steam account on this machine already has the launcher's entry (install.sh's `--add-to-steam` or
+/// SteamOS's "Add to Steam", an earlier „Dodaj do Steam”): then the first start skips its Steam step and Home never
+/// offers it. Read only.
+pub fn steam_entry_exists(layout: &pgl_core::Layout) -> bool {
+    let env = steam::SteamEnv::real(layout);
+    steam::entry_exists(&env, layout)
+}
+
+/// The name Steam shows for the account „Dodaj do Steam” writes to, when this device has several Steam accounts
+/// (`steam::target_name`). Read only; for the screen only, never logged.
+pub fn steam_target_name(layout: &pgl_core::Layout) -> Option<String> {
+    steam::target_name(&steam::SteamEnv::real(layout))
+}
+
+/// What `--add-to-steam` exits with besides 0 (added, or already there, on at least one account) and 1 (failed),
+/// so install.sh can tell the cases apart without reading the lines.
+pub mod add_exit {
+    /// Steam runs: nothing written, Steam left alone (the first start's Steam step or Ustawienia do it later).
+    pub const STEAM_RUNNING: u8 = 3;
+    /// No Steam install in the home folder.
+    pub const NO_STEAM: u8 = 4;
+    /// Only a Flatpak Steam, which is not written to.
+    pub const FLATPAK_ONLY: u8 = 5;
+    /// Started by Steam (gaming mode): its files are not ours to change now.
+    pub const NOT_NOW: u8 = 6;
+    /// Several Steam accounts and none known to be the one signed in last: nothing written.
+    pub const ACCOUNT_UNKNOWN: u8 = 7;
+}
+
+/// `playergency-launcher --add-to-steam`: „Dodaj do Steam” on the real machine, without a window and without closing
+/// Steam (`restart` false: a running Steam is only reported). Lines to print and the exit code.
+pub fn steam_add(layout: &pgl_core::Layout) -> (Vec<String>, u8) {
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => return (vec![format!("steam: {e}")], 1),
+    };
+    let logged = Arc::new(Mutex::new(Vec::new()));
+    let sink = logged.clone();
+    let log: steam::Log = Arc::new(move |line: &str| {
+        if let Ok(mut lines) = sink.lock() {
+            lines.push(line.to_string());
+        }
+    });
+    let env = steam::SteamEnv::real(layout);
+    let outcome = runtime.block_on(steam::add(
+        &env,
+        layout,
+        crate::steam_art::ARTWORK,
+        false,
+        log,
+    ));
+    let mut lines = logged.lock().map(|l| l.clone()).unwrap_or_default();
+    let (more, code) = match outcome {
+        Ok(outcome) => add_report(&outcome),
+        Err(e) => (vec![format!("steam: {e}")], 1),
+    };
+    lines.extend(more);
+    (lines, code)
+}
+
+/// The lines and exit code of `--add-to-steam` for an outcome of the add flow. Account names are never printed.
+pub(crate) fn add_report(outcome: &SteamOutcome) -> (Vec<String>, u8) {
+    match outcome {
+        SteamOutcome::Applied {
+            accounts,
+            flatpak,
+            exe,
+            ..
+        } => {
+            let mut lines: Vec<String> = accounts
+                .iter()
+                .map(|a| {
+                    let dir = a.report.user_dir.display();
+                    match (&a.report.problem, a.report.created, a.report.appid) {
+                        (None, true, Some(id)) => format!("steam: {dir}: added (shortcut {id})"),
+                        (None, true, None) => format!("steam: {dir}: added"),
+                        (None, false, Some(id)) => {
+                            format!("steam: {dir}: already there (shortcut {id}), pictures checked")
+                        }
+                        (None, false, None) => format!("steam: {dir}: already there"),
+                        (Some(pgl_core::steam::shortcut::UserProblem::CorruptVdf(why)), ..) => {
+                            format!(
+                                "steam: {dir}: shortcuts.vdf cannot be read ({why}); left untouched"
+                            )
+                        }
+                        (Some(pgl_core::steam::shortcut::UserProblem::NoEntry), ..) => {
+                            format!("steam: {dir}: no entry")
+                        }
+                        (Some(pgl_core::steam::shortcut::UserProblem::Io(why)), ..) => {
+                            format!("steam: {why}")
+                        }
+                    }
+                })
+                .collect();
+            if *flatpak {
+                lines.push(format!(
+                    "steam: the Flatpak Steam is not written to: add {} there by hand",
+                    exe.display()
+                ));
+            }
+            let ok = accounts.iter().any(|a| a.report.problem.is_none());
+            (lines, if ok { 0 } else { 1 })
+        }
+        SteamOutcome::NeedsRestart => (
+            vec!["steam: Steam is running, nothing written".into()],
+            add_exit::STEAM_RUNNING,
+        ),
+        SteamOutcome::NoSteam => (vec!["steam: no Steam found".into()], add_exit::NO_STEAM),
+        SteamOutcome::FlatpakOnly { exe } => (
+            vec![format!(
+                "steam: only a Flatpak Steam, which is not written to: add {} there by hand",
+                exe.display()
+            )],
+            add_exit::FLATPAK_ONLY,
+        ),
+        SteamOutcome::DesktopOnly => (
+            vec!["steam: started by Steam: only from the desktop".into()],
+            add_exit::NOT_NOW,
+        ),
+        SteamOutcome::ShutdownTimedOut => (
+            vec!["steam: Steam did not close in time; nothing written".into()],
+            add_exit::STEAM_RUNNING,
+        ),
+        SteamOutcome::AccountUnknown => (
+            vec![
+                "steam: several Steam accounts and none signed in last: nothing written (sign in to Steam, then add again)"
+                    .into(),
+            ],
+            add_exit::ACCOUNT_UNKNOWN,
+        ),
+    }
 }
 
 /// The launcher's real Steam integration for a backend that is not core's (the dev build): the same steps core's
@@ -154,10 +289,6 @@ pub enum Cmd {
     /// events are about until the next [`play_target`] is worked out (a refresh, a saved
     /// favourite, the game's end).
     Play { instance: String },
-    /// „Graj offline” on Play's failure message (narrow offline play): `instance` with the
-    /// primary account's cached profile, without asking Microsoft. Only offered when the primary signed in on this
-    /// device; the backend checks it again.
-    PlayOffline { instance: String },
     /// „Otwórz na LAN” on a world of a pre-1.3 game (alpha8; what 26.3's „Otwórz w sieci LAN” is for one player): Play
     /// of `instance` with our server for its world `world` (a folder of its saves) bound to the network and announced
     /// (`pgl_core::lan`), the host's game joined to it. Signed-in accounts only: never offline.
@@ -211,6 +342,8 @@ pub enum Cmd {
     SkinUpload { png: Vec<u8>, slim: bool },
     /// Put the profile back on the default skin; answered with [`BackendEvent::Skin`].
     SkinReset,
+    /// Wear the owned cape with this id, or (`None`) no cape; answered with [`BackendEvent::Skin`].
+    CapeSet { id: Option<String> },
     /// Start a split-screen session (the setup screen that fills it is S6.6): every player's
     /// session refreshed one at a time, then sway and all games at once. While it runs it is a game as any
     /// (pad ignored, keyboard gated, „Zakończ grę” ends it); it ends with `GameExited` and `SplitSummary`.
@@ -220,8 +353,8 @@ pub enum Cmd {
     SplitAllowInput,
 }
 
-/// One split player: a stored account and what it plays with (the pad's node(s) from S6.6's press-A screen,
-/// `pgl_core::split::which_pad_pressed`; none for the keyboard-and-mouse player).
+/// One split player: a stored account and what it plays with (the pad's node(s) the player joined with; none for
+/// the keyboard-and-mouse player).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SplitPlayer {
     pub uuid: String,
@@ -342,11 +475,9 @@ pub enum BackendEvent {
     /// Progress of a Java runtime update (shown without a step number).
     JavaProgress(Progress),
     Warnings(Vec<LaunchWarning>),
-    /// The Play that runs goes on offline (the sign-in servers could not be reached, or „Graj offline”): single
-    /// player and LAN only. Sent before its progress; the tile says so until the game exits.
+    /// The Play that runs goes on offline by itself (the sign-in servers could not be reached; narrow offline play):
+    /// single player and LAN only. Sent before its progress; a toast and the tile say so until the game exits.
     Offline,
-    /// The Play failure that follows may offer „Graj offline”: the primary account signed in on this device.
-    OfflineOffer,
     /// The Javas found on this system (`pgl_core::java::system_javas`), for Zaawansowane's „Java gry”: the answer to
     /// [`Cmd::FindJavas`].
     SystemJavas(Vec<pgl_core::java::SystemJava>),
@@ -423,8 +554,11 @@ pub enum BackendEvent {
     /// The profile's skin as cached in `skin/profile.*` changed (read at start, at a sign-in,
     /// at Play, after an upload or a reset): Skórka and Home's face are read again.
     SkinChanged,
-    /// An upload or a reset ended.
+    /// An upload, a reset or a cape change ended.
     Skin(SkinAction, std::result::Result<(), SkinFailure>),
+    /// The primary account's owned capes as cached (`skin/profiles/<uuid>/capes.*`): read at start, at a sign-in,
+    /// at Play and after a cape change. `None`: not read yet for this account (or nobody signed in).
+    Capes(Option<Vec<crate::library::skins::OwnedCape>>),
 }
 
 /// What [`BackendEvent::Skin`] answers.
@@ -432,6 +566,10 @@ pub enum BackendEvent {
 pub enum SkinAction {
     Upload,
     Reset,
+    /// A cape put on.
+    CapeSet,
+    /// The cape taken off.
+    CapeHide,
 }
 
 /// Why a skin upload or reset failed, as the toast says it.
@@ -443,6 +581,8 @@ pub enum SkinFailure {
     SignIn,
     /// The picture is not a skin (checked before sending).
     NotASkin,
+    /// The profile does not own that cape (any more): the list is read again.
+    CapeNotOwned,
     /// This backend has no Minecraft account to change (a demo, the dev build): the choice
     /// stays saved in the launcher only.
     Unavailable,
@@ -454,6 +594,7 @@ impl From<&Error> for SkinFailure {
         match e {
             Error::Status { status: 429, .. } => SkinFailure::TryLater,
             Error::BadData(m) if m.starts_with("not a skin PNG") => SkinFailure::NotASkin,
+            Error::BadData(m) if m == pgl_core::skin::CAPE_NOT_OWNED => SkinFailure::CapeNotOwned,
             _ if e.kind() == ErrorKind::SignInAgain => SkinFailure::SignIn,
             _ => SkinFailure::Other(e.kind()),
         }
@@ -732,6 +873,10 @@ pub enum SteamOutcome {
     NoSteam,
     /// Steam did not close in time; nothing was written, and it still runs.
     ShutdownTimedOut,
+    /// Several Steam accounts on this device and none known to be the one signed in last (`loginusers.vdf` has no
+    /// `MostRecent` of a folder here): nothing was written, Steam was left alone. Adding never writes to every
+    /// account, which on a shared PC are other people's; the screen asks to sign in to Steam and check again.
+    AccountUnknown,
 }
 
 /// Where the UI sends its commands.

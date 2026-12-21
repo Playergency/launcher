@@ -51,11 +51,8 @@ mod split_ui;
 /// Key context of the launcher's bindings.
 pub const KEY_CONTEXT: &str = "Launcher";
 
-/// The least width of Home's Ustawienia and Wyjdź, in quarter-rems (other buttons: 40).
+/// The least width of Home's Konto, Ustawienia and Wyjdź, in quarter-rems (other buttons: 40).
 const HOME_BUTTON_MIN: u8 = 32;
-/// Added to [`KEY_CONTEXT`] while a text field has the focus: the keys that type (letters with
-/// Q and E, Space, Backspace) and the caret's (Left, Right) are then the field's.
-pub const FIELD_CONTEXT: &str = "field";
 
 /// Debug selectors of the parts drawn over a screen.
 pub const MODAL: &str = "shell-modal";
@@ -63,6 +60,16 @@ pub const MODAL: &str = "shell-modal";
 pub const SCRIM: &str = "shell-scrim";
 /// The hints' line under „Wybierz wersję”'s panel, in rem (the panel stands above it).
 const VERSION_PICK_HINTS_REM: f32 = 2.5;
+/// The debug selectors of the update dialog's notes (the scrolled part) and of one line of them.
+pub const UPDATE_NOTES: &str = "update-notes";
+pub const UPDATE_NOTE: &str = "update-note";
+/// How much of the notes' window one Up or Down moves them by.
+const NOTES_STEP: f32 = 0.6;
+/// The window height, in rem, under which a dialog gives up its usual room (`Shell::cramped`): 640×360 at scale 1
+/// is under 26, 800×480 over 34.
+const CRAMPED_ROWS_REM: f32 = 30.0;
+/// From how many characters an update's notes take the wide dialog.
+const NOTES_WIDE_FROM: usize = 240;
 /// „Wybierz wersję”'s list inside its panel.
 pub const VERSION_PICK_LIST: &str = "version-pick-list";
 /// „Wybierz wersję”'s Anuluj under the list (audit item 22): for the mouse and touch, as B or Esc; not a focus item
@@ -97,6 +104,8 @@ pub const LOG_CAUSE: &str = "shell-log-cause";
 /// What the game log's view has besides its lines, in rem: the way back's row, the
 /// position line under the lines and the gaps between them.
 const LOG_VIEW_AROUND_REM: f32 = 7.0;
+/// The least width of the game log's caption beside its buttons, in rem; with less it goes under them.
+const LOG_CAPTION_MIN_REM: f32 = 16.0;
 /// The card of the screen shown when the launcher cannot run.
 pub const BUSY: &str = "shell-busy";
 /// The card of the first start's setup's step.
@@ -234,6 +243,12 @@ pub struct Shell {
     body_scroll: ScrollHandle,
     /// „Wybierz wersję”'s list (a modal's own scroll).
     pick_scroll: ScrollHandle,
+    /// The open dialog's text: the update dialog's notes, any other dialog's lines (one dialog at a time; Up and
+    /// Down move it, `AppState::notes_step`).
+    notes_scroll: ScrollHandle,
+    /// Frames still to draw after a dialog opened: its scrollbar and its „Przewiń” hint read the text's size as the
+    /// frame before laid it out, and a screen that is not animated draws no second frame by itself.
+    notes_frames: Rc<std::cell::Cell<u8>>,
     /// Where the focused item and the body's visible box were drawn last frame, and whether the body is still to be
     /// scrolled to show the focus (frames left: a list's own scroll moves its row first).
     focus_mark: Rc<std::cell::Cell<Option<gpui::Bounds<Pixels>>>>,
@@ -242,6 +257,9 @@ pub struct Shell {
     /// Whether the focus is in the screen's scrolled list (`scroll`): an entry taller than the list's strip (its buttons
     /// over more lines in a narrow window) is scrolled within it until the focused button shows.
     focus_in_list: Rc<std::cell::Cell<bool>>,
+    /// Whether the focus is on the page's last focus row: the list then goes to its very end, so what is drawn under
+    /// that row (lines no focus goes to) is shown too.
+    focus_last: Rc<std::cell::Cell<bool>>,
     /// Whether a library list tracking `scroll` was drawn this frame ([`Shell::list_mark`]): `scroll`'s strip is
     /// stale otherwise (the last screen's).
     list_drawn: Rc<std::cell::Cell<bool>>,
@@ -353,10 +371,13 @@ impl Shell {
             scroll: ScrollHandle::new(),
             body_scroll: ScrollHandle::new(),
             pick_scroll: ScrollHandle::new(),
+            notes_scroll: ScrollHandle::new(),
+            notes_frames: Rc::new(std::cell::Cell::new(2)),
             focus_mark: Rc::default(),
             body_mark: Rc::default(),
             reveal_due: Rc::default(),
             focus_in_list: Rc::default(),
+            focus_last: Rc::default(),
             list_drawn: Rc::default(),
             advanced_list: Rc::default(),
             init,
@@ -636,6 +657,12 @@ impl Shell {
             self.game_input_log(&format!("game started, launcher window active={active}"));
             // The pad thread's gate (`pad::spawn`), told once per game.
             self.game_input_log("pad ignored while the game runs");
+        }
+        if let Msg::Backend(BackendEvent::GameExited { code, .. }) = &msg {
+            // When the launcher learnt the game's process had ended (its tile rests from here), for a check from
+            // outside against the process itself (the tile once said ready seconds before a java was gone).
+            let code = code.map_or_else(|| "none (a signal)".to_string(), |c| c.to_string());
+            self.game_input_log(&format!("game exited, code {code}"));
         }
         let asked_before = matches!(self.state.modal(), Some(Modal::ConfirmStopGame));
         // The keys and the pad take the page back from the mouse: the focus is brought into view again. Their first
@@ -931,6 +958,8 @@ impl Shell {
             self.scroll.scroll_to_item(row.saturating_sub(above));
         }
         self.focus_in_list.set(row >= above);
+        self.focus_last
+            .set(row + 1 == self.state.focus.root().rows().len());
         self.advanced_list.follow();
         // Then the body, when the window is too small for the screen: over the next frames (a list's own scroll
         // has moved its row by then).
@@ -960,8 +989,16 @@ impl Shell {
         // Konto with more accounts, the sign-in code with its buttons, Steam's card with its buttons.
         let column = home::column_high_px() / self.rem();
         let at_least = |h: f32| if column > h + 0.25 { column } else { h };
-        let h = if screen == Screen::FirstStart {
-            // Its own column and no more (it is not Home's): a window that holds it does not scroll.
+        let h = if matches!(
+            screen,
+            Screen::FirstStart | Screen::Login | Screen::Account | Screen::Busy
+        ) && column > 0.0
+        {
+            // Its own column and no more (it is not Home's): a window that holds it does not scroll. One card and
+            // its buttons are shorter than Home's column, and the body laid out for Home's scrolled on past them,
+            // with „Więcej poniżej” over nothing (640×360: the sign-in's states, Konto, „Launcher jest już otwarty”).
+            column
+        } else if screen == Screen::FirstStart {
             column
         } else if screen == Screen::Steam
             || (screen == Screen::Home && self.state.home_tab == HomeTab::Profile)
@@ -984,6 +1021,36 @@ impl Shell {
             (library_ui::STACKED_LIST_MIN_REM + 2.0 + preview).max(BODY_MIN_HIGH_REM)
         } else {
             BODY_MIN_HIGH_REM
+        };
+        // A list page in a body lower than its least height (a window under the grid's minimum, 640×360 at scale 1):
+        // the list takes the body it has and scrolls by itself, instead of the body scrolling around a list that
+        // scrolls too (two scrollbars side by side). A page whose preview went under its list keeps its height: the
+        // body scrolls to the preview there. So does a page with a line over its list: the line takes the list's
+        // room, and a row taller than what is left (Nowa gra's loader) could never be seen whole. Only a page drawn
+        // as `library_page`'s scrolled list: the pad picture and the split setup have none, the body scrolls them.
+        let page = match screen {
+            Screen::Library(page) => Some(page),
+            Screen::Home => self.state.home_tab.page(),
+            _ => None,
+        };
+        let own_list = |p: crate::library::Page| {
+            !pad_ui::draws(p)
+                && !(p == crate::library::Page::Split && self.state.split_setup.is_some())
+                && self.page_note(p).is_none()
+        };
+        let list_page = hub || (stacked.is_none() && page.is_some_and(own_list));
+        // The pad page: its parts as tall as they were drawn (a picture, its tabs and its how-to line do not scroll
+        // by themselves; in a window under the grid's minimum they are taller than the least body).
+        let h = if page.is_some_and(pad_ui::draws) {
+            h.max(pad_ui::high_rem(self.viewport, self.rem()))
+        } else {
+            h
+        };
+        let h = if list_page {
+            let body = self.viewport.height.as_f32() / self.rem() - chrome::AROUND_BODY_REM;
+            h.min(body.max(0.0))
+        } else {
+            h
         };
         // The first start's setup takes any width: its column and its answers give way (the answers to a next
         // line), so even a window under the desktop minimum (a forced 614×384) never scrolls it sideways.
@@ -1078,10 +1145,11 @@ impl Shell {
             self.reveal_due.clone(),
             self.body_scroll.clone(),
         );
-        let (list, in_list, drawn) = (
+        let (list, in_list, drawn, last) = (
             self.scroll.clone(),
             self.focus_in_list.clone(),
             self.list_drawn.clone(),
+            self.focus_last.clone(),
         );
         // „Więcej poniżej” stands over the body's foot while more is below: the focused item stops above it (at the
         // body's end, where the cue is gone, the clamp lets it reach the foot).
@@ -1120,6 +1188,11 @@ impl Shell {
                         (o.y - (f.bottom() - strip.bottom())).max(-m.y)
                     } else if f.top() < strip.top() {
                         (o.y + (strip.top() - f.top())).min(px(0.))
+                    } else if last.get() {
+                        // The page's last focus row brings with it what is drawn under it (Światy's games without
+                        // worlds, a note under a list): the list goes to its end, as far as the row stays in view.
+                        // Nothing else could show it to a pad (the fold rule).
+                        (o.y - (f.top() - strip.top()).max(px(0.))).max(-m.y)
                     } else {
                         o.y
                     };
@@ -1172,6 +1245,20 @@ impl Shell {
     /// What the reducer leaves to the window: the report, quitting, the raw pad echo, the
     /// clock.
     fn after_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The update dialog's notes: at their top when it opens, then a good part of what shows per press, so a
+        // line read at the foot is still there at the head.
+        if std::mem::take(&mut self.state.notes_top) {
+            self.notes_scroll.set_offset(gpui::Point::default());
+            self.notes_frames.set(2);
+        }
+        let step = std::mem::take(&mut self.state.notes_step);
+        if step != 0 {
+            let (o, max) = (self.notes_scroll.offset(), self.notes_scroll.max_offset().y);
+            let page = self.notes_scroll.bounds().size.height * NOTES_STEP;
+            let y = (o.y - page * step as f32).max(-max).min(px(0.));
+            self.notes_scroll.set_offset(gpui::point(o.x, y));
+            cx.notify();
+        }
         if let Some(folder) = self.state.library.pick.take() {
             self.pick_import(folder, cx);
         }
@@ -1464,6 +1551,76 @@ impl Shell {
         theme::rem_for_window(self.viewport, self.scale())
     }
 
+    /// A window narrower than the grid (under its minimum: a compositor that ignores the minimum size, a small
+    /// display taken for a scaled one), where a line of buttons drawn at their usual width runs off the side.
+    fn narrow(&self) -> bool {
+        self.viewport.width.as_f32() / self.rem() < theme::GRID_COLS - 0.5
+    }
+
+    /// A window lower than [`CRAMPED_ROWS_REM`] (640×360 at scale 1), where a dialog drawn as usual leaves its text a
+    /// sliver: its answers, padding and the band above it give way there.
+    fn cramped(&self) -> bool {
+        self.viewport.height.as_f32() / self.rem() < CRAMPED_ROWS_REM
+    }
+
+    /// A dialog's answer: in a [`Self::cramped`] window as wide as its word (at their usual width they took a line
+    /// each); elsewhere as it is.
+    fn answer_fit(&self, button: Stateful<Div>) -> Stateful<Div> {
+        if self.cramped() {
+            button.min_w(px(0.)).px(space(3))
+        } else {
+            button
+        }
+    }
+
+    /// A button of a line of them, in a [`Self::narrow`] window: as wide as its word and a little room, not the
+    /// buttons' usual least width, so the line fits across; elsewhere as it is.
+    fn squeeze(&self, button: Stateful<Div>) -> Stateful<Div> {
+        if self.narrow() {
+            button.min_w(px(0.)).px(space(3))
+        } else {
+            button
+        }
+    }
+
+    /// The room above a dialog: as much as the hints' line takes under it, so the dialog stands in the middle;
+    /// in a [`Self::cramped`] window only the safe margin, its text left the room.
+    fn dialog_top_rem(&self) -> f32 {
+        if self.cramped() {
+            theme::SAFE_Y
+        } else {
+            theme::SAFE_Y + VERSION_PICK_HINTS_REM
+        }
+    }
+
+    /// A row of two columns in a [`Self::narrow`] window (Ustawienia): less room between its name and its value and
+    /// at its sides, so the name is not cut („Jęz…”, „Podzielony ek…”). Elsewhere the row as it is.
+    fn tighten(&self, row: Stateful<Div>) -> Stateful<Div> {
+        if self.narrow() {
+            row.gap(space(2)).px(space(3))
+        } else {
+            row
+        }
+    }
+
+    /// A dialog's padding: less in a [`Self::cramped`] window, whose text would be left too little room.
+    fn dialog_pad(&self) -> gpui::Rems {
+        if self.cramped() { space(4) } else { space(8) }
+    }
+
+    /// How much of `want` rem across fits `room_rem` (the rem the window leaves beside it): 1 where it fits, which
+    /// is every window that holds the whole grid (80 rem), less in one narrower than that (a desktop window under the
+    /// grid's minimum: a compositor that ignores the minimum size, a small display taken for a scaled one). A
+    /// picture or a keyboard drawn at that scale shrinks as one, its words with it.
+    fn fit_across(&self, want: f32, room_rem: f32) -> f32 {
+        let room = self.viewport.width.as_f32() / self.rem() - room_rem;
+        if want <= 0.0 || room >= want {
+            1.0
+        } else {
+            (room / want).max(0.1)
+        }
+    }
+
     fn window_text(&self) -> String {
         format!(
             "{}×{}, {} {:.2}, rem {}",
@@ -1576,6 +1733,18 @@ impl Shell {
             )
     }
 
+    /// The mark of where the focus is drawn (`reveal`) for the sign-in's resting place (`ids::LOGIN_REST`: the code
+    /// or the waiting card, which are not controls of the shell), while the focus rests there.
+    fn rest_mark(&self) -> Option<gpui::AnyElement> {
+        (self.state.focus.current() == ids::LOGIN_REST).then(|| {
+            let mark = self.focus_mark.clone();
+            gpui::canvas(move |b, _, _| mark.set(Some(b)), |_, _, _, _| {})
+                .absolute()
+                .inset_0()
+                .into_any_element()
+        })
+    }
+
     /// Hovering focuses and no more: for an item whose own parts take the clicks.
     fn hovered(&self, el: Stateful<Div>, id: FocusId, cx: &mut Context<Self>) -> Stateful<Div> {
         let focused = self.state.focus.current() == id;
@@ -1670,7 +1839,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let lang = self.state.lang;
-        let mut text = RowText::new(t(lang, label));
+        let mut text = RowText::new(t(lang, label)).compact(self.narrow());
         if !self.state.is_available(id) {
             text = text
                 .help(t(lang, why_not))
@@ -1727,7 +1896,14 @@ impl Shell {
         div().size_full().child(content)
     }
 
-    /// Home's Profil: Konto's card in the tile's place, its buttons but the way back.
+    /// Whether the window has the width for Profil's two columns.
+    fn profile_wide(&self) -> bool {
+        self.viewport.width.as_f32() / self.rem() >= account::PROFILE_WIDE_REM
+    }
+
+    /// Home's Profil. Signed in: the account card (the skin's figure, the name, the gamertag, what is owned,
+    /// „Wyloguj” and „Skórka”), the name card and the ways to link accounts (`account::profile_body`). Signed out
+    /// (or a build with a fixed player): Konto's card in the tile's place with its buttons but the way back.
     fn home_profile(&self, cx: &mut Context<Self>) -> Div {
         let accounts = &self.state.accounts;
         let label = account::action_label(accounts);
@@ -1735,15 +1911,15 @@ impl Shell {
             .map(|i| self.button(ids::account_action(i as u32), label, cx))
             .collect();
         buttons.push(self.button(crate::library::ids::OPEN_SKINS, Str::LibSkins, cx));
+        if self.state.profile_accounts() {
+            buttons.push(self.button(ids::PROFILE_ACCOUNTS, Str::Accounts, cx));
+            // Three buttons on the card's one line beside the figure: each a third of the line (a button's own
+            // least width would put the third one on a second line).
+            buttons = (buttons.into_iter())
+                .map(|b| b.flex_1().min_w_0().px(space(3)))
+                .collect();
+        }
         let face = accounts.first().and_then(|a| self.state.faces.get(&a.uuid));
-        // The name-change line is the player's own information: it stands under the card while signed in.
-        let sections = self
-            .state
-            .shows_name_change()
-            .then(|| account::ProfileSections {
-                name: self.name_change_line(cx),
-                link: self.link_section(cx),
-            });
         let owns = accounts
             .first()
             .and_then(|a| self.state.editions.get(&a.uuid))
@@ -1757,9 +1933,120 @@ impl Shell {
             face: face.map(Vec::as_slice),
             gamertag: gamertag.map(String::as_str),
             owns,
-            wide: self.viewport.width.as_f32() / self.rem() >= account::PROFILE_WIDE_REM,
+            wide: self.profile_wide(),
         };
-        account::card_body(info, self.art(), sections, buttons)
+        if !self.state.shows_name_change() {
+            return account::card_body(info, self.art(), buttons);
+        }
+        let link = account::LINK_METHODS
+            .iter()
+            .enumerate()
+            .map(|(i, m)| account::LinkButtons {
+                show: self.button(ids::account_link(i as u32), Str::AccountNameShowQr, cx),
+                add_server: (m.server.as_ref()).map(|_| {
+                    self.button(ids::account_link_server(i as u32), Str::LibAddServer, cx)
+                }),
+            })
+            .collect();
+        let scale = self.scale();
+        let figure = self.skin_picture.as_ref().map(|(key, image)| {
+            gpui::img(image.clone())
+                .w(px(key.width as f32 / scale))
+                .h(px(key.height as f32 / scale))
+                .into_any_element()
+        });
+        account::profile_body(
+            info,
+            account::Profile {
+                figure,
+                buttons,
+                name: self.button(ids::ACCOUNT_NAME, Str::AccountNameShowQr, cx),
+                link,
+            },
+        )
+    }
+
+    /// A Profil QR code's dialog (`Modal::Qr`): the code as large as a sofa needs, but never taller than a short
+    /// window leaves it, the hint and the address beside it, and „Zamknij”.
+    fn qr_modal(&self, page: crate::state::QrPage, cx: &mut Context<Self>) -> Div {
+        use crate::state::QrPage;
+        let lang = self.state.lang;
+        let (title, url, shown): (SharedString, &str, &str) = match page {
+            QrPage::NameChange => (
+                t(lang, Str::AccountNameTitle).into(),
+                i18n::NAME_CHANGE_URL,
+                account::shown_name_url(),
+            ),
+            QrPage::Link(i) => {
+                let m = &account::LINK_METHODS[i.min(account::LINK_METHODS.len() - 1)];
+                (t(lang, m.name).into(), m.url, account::shown_link_url(m))
+            }
+        };
+        let close = self.button(ids::MODAL_OK, Str::Close, cx);
+        let Ok(matrix) = pgl_core::qr_matrix(url) else {
+            return div().child(close);
+        };
+        // The dialog's own lines and paddings take about 14 rem of the window's height.
+        let rem = self.rem();
+        let room = self.viewport.height.as_f32() - 14.0 * rem;
+        let side = (account::NAME_QR_REM * rem).min(room);
+        let module = crate::ui::qr::module_for_side(px(side), self.scale(), matrix.width);
+        account::qr_dialog(lang, title, &matrix, shown, module, close)
+    }
+
+    /// A dialog of its own content over the page: the scrim, the panel as every message has it, the hints on the
+    /// bar's line. A click outside the panel is B.
+    fn dialog(&self, content: Div, cx: &mut Context<Self>) -> Div {
+        div()
+            .debug_selector(|| SCRIM.into())
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_move(cx.listener(Self::mouse_moved))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(black().opacity(SCRIM_OPACITY))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|shell, _, window, cx| {
+                    shell.dispatch(Msg::Hint(NavInput::Back), window, cx);
+                }),
+            )
+            .px(rems(theme::SAFE_X))
+            .font_family(theme::FONT_FAMILY)
+            .text_color(rgb(theme::INK))
+            .child(
+                div()
+                    .id("dialog-panel")
+                    .debug_selector(|| MODAL.into())
+                    // A click on the panel is not a click outside it.
+                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .w(rems(theme::DIALOG_REM))
+                    .max_w_full()
+                    .p(space(8))
+                    .rounded(theme::radius())
+                    .border(theme::thin())
+                    .border_color(rgb(theme::LINE))
+                    .bg(rgb(theme::SURFACE))
+                    .child(content),
+            )
+            .child(
+                chrome::hint_row(
+                    self.state.lang,
+                    chrome::Hints(
+                        &self.hints(self.state.screen()),
+                        self.state.glyph_style(),
+                        Some(&self.hint_click(cx)),
+                    ),
+                    None,
+                )
+                .debug_selector(|| MODAL_HINTS.into())
+                .absolute()
+                .right(rems(theme::SAFE_X))
+                .bottom(rems(theme::SAFE_Y))
+                .text(theme::BODY),
+            )
     }
 
     fn home_play(&self, cx: &mut Context<Self>) -> Div {
@@ -1770,8 +2057,7 @@ impl Shell {
             self.state.accepts(id),
             home::hero_text(&self.state),
         );
-        // While the game has the pad these two do nothing, and are drawn so. The account and the skin are
-        // Profil's.
+        // While the game has the pad these three do nothing, and are drawn so.
         let small = |id, label, cx: &mut Context<Self>| {
             let el = if self.state.game_running {
                 let label = t(self.state.lang, label);
@@ -1793,8 +2079,11 @@ impl Shell {
         home::body(
             self.art(),
             self.wired(tile, id, cx),
-            small(ids::SETTINGS, Str::Settings, cx),
-            small(ids::QUIT, Str::Quit, cx),
+            [
+                self.home_account(cx).min_w(space(HOME_BUTTON_MIN)),
+                small(ids::SETTINGS, Str::Settings, cx),
+                small(ids::QUIT, Str::Quit, cx),
+            ],
             home::who_rich(&self.state),
             (self.state.library.pad_support).then(|| self.home_pad(cx)),
             slider,
@@ -1824,6 +2113,39 @@ impl Shell {
                     })
             },
         )
+    }
+
+    /// Graj's way to Konto (switch, add or remove an account): the face of the account that plays beside the
+    /// screen's name, a button as the two after it. Nobody signed in, or the face not read yet: the name alone.
+    fn home_account(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = ids::ACCOUNT;
+        let focused = self.focused(id);
+        let label = t(self.state.lang, Str::Account);
+        let inert = self.state.game_running;
+        let el = if inert {
+            widgets::button_inert(id, focused, label)
+        } else {
+            widgets::button(id, focused, label)
+        };
+        // The face before the label (the button builds its label first), a little lower than the label's line so
+        // the row keeps the text buttons' height.
+        let pixels = (self.state.accounts.first())
+            .and_then(|a| self.state.faces.get(&a.uuid))
+            .filter(|f| f.len() == 64);
+        let side = theme::LABEL.size * theme::LABEL.line * 0.8;
+        let el = el
+            .flex_row_reverse()
+            .gap(space(2))
+            .children(pixels.map(|pixels| {
+                let face =
+                    account::face(Some(pixels), side).debug_selector(|| home::ACCOUNT_FACE.into());
+                if inert {
+                    face.opacity(theme::DISABLED_OPACITY)
+                } else {
+                    face
+                }
+            }));
+        self.wired(el, id, cx)
     }
 
     /// Graj's way to Sterowanie padem: the pad icon and the page's name in the
@@ -1866,100 +2188,7 @@ impl Shell {
             self.art(),
             step,
             self.button(ids::BACK, Str::Back, cx),
-        )
-    }
-
-    /// Profil's name-change line: a row A, Enter or a click toggles (its QR code beside it); the launcher only links.
-    fn name_change_line(&self, cx: &mut Context<Self>) -> Div {
-        let lang = self.state.lang;
-        let id = ids::ACCOUNT_NAME;
-        let shown = self.state.name_qr;
-        let state = t(
-            lang,
-            if shown {
-                Str::AccountNameHideQr
-            } else {
-                Str::AccountNameShowQr
-            },
-        );
-        let row = widgets::item(
-            id,
-            self.focused(id),
-            RowText::new(t(lang, Str::AccountNameTitle)).help(t(lang, Str::AccountNameRules)),
-            Some(state.into()),
-        );
-        let side = self.profile_qr_side(account::NAME_QR_AROUND_REM, None);
-        let module = account::name_qr().map_or(px(4.0), |m| {
-            crate::ui::qr::module_for_side(px(side), self.scale(), m.width)
-        });
-        // A window smaller than the grid (the 640×360 one): the code at its least, no address under it.
-        let grid = theme::grid_for_window(self.viewport, self.scale());
-        account::name_line(
-            lang,
-            self.wired(row, id, cx),
-            shown,
-            module,
-            // The code under the row with the address beside it where the window has the height (a TV, the
-            // Deck's 1280×800); a short window keeps it beside the row, without the address.
-            grid.height >= 45.0 && self.viewport.height.as_f32() >= 560.0,
-        )
-    }
-
-    /// The side of a Profil QR code, in pixels: large on a TV, but in a short window never so tall that the buttons
-    /// under the card leave the body; in the two columns' layout never taller than the room its column has left
-    /// under what stands above and around the code (`around_rem`), so the page does not scroll with a code open
-    /// (1900×1030 did), and where `beside_rem` is given, narrow enough that the address stays beside it (the window's
-    /// width less that). The stacked layout of a narrow window scrolls anyway.
-    fn profile_qr_side(&self, around_rem: f32, beside_rem: Option<f32>) -> f32 {
-        let rem = self.rem();
-        let height = self.viewport.height.as_f32();
-        let side = (account::NAME_QR_REM * rem).min(height * 0.28);
-        if self.viewport.width.as_f32() / rem < account::PROFILE_WIDE_REM {
-            return side;
-        }
-        let body_rem = height / rem - chrome::AROUND_BODY_REM;
-        let beside =
-            beside_rem.map_or(f32::MAX, |b| (self.viewport.width.as_f32() / rem - b) * rem);
-        side.min((body_rem - around_rem) * rem).min(beside)
-    }
-
-    /// Profil's ways to link Java and Bedrock accounts: each a row that toggles the QR code of its official page.
-    fn link_section(&self, cx: &mut Context<Self>) -> Div {
-        let lang = self.state.lang;
-        let shown = self.state.link_qr;
-        let buttons = account::LINK_METHODS
-            .iter()
-            .enumerate()
-            .map(|(i, m)| {
-                let label = if shown == Some(i) {
-                    Str::AccountNameHideQr
-                } else {
-                    Str::AccountNameShowQr
-                };
-                account::LinkButtons {
-                    toggle: self.button(ids::account_link(i as u32), label, cx),
-                    add_server: m.server.as_ref().map(|_| {
-                        self.button(ids::account_link_server(i as u32), Str::LibAddServer, cx)
-                    }),
-                }
-            })
-            .collect();
-        let side = self.profile_qr_side(
-            account::LINK_QR_AROUND_REM,
-            Some(account::LINK_QR_BESIDE_REM),
-        );
-        let width = shown
-            .and_then(|i| account::LINK_METHODS.get(i))
-            .and_then(|m| pgl_core::qr_matrix(m.url).ok())
-            .map_or(25, |m| m.width);
-        let module = crate::ui::qr::module_for_side(px(side), self.scale(), width);
-        let grid = theme::grid_for_window(self.viewport, self.scale());
-        account::link_section(
-            lang,
-            buttons,
-            shown,
-            module,
-            grid.height >= 45.0 && self.viewport.height.as_f32() >= 560.0,
+            self.rest_mark(),
         )
     }
 
@@ -2039,7 +2268,7 @@ impl Shell {
         let language = widgets::choice(
             ids::LANGUAGE,
             self.focused(ids::LANGUAGE),
-            RowText::new(t(lang, Str::Language)),
+            RowText::new(t(lang, Str::Language)).compact(self.narrow()),
             t(lang, Str::LanguageName),
         );
         // Two fixed columns (review item 12: rows of 2, 1, 1, 2, 2 and 3 tiles did not read at a glance): on the left
@@ -2065,7 +2294,8 @@ impl Shell {
         let mut right = self.support_switches(cx);
         right.push(self.vr_switch(cx));
         right.push(self.discord_switch(cx));
-        let mut right = right.into_iter();
+        let left = left.map(|row| self.tighten(row));
+        let mut right = right.into_iter().map(|row| self.tighten(row));
         let rows = left
             .into_iter()
             .enumerate()
@@ -2166,6 +2396,7 @@ impl Shell {
             crate::ui::brand::status_icon(rems(1.5), theme::INK)
                 .flex_none()
                 .into_any_element(),
+            self.narrow(),
         );
         self.wired(tile, ids::DISCORD, cx)
     }
@@ -2196,6 +2427,7 @@ impl Shell {
                 on,
                 available,
                 icon.flex_none().into_any_element(),
+                self.narrow(),
             )
             .flex_1()
             .min_w_0();
@@ -2231,18 +2463,6 @@ impl Shell {
             RowText::new(t(lang, Str::UpdateMode)),
             t(lang, update_mode_label(u.mode)),
         );
-        let channel = widgets::choice(
-            ids::UPDATE_CHANNEL,
-            self.focused(ids::UPDATE_CHANNEL),
-            RowText::new(t(lang, Str::UpdateChannel)),
-            t(
-                lang,
-                match u.channel {
-                    pgl_update::Channel::Stable => Str::UpdateChannelStable,
-                    pgl_update::Channel::Test => Str::UpdateChannelTest,
-                },
-            ),
-        );
         let f = |s: Str, v: &str| i18n::fill(t(lang, s), &[v]);
         let (kind, said): (Notice, String) = match (u.kind, &u.status) {
             (None | Some(pgl_update::InstallKind::Unmanaged), _) => {
@@ -2254,9 +2474,6 @@ impl Shell {
             (_, Status::Idle) => (Notice::Info, t(lang, Str::UpdateStatusIdle).into()),
             (_, Status::Checking) => (Notice::Info, t(lang, Str::UpdateChecking).into()),
             (_, Status::UpToDate) => (Notice::Success, t(lang, Str::UpdateUpToDate).into()),
-            (Some(pgl_update::InstallKind::Flatpak), Status::Available) if u.by_system => {
-                (Notice::Info, t(lang, Str::UpdateBySystem).into())
-            }
             (Some(pgl_update::InstallKind::Package), Status::Available) => {
                 let v = u.offer.as_ref().map(|o| o.version.as_str()).unwrap_or("");
                 (
@@ -2292,6 +2509,8 @@ impl Shell {
                         Fail::Checksum => Str::UpdateFailChecksum,
                         Fail::Preflight => Str::UpdateFailPreflight,
                         Fail::NotAvailable => Str::UpdateFlatpak,
+                        Fail::Portal if self.state.gaming_mode => Str::UpdateFailPortal,
+                        Fail::Portal => Str::UpdateFailPortalDesktop,
                         Fail::Disk => Str::UpdateFailDisk,
                     },
                 )
@@ -2303,10 +2522,11 @@ impl Shell {
             .id("update-status")
             .debug_selector(|| UPDATE_STATUS.into());
         // „Wstecz” first in the row (review item 18), then the screen's button and „O launcherze”.
-        let mut buttons = div()
-            .flex()
-            .gap(space(4))
-            .child(self.button(ids::BACK, Str::Back, cx));
+        let mut buttons =
+            div()
+                .flex()
+                .gap(space(4))
+                .child(self.squeeze(self.button(ids::BACK, Str::Back, cx)));
         if let Some(action) = self.state.update_action() {
             let label: SharedString = match action {
                 crate::state::UpdateAction::Check => t(lang, Str::UpdateCheck).into(),
@@ -2318,15 +2538,11 @@ impl Shell {
             };
             let button =
                 widgets::button(ids::UPDATE_ACTION, self.focused(ids::UPDATE_ACTION), label);
-            buttons = buttons.child(self.wired(button, ids::UPDATE_ACTION, cx));
+            buttons = buttons.child(self.squeeze(self.wired(button, ids::UPDATE_ACTION, cx)));
         }
-        buttons = buttons.child(self.button(ids::OPEN_ABOUT, Str::About, cx));
+        buttons = buttons.child(self.squeeze(self.button(ids::OPEN_ABOUT, Str::About, cx)));
         settings::body(
-            vec![
-                self.wired(mode, ids::UPDATE_MODE, cx),
-                self.wired(channel, ids::UPDATE_CHANNEL, cx),
-                status,
-            ],
+            vec![self.wired(mode, ids::UPDATE_MODE, cx), status],
             buttons,
             div().id("update-spacer"),
             &self.scroll,
@@ -2528,6 +2744,8 @@ impl Shell {
                 ids::SETUP_SIGN_IN => answer(self.button(id, Str::SignIn, cx)),
                 ids::SETUP_SKIP => answer(self.button(id, Str::SetupSkip, cx)),
                 ids::SETUP_DONE => answer(self.button(id, Str::SetupDone, cx)),
+                ids::SETUP_NEXT => answer(self.button(id, Str::SetupNext, cx)),
+                ids::SETUP_VR_SKIP => answer(self.button(id, Str::SetupVrSkip, cx)),
                 ids::LOGIN_STEP | ids::LOGIN_OPEN | ids::LOGIN_COPY_CODE => {
                     answer(self.button(id, self.login_label(id), cx))
                 }
@@ -2544,8 +2762,29 @@ impl Shell {
             SetupStep::Steam => card(
                 icon(Icon::Download, theme::BRAND_HI),
                 t(lang, Str::SteamOffer).into(),
-                t(lang, Str::SteamOfferText).into(),
+                i18n::steam_offer_text(
+                    lang,
+                    self.state.steam_target.as_ref().map(|n| n.0.as_str()),
+                ),
             ),
+            // What VR gives, then Ustawienia's own „Wsparcie VR” tile (the same setting), the answers under them.
+            SetupStep::Vr => div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .gap(if compact { space(3) } else { space(4) })
+                .child(card(
+                    crate::ui::brand::vr_icon(
+                        if compact { space(6) } else { space(10) },
+                        theme::BRAND_HI,
+                    )
+                    .flex_none()
+                    .into_any_element(),
+                    t(lang, Str::SetupVrTitle).into(),
+                    t(lang, Str::SetupVrText).into(),
+                ))
+                .child(div().flex().w_full().child(self.vr_switch(cx)))
+                .into_any_element(),
             SetupStep::Account if let Some(name) = signed_in => card(
                 icon(Icon::Check, theme::TEXT_OK),
                 i18n::logged_in_as(lang, &name),
@@ -2557,7 +2796,9 @@ impl Shell {
                 t(lang, Str::SetupAccountText).into(),
             ),
             // A sign-in under way: the sign-in screen's own code or panel.
-            SetupStep::Account => login::content(&self.state, self.viewport, self.scale()).0,
+            SetupStep::Account => {
+                login::content(&self.state, self.viewport, self.scale(), self.rest_mark()).0
+            }
         };
         home::stage_beside_growing(
             self.art(),
@@ -2726,17 +2967,23 @@ impl Shell {
             .flex()
             .flex_col()
             .gap(space(3))
+            // The caption beside the buttons, under them where it has no room (a narrow window): squeezed beside
+            // them it wrapped a letter to a line and pushed the log out of the body.
             .child(
                 div()
                     .flex_none()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(space(4))
-                    .children(buttons.into_iter().map(|id| self.button(id, label(id), cx)))
+                    .children(
+                        (buttons.into_iter())
+                            .map(|id| self.squeeze(self.button(id, label(id), cx))),
+                    )
                     .child(
                         div()
                             .flex_1()
-                            .min_w_0()
+                            .min_w(rems(LOG_CAPTION_MIN_REM))
                             .ml(space(2))
                             .text(theme::CAPTION)
                             .text_color(rgb(theme::MUTED))
@@ -2749,7 +2996,9 @@ impl Shell {
                     .id("game-log-lines")
                     .debug_selector(|| GAME_LOG.into())
                     .flex_1()
-                    .min_h_0()
+                    // Never squeezed out by the buttons and the cause (a low window): a few lines, the body
+                    // scrolling to them.
+                    .min_h(rems(3.0 * theme::CAPTION.size * theme::CAPTION.line))
                     .overflow_hidden()
                     .text(theme::CAPTION)
                     .on_scroll(on_wheel)
@@ -2936,7 +3185,13 @@ impl Shell {
             (self.state.has_card_menu(focused)).then_some((NavInput::Options, Str::Options));
         let back = Some((NavInput::Back, self.state.back_label()));
         if self.state.modal().is_some() {
-            return accept.into_iter().chain(back).collect();
+            // A dialog's text longer than its window (the update's notes, a long list of what is missing, a pack's
+            // plan…): Up and Down scroll it, said first. „Wybierz wersję” and a QR code have no such text.
+            let text = (self.state.modal())
+                .is_some_and(|m| !matches!(m, Modal::VersionPick | Modal::Qr(_)));
+            let scroll = (text && self.notes_scroll.max_offset().y > px(0.5))
+                .then_some((NavInput::Move(Dir::Down), Str::Scroll));
+            return scroll.into_iter().chain(accept).chain(back).collect();
         }
         if self.state.osk_open() {
             // The keyboard's panel has its own strip.
@@ -2951,6 +3206,11 @@ impl Shell {
             // something, and where it does not (the tile at work) the way on to the items that do. Never
             // an empty row.
             Screen::Home if self.state.game_running => accept.into_iter().collect(),
+            // A tab's row whose value Left and Right change (Podzielony ekran's „Gracze”) says so, as the same row
+            // does on every other screen.
+            Screen::Home if change.is_some() => {
+                change.into_iter().chain(accept).chain(options).collect()
+            }
             Screen::Home => accept
                 .or(Some((NavInput::Move(Dir::Down), Str::Navigate)))
                 .into_iter()
@@ -3101,6 +3361,178 @@ impl Shell {
     /// „Wybierz wersję” over Nowa gra: its title and the versions of the kind chosen in a list
     /// that scrolls inside the panel (the focused one kept in view, `keep_focus_in_view`), over the form under the
     /// scrim. A or a click picks; B, Esc or a click outside the panel leaves the version as it was.
+    /// „Dostępna nowa wersja”: the version as the title, what is new one change to a line, „Aktualizuj” and
+    /// „Później”. The panel never leaves the window: it stands inside the safe margins above the hints' line, as
+    /// wide as the wide dialogs, and only its notes scroll – by the wheel, the scrollbar, and Up and Down of the
+    /// pad and the keys (the answers are one row, so those have nothing else to do) – while the title and the
+    /// answers stay where they are. Notes that fit are simply shown whole.
+    fn update_offer_modal(&self, cx: &mut Context<Self>) -> Div {
+        let lang = self.state.lang;
+        let offer = self.state.update.offer.as_ref();
+        let title = offer
+            .map(|o| i18n::fill(t(lang, Str::UpdateOfferTitle), &[&o.version]))
+            .unwrap_or_default();
+        let notes = offer
+            .map(|o| match lang {
+                Lang::Pl => i18n::note_lines(&o.changelog_pl),
+                Lang::En => i18n::note_lines(&o.changelog_en),
+            })
+            .unwrap_or_default();
+        let listed = notes.len() > 1;
+        let empty = notes.is_empty();
+        // The frames after the first one (see `notes_frames`).
+        let frames = self.notes_frames.clone();
+        let settle = gpui::canvas(
+            move |_, window, _| {
+                let left = frames.get();
+                if left > 0 {
+                    frames.set(left - 1);
+                    window.on_next_frame(|window, _| window.refresh());
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_0();
+        // A few short lines keep the common dialog's width; a long note takes the wide one, so fewer lines wrap.
+        let long = notes.iter().map(|l| l.chars().count()).sum::<usize>() > NOTES_WIDE_FROM;
+        let width = if long {
+            theme::DIALOG_WIDE_REM
+        } else {
+            theme::DIALOG_REM
+        };
+        let lines = notes.into_iter().enumerate().map(|(i, line)| {
+            div()
+                .debug_selector(move || format!("{UPDATE_NOTE}-{i}"))
+                .w_full()
+                .flex()
+                .items_start()
+                .gap(space(2))
+                // A list's mark hangs before its line; one sentence alone has none.
+                .children(
+                    listed.then(|| div().flex_none().text_color(rgb(theme::MUTED)).child("•")),
+                )
+                .child(div().flex_1().min_w_0().child(line))
+        });
+        let bar = widgets::scrollbar(&self.notes_scroll, &self.page_free);
+        // The scroll area is a flex item itself, as „Wybierz wersję”'s list is (a percentage height of a panel
+        // whose height is only a maximum would resolve to the whole text).
+        let text = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .pr(rems(if bar.is_some() { SCROLL_STRIP_REM } else { 0. }))
+            .child(
+                div()
+                    .id("update-notes")
+                    .debug_selector(|| UPDATE_NOTES.into())
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.notes_scroll)
+                    .flex()
+                    .flex_col()
+                    .gap(space(2))
+                    .text(theme::BODY)
+                    .children(lines),
+            )
+            .children(bar);
+        let rows: Vec<FocusId> = self.state.focus.top().rows().concat();
+        let answers: Vec<_> = (rows.into_iter())
+            .map(|id| {
+                let label = match id {
+                    ids::MODAL_YES => Str::UpdateNow,
+                    _ => Str::Later,
+                };
+                self.answer_fit(self.button(id, label, cx))
+            })
+            .collect();
+        let (data, colour) = widgets::notice_icon(Notice::Info);
+        let nudge = (theme::HEADING.size * theme::HEADING.line - 1.5) / 2.0;
+        div()
+            .debug_selector(|| SCRIM.into())
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_move(cx.listener(Self::mouse_moved))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(black().opacity(SCRIM_OPACITY))
+            // The panel inside the safe margins, above the hints' line (and as far from the top, so it stays in
+            // the middle).
+            .px(rems(theme::SAFE_X))
+            .pt(rems(self.dialog_top_rem()))
+            .pb(rems(theme::SAFE_Y + VERSION_PICK_HINTS_REM))
+            .font_family(theme::FONT_FAMILY)
+            .text_color(rgb(theme::INK))
+            .child(
+                div()
+                    .debug_selector(|| MODAL.into())
+                    .w(rems(width))
+                    .max_w_full()
+                    .max_h_full()
+                    .flex()
+                    .items_start()
+                    .gap(space(3))
+                    .p(self.dialog_pad())
+                    .rounded(theme::radius())
+                    .border(theme::thin())
+                    .border_color(rgb(theme::LINE))
+                    .bg(rgb(theme::SURFACE))
+                    .child(widgets::icon(data, colour).flex_none().mt(rems(nudge)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .gap(space(4))
+                            .child(
+                                div()
+                                    .debug_selector(|| widgets::DIALOG_TITLE.into())
+                                    .flex_none()
+                                    .text(theme::HEADING)
+                                    .child(title),
+                            )
+                            // An offer without notes (a Flatpak's, from the portal): the title and the answers.
+                            .children((!empty).then_some(text))
+                            .child(settle)
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .pt(space(2))
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(space(4))
+                                    .children(answers),
+                            ),
+                    ),
+            )
+            .child(
+                chrome::hint_row(
+                    lang,
+                    chrome::Hints(
+                        &self.hints(self.state.screen()),
+                        self.state.glyph_style(),
+                        Some(&self.hint_click(cx)),
+                    ),
+                    None,
+                )
+                .debug_selector(|| MODAL_HINTS.into())
+                .absolute()
+                .right(rems(theme::SAFE_X))
+                .bottom(rems(theme::SAFE_Y))
+                .text(theme::BODY),
+            )
+    }
+
     fn version_pick_modal(&self, cx: &mut Context<Self>) -> Div {
         let lang = self.state.lang;
         let rows: Vec<FocusId> = self.state.focus.top().rows().concat();
@@ -3226,14 +3658,18 @@ impl Shell {
         if let Modal::VersionPick = modal {
             return self.version_pick_modal(cx);
         }
+        if let Modal::Qr(page) = modal {
+            return self.dialog(self.qr_modal(*page, cx), cx);
+        }
+        if let Modal::UpdateOffer = modal {
+            return self.update_offer_modal(cx);
+        }
         let lang = self.state.lang;
         let (kind, title, text): (Notice, Option<Str>, SharedString) = match modal {
             Modal::Failure(failure) => (
                 Notice::Error,
                 Some(i18n::failure_title(self.state.failed)),
-                i18n::failure_text_as(lang, failure, self.state.offers_offline(failure))
-                    .0
-                    .into(),
+                i18n::failure_text(lang, failure).0.into(),
             ),
             // A question: the heading asks it, the sentence says what happens then.
             Modal::ConfirmLogout => (
@@ -3249,7 +3685,11 @@ impl Shell {
             Modal::OfferSteam => (
                 Notice::Info,
                 Some(Str::SteamOffer),
-                t(lang, Str::SteamOfferText).into(),
+                i18n::steam_offer_text(
+                    lang,
+                    self.state.steam_target.as_ref().map(|n| n.0.as_str()),
+                )
+                .into(),
             ),
             Modal::ConfirmSteamRestart => (
                 Notice::Warning,
@@ -3287,6 +3727,8 @@ impl Shell {
                 SharedString::default(),
             ),
             Modal::Info(text) => (Notice::Info, None, text.clone().into()),
+            // Drawn by `qr_modal` (returned above).
+            Modal::Qr(_) => (Notice::Info, None, SharedString::default()),
             // Drawn by `version_pick_modal` (returned above).
             Modal::VersionPick => (
                 Notice::Info,
@@ -3318,7 +3760,6 @@ impl Shell {
             (Modal::Failure(failure), ids::MODAL_STEP) => {
                 i18n::next_step_label(i18n::failure_text(lang, failure).1)
             }
-            (Modal::Failure(_), ids::MODAL_ALT) => Str::PlayOffline,
             (Modal::OfferSteam, ids::MODAL_YES) => Str::Add,
             (Modal::OfferSteam, ids::MODAL_NO) => Str::Later,
             (Modal::OfferSteam, ids::MODAL_ALT) => Str::SteamOfferNever,
@@ -3343,6 +3784,9 @@ impl Shell {
             }
             (Modal::Library(crate::library::Confirm::DeleteWorld { .. }), ids::MODAL_ALT) => {
                 Str::LibKeepAndDelete
+            }
+            (Modal::Library(crate::library::Confirm::UpdateModpack { .. }), ids::MODAL_ALT) => {
+                Str::LibUpdatePackStay
             }
             (Modal::Library(crate::library::Confirm::Duplicate { .. }), ids::MODAL_KEEP_WORLDS) => {
                 Str::LibCopyWorlds
@@ -3398,6 +3842,22 @@ impl Shell {
                 self.wired(widgets::button(id, self.focused(id), text), id, cx)
             }
             Modal::Mods(_) if id == ids::MODAL_NO => self.button(id, Str::Cancel, cx),
+            // „Aktualizuj paczkę” says what it leads to: the pack's version, and the Minecraft versions on a move.
+            Modal::Card(m)
+                if (ids::MODAL_ITEM.iter().position(|f| *f == id))
+                    .and_then(|at| m.items.get(at))
+                    == Some(&crate::library::CardItem::UpdatePack)
+                    && self.state.library.pack_update_of(&m.instance).is_some() =>
+            {
+                let lib = &self.state.library;
+                let from = (lib.instance_of(&m.instance))
+                    .map(|i| i.minecraft.clone())
+                    .unwrap_or_default();
+                let text = (lib.pack_update_of(&m.instance))
+                    .map(|u| library_ui::pack_update_label(lang, &from, u))
+                    .unwrap_or_default();
+                self.wired(widgets::button(id, self.focused(id), text), id, cx)
+            }
             // What to keep says whether it is on (note 20).
             Modal::Library(crate::library::Confirm::RemoveInstance {
                 keep_worlds,
@@ -3430,8 +3890,13 @@ impl Shell {
             _ => self.button(id, label(id), cx),
         };
         // Each focus row on its own line (`widgets::dialog_lines`).
+        // In a cramped window the answers are as wide as their words (`answer_fit`).
         let mut answers: Vec<Vec<_>> = (rows.into_iter())
-            .map(|row| row.into_iter().map(|id| answer(id, cx)).collect())
+            .map(|row| {
+                (row.into_iter())
+                    .map(|id| self.answer_fit(answer(id, cx)))
+                    .collect()
+            })
             .collect();
         // A card's menu (review 1.0 item 14): its last line, „Anuluj” and the item that removes the game, stands
         // under a hairline, the removal at the far end in the danger colour.
@@ -3459,6 +3924,22 @@ impl Shell {
                     .collect(),
             );
         }
+        // The frames after the first one: the scrollbar and the „Przewiń” hint read the text's overflow, known
+        // only once it has been laid out (as the update dialog's notes).
+        let frames = self.notes_frames.clone();
+        let settle = gpui::canvas(
+            move |_, window, _| {
+                let left = frames.get();
+                if left > 0 {
+                    frames.set(left - 1);
+                    window.on_next_frame(|window, _| window.refresh());
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_0();
+        let bar = widgets::scrollbar(&self.notes_scroll, &self.page_free);
         div()
             .debug_selector(|| SCRIM.into())
             .absolute()
@@ -3470,76 +3951,85 @@ impl Shell {
             .justify_center()
             // Deep enough that what is behind reads as a page, not as text cut by the panel.
             .bg(black().opacity(SCRIM_OPACITY))
+            // Every dialog as the update's: the panel inside the safe margins, above the hints' line (and as far
+            // from the top, so it stays in the middle); a long text scrolls inside it.
+            .px(rems(theme::SAFE_X))
+            .pt(rems(self.dialog_top_rem()))
+            .pb(rems(theme::SAFE_Y + VERSION_PICK_HINTS_REM))
             .font_family(theme::FONT_FAMILY)
             .text_color(rgb(theme::INK))
+            .child(settle)
             .child(
-                div()
-                    .debug_selector(|| MODAL.into())
-                    .w(rems(width))
-                    .max_w_full()
-                    .p(space(8))
-                    .rounded(theme::radius())
-                    .border(theme::thin())
-                    .border_color(rgb(theme::LINE))
-                    .bg(rgb(theme::SURFACE))
-                    .child(widgets::dialog_lines(
-                        kind,
-                        match modal {
-                            Modal::UpdateOffer => (self.state.update.offer.as_ref()).map(|o| {
-                                i18n::fill(t(lang, Str::UpdateOfferTitle), &[&o.version]).into()
-                            }),
-                            Modal::UpdateReady => (self.state.update.installed.as_ref())
-                                .map(|v| i18n::fill(t(lang, Str::UpdateReadyTitle), &[v]).into()),
-                            _ => title.map(|title| t(lang, title).into()),
-                        },
-                        match modal {
-                            Modal::Missing(missing) => (i18n::missing_lines(lang, missing)
-                                .into_iter())
+                widgets::dialog_lines(
+                    kind,
+                    match modal {
+                        Modal::UpdateOffer => (self.state.update.offer.as_ref()).map(|o| {
+                            i18n::fill(t(lang, Str::UpdateOfferTitle), &[&o.version]).into()
+                        }),
+                        Modal::UpdateReady => (self.state.update.installed.as_ref())
+                            .map(|v| i18n::fill(t(lang, Str::UpdateReadyTitle), &[v]).into()),
+                        _ => title.map(|title| t(lang, title).into()),
+                    },
+                    match modal {
+                        Modal::Missing(missing) => (i18n::missing_lines(lang, missing).into_iter())
                             .map(SharedString::from)
                             .collect(),
-                            Modal::Mods(b) => {
-                                let mut lines: Vec<String> = (b.findings.first().into_iter())
-                                    .map(|f| i18n::finding_line(lang, f))
-                                    .collect();
-                                // After a failed first start: what Fabric said, or that it failed.
-                                if b.findings.is_empty() {
-                                    lines.push(match self.state.crash_why.as_deref() {
-                                        Some(why) => {
-                                            format!("{} {why}", t(lang, Str::FabricRefused))
-                                        }
-                                        None => t(lang, Str::ModsAfterFailure).to_string(),
-                                    });
-                                }
-                                lines.extend(b.notes.iter().map(|n| match lang {
-                                    Lang::Pl => n.pl.clone(),
-                                    Lang::En => n.en.clone(),
-                                }));
-                                if b.findings.len() > 1 {
-                                    lines.push(match lang {
-                                        Lang::Pl => format!("(i jeszcze {})", b.findings.len() - 1),
-                                        Lang::En => format!("(and {} more)", b.findings.len() - 1),
-                                    });
-                                }
-                                lines.push(
-                                    t(
-                                        lang,
-                                        match &b.fixes {
-                                            None => Str::ModsFixSearching,
-                                            Some(f) if f.is_empty() => Str::ModsFixNone,
-                                            Some(_) => Str::ModsFixChoose,
-                                        },
-                                    )
-                                    .to_string(),
-                                );
-                                lines.into_iter().map(SharedString::from).collect()
+                        Modal::Mods(b) => {
+                            let mut lines: Vec<String> = (b.findings.first().into_iter())
+                                .map(|f| i18n::finding_line(lang, f))
+                                .collect();
+                            // After a failed first start: what Fabric said, or that it failed.
+                            if b.findings.is_empty() {
+                                lines.push(match self.state.crash_why.as_deref() {
+                                    Some(why) => {
+                                        format!("{} {why}", t(lang, Str::FabricRefused))
+                                    }
+                                    None => t(lang, Str::ModsAfterFailure).to_string(),
+                                });
                             }
-                            // A plan or a pack lists its items one per line.
-                            _ => (text.split('\n'))
-                                .map(|l| SharedString::from(l.to_string()))
-                                .collect(),
-                        },
-                        answers,
-                    )),
+                            lines.extend(b.notes.iter().map(|n| match lang {
+                                Lang::Pl => n.pl.clone(),
+                                Lang::En => n.en.clone(),
+                            }));
+                            if b.findings.len() > 1 {
+                                lines.push(match lang {
+                                    Lang::Pl => format!("(i jeszcze {})", b.findings.len() - 1),
+                                    Lang::En => format!("(and {} more)", b.findings.len() - 1),
+                                });
+                            }
+                            lines.push(
+                                t(
+                                    lang,
+                                    match &b.fixes {
+                                        None => Str::ModsFixSearching,
+                                        Some(f) if f.is_empty() => Str::ModsFixNone,
+                                        Some(_) => Str::ModsFixChoose,
+                                    },
+                                )
+                                .to_string(),
+                            );
+                            lines.into_iter().map(SharedString::from).collect()
+                        }
+                        // A plan or a pack lists its items one per line.
+                        _ => (text.split('\n'))
+                            .map(|l| SharedString::from(l.to_string()))
+                            .collect(),
+                    },
+                    answers,
+                    &self.notes_scroll,
+                    bar,
+                    SCROLL_STRIP_REM,
+                    self.cramped(),
+                )
+                .debug_selector(|| MODAL.into())
+                .w(rems(width))
+                .max_w_full()
+                .max_h_full()
+                .p(self.dialog_pad())
+                .rounded(theme::radius())
+                .border(theme::thin())
+                .border_color(rgb(theme::LINE))
+                .bg(rgb(theme::SURFACE)),
             )
             .child(
                 // Where the bar's hints stand: the right safe margin, the bar's line.
@@ -3565,7 +4055,9 @@ impl Shell {
     /// "Wstecz" while it shows a list (as one card, with nothing to tune, it does not).
     fn lays_out_its_toast(&self, screen: Screen) -> bool {
         match screen {
-            Screen::Home => true,
+            // Graj lays it out under its column; Home's other tabs (Profil) take the overlay
+            // every other screen has.
+            Screen::Home => self.state.home_tab == crate::state::HomeTab::Play,
             Screen::Advanced => !self.state.advanced_rows().is_empty(),
             _ => false,
         }
@@ -3688,6 +4180,9 @@ impl Shell {
             .flatten()
             .unwrap_or(self.viewport);
         self.state.outer_px = (device(screen.width), device(screen.height));
+        // Profil's two columns are the window's: Left and Right step between them only while they are drawn.
+        let wide = self.profile_wide();
+        self.state.set_profile_wide(wide);
         // Single play in gaming mode opens the game at this size (`launch::gaming_window_args`): the launcher is full
         // screen there, so its window is the screen, in device pixels like split's tiles.
         if self.state.gaming_mode {
@@ -3837,6 +4332,7 @@ mod tests {
     use super::*;
 
     mod scroll_tests;
+    mod sideways_tests;
 
     /// The samples, with the real skin service over a fixture jar (plain colours in the game's
     /// layout), so Skórka and Home's face have skins to draw.
@@ -3977,7 +4473,15 @@ mod tests {
         let mut by_keys = Vec::new();
         {
             let (shell, cx, _) = open(cx, signed_in());
-            for key in ["down", "enter", "space", "backspace", "escape", "right"] {
+            for key in [
+                "down",
+                "right",
+                "enter",
+                "space",
+                "backspace",
+                "escape",
+                "right",
+            ] {
                 cx.simulate_keystrokes(key);
                 by_keys.push(at(&shell, cx));
             }
@@ -3989,6 +4493,7 @@ mod tests {
         let mut by_pad = Vec::new();
         for input in [
             NavInput::Move(Dir::Down),
+            NavInput::Move(Dir::Right),
             NavInput::Accept,
             NavInput::Accept,
             NavInput::Back,
@@ -4003,6 +4508,7 @@ mod tests {
         assert_eq!(
             by_keys,
             [
+                (Screen::Home, ids::ACCOUNT),
                 (Screen::Home, ids::SETTINGS),
                 (Screen::Settings, ids::OPEN_ACCOUNT),
                 (Screen::Account, ids::ACCOUNT_ADD),
@@ -4171,7 +4677,7 @@ mod tests {
         assert!(shell.read_with(cx, |s, _| s.state.modal().is_none()));
         assert!(focused(cx));
         // A screen is pushed and popped; the keys keep working throughout.
-        cx.simulate_keystrokes("down enter");
+        cx.simulate_keystrokes("down right enter");
         assert_eq!(at(&shell, cx).0, Screen::Settings);
         draw(cx);
         assert!(focused(cx));
@@ -4206,7 +4712,7 @@ mod tests {
 
         // The pad thread echoes raw events only while the diagnostics screen is open.
         assert!(!rig.raw.load(Ordering::SeqCst));
-        cx.simulate_keystrokes("escape down enter down down down down enter");
+        cx.simulate_keystrokes("escape down right enter down down down down enter");
         assert_eq!(at(&shell, cx).0, Screen::Diagnostics);
         assert!(rig.raw.load(Ordering::SeqCst));
         cx.simulate_keystrokes("escape");
@@ -4221,7 +4727,7 @@ mod tests {
         assert_eq!(at(&shell, cx), (Screen::Home, ids::JAVA));
         rig.paused.store(false, Ordering::SeqCst);
         cx.simulate_keystrokes("down");
-        assert_eq!(at(&shell, cx), (Screen::Home, ids::SETTINGS));
+        assert_eq!(at(&shell, cx), (Screen::Home, ids::ACCOUNT));
     }
 
     /// A write to the game's files is refused while the backend says a game runs, even before
@@ -4403,7 +4909,7 @@ mod tests {
         cx.simulate_keystrokes("right enter");
         assert_eq!(
             at(&shell, cx),
-            (Screen::Home, ids::SETTINGS),
+            (Screen::Home, ids::ACCOUNT),
             "the game has the input"
         );
 
@@ -4421,7 +4927,7 @@ mod tests {
             (crate::state::Hero::Crashed(1), true)
         );
         cx.simulate_keystrokes("down");
-        assert_eq!(at(&shell, cx), (Screen::Home, ids::SETTINGS));
+        assert_eq!(at(&shell, cx), (Screen::Home, ids::ACCOUNT));
     }
 
     /// The shell hands its presence to the worker and the worker to the socket: a fake Discord sees the launcher,
@@ -4566,8 +5072,8 @@ mod tests {
             .iter()
             .map(|l| l["focus"].as_str().expect("focus"))
             .collect();
-        assert_eq!(focus, ["java#0", "settings#0"]);
-        for (line, id) in lines.iter().zip(["java-0", "settings-0"]) {
+        assert_eq!(focus, ["java#0", "account#0"]);
+        for (line, id) in lines.iter().zip(["java-0", "account-0"]) {
             let b = test_host::bounds(cx, id);
             let want = [b.origin.x, b.origin.y, b.size.width, b.size.height].map(|p| p.as_f32());
             let got: Vec<f32> = line["focus_bounds"]
@@ -4633,6 +5139,7 @@ mod tests {
         let sizes = SIZES.into_iter().chain([
             (1280.0, 800.0, 1.0),
             (min.width.as_f32(), min.height.as_f32(), 1.0),
+            (640.0, 360.0, 1.0),
         ]);
         test_host::run(move |cx| {
             let mut covered = 0;
@@ -4727,7 +5234,10 @@ mod tests {
                                 open && after > before,
                                 "{what}: a key clicked ({before} → {after})"
                             );
-                            if row.bottom() > panel.top() + px(1.0) {
+                            // 640×360 at scale 1 (under the grid's minimum): the panel, shrunk to the window's
+                            // width, still takes most of its height, so the page's field is under it there; its
+                            // own line on the panel (asserted inside it above) shows what is typed.
+                            if row.bottom() > panel.top() + px(1.0) && h >= 400.0 {
                                 eprintln!("{what}: the field {row:?} under the panel {panel:?}");
                                 covered += 1;
                             }
@@ -5246,25 +5756,46 @@ mod tests {
         use crate::shell::pad_ui;
         let pad = crate::padpic::pad().unwrap();
         test_host::run(move |cx| {
-            for (w, h, scale) in SIZES.into_iter().chain([(1280.0, 800.0, 1.0)]) {
+            let sizes = SIZES
+                .into_iter()
+                .chain([(1280.0, 800.0, 1.0), (640.0, 360.0, 1.0)]);
+            for (w, h, scale) in sizes {
                 for lang in [Lang::Pl, Lang::En] {
                     for view in 0..crate::padpic::VIEWS {
                         let what = format!("{lang:?} {w}×{h}@{scale} view {view}");
                         let mut state = state_on(Screen::Library(Page::PadControls), lang, false);
                         state.library.pad_view = view;
-                        let (_, cx, _) = show(cx, state, size(px(w), px(h)), scale);
+                        let (shell, cx, _) = show(cx, state, size(px(w), px(h)), scale);
                         let body = test_host::bounds(cx, chrome::BODY);
                         let picture = test_host::bounds(cx, pad_ui::PAD_PICTURE);
+                        // A window shorter than the page (640×360) scrolls it (the any-size net): there every part
+                        // stands inside the body from side to side, the picture shrunk to its width.
+                        let short = h < 400.0;
+                        let holds = |b: Bounds<Pixels>| {
+                            if short {
+                                b.left() >= body.left() - px(1.0)
+                                    && b.right() <= body.right() + px(1.0)
+                            } else {
+                                inside(b, body)
+                            }
+                        };
+                        // ...and the body's scroll reaches all of it, „Wstecz” too.
+                        let reach = body.bottom()
+                            + shell.read_with(cx, |s, _| s.body_scroll.max_offset().y);
                         for part in [pad_ui::PAD_PICTURE, pad_ui::PAD_HOWTO, pad_ui::PAD_LAYOUT] {
                             let b = test_host::bounds(cx, part);
-                            assert!(inside(b, body), "{what}: {part} {b:?} outside {body:?}");
+                            assert!(holds(b), "{what}: {part} {b:?} outside {body:?}");
+                            assert!(
+                                b.bottom() <= reach + px(1.0),
+                                "{what}: {part} {b:?} under the body's reach {reach:?}"
+                            );
                         }
                         for id in (0..crate::padpic::VIEWS)
                             .map(crate::library::ids::tab)
                             .chain([ids::BACK])
                         {
                             let b = test_host::bounds(cx, leak(widgets::selector(id)));
-                            assert!(inside(b, body), "{what}: {id:?} {b:?}");
+                            assert!(holds(b), "{what}: {id:?} {b:?}");
                         }
                         // „Wstecz” under the how-to line, at its left (review item 18).
                         let back = test_host::bounds(cx, leak(widgets::selector(ids::BACK)));
@@ -5987,7 +6518,7 @@ mod tests {
         test_host::run(move |cx| {
             for (w, h, scale) in sizes.clone() {
                 for lang in [Lang::Pl, Lang::En] {
-                    for name in ["lib-edit", "lib-edit-full"] {
+                    for name in ["lib-edit", "lib-edit-full", "lib-pack-update-edit"] {
                         let what = format!("{name} {lang:?} {w}×{h}@{scale}");
                         let (_, msgs) = crate::library::showcase()
                             .into_iter()
@@ -6041,6 +6572,85 @@ mod tests {
                             rule.top() >= at(cx, rows[rows.len() - 2][0]).bottom(),
                             "{what}"
                         );
+                    }
+                }
+            }
+        });
+    }
+
+    /// A pack's update: the mark stays inside its game's tile beside the name, and the question before a move to a
+    /// newer Minecraft (its long text, three answers) stays inside the window with every answer inside it, at the
+    /// app's sizes in both languages.
+    #[test]
+    fn a_packs_update_mark_and_its_move_question_fit() {
+        let sizes = SIZES
+            .into_iter()
+            .chain([(1280.0, 800.0, 1.0), (940.0, 1030.0, 1.0)]);
+        let msgs_of = |name: &str| {
+            (crate::library::showcase().into_iter())
+                .find(|(n, _)| *n == name)
+                .expect("showcase state")
+                .1
+        };
+        let (mark, question) = (
+            msgs_of("lib-pack-update-mark"),
+            msgs_of("lib-pack-update-move"),
+        );
+        test_host::run(move |cx| {
+            for (w, h, scale) in sizes.clone() {
+                for lang in [Lang::Pl, Lang::En] {
+                    let what = format!("{lang:?} {w}×{h}@{scale}");
+                    let state = home_in(&mark, lang);
+                    assert!(state.library.pack_update_of("main").is_some(), "{what}");
+                    let (shell, cx, _) = show(cx, state, size(px(w), px(h)), scale);
+                    // The shell asked its own (test) services at its start, which know of no update: said again.
+                    let again = mark.last().cloned().expect("the update");
+                    shell.update(cx, |s, cx| {
+                        s.state.update(again);
+                        cx.notify();
+                    });
+                    cx.run_until_parked();
+                    draw(cx);
+                    let chip = test_host::bounds(cx, library_ui::PACK_UPDATE_MARK);
+                    let tile = test_host::bounds(cx, leak(library_ui::lib_tile(3)));
+                    assert!(
+                        chip.size.width > px(0.) && inside(chip, tile),
+                        "{what}: {chip:?} in {tile:?}"
+                    );
+
+                    let state = home_in(&question, lang);
+                    let Some(Modal::Library(confirm)) = state.modal().cloned() else {
+                        panic!("{what}: no question: {:?}", state.modal());
+                    };
+                    let (kind, title, text, yes) = library_ui::confirm_text(lang, &confirm);
+                    assert_eq!(
+                        (kind, title, yes),
+                        (
+                            widgets::Notice::Warning,
+                            Str::LibUpdatePackMoveTitle,
+                            Str::LibUpdatePack
+                        ),
+                        "{what}"
+                    );
+                    assert!(
+                        text.contains("26.3") && text.contains("26.4") && text.contains("1.9"),
+                        "{text}"
+                    );
+                    let rows: Vec<Vec<FocusId>> = state.focus.top().rows().to_vec();
+                    assert_eq!(
+                        rows,
+                        [vec![ids::MODAL_NO, ids::MODAL_YES, ids::MODAL_ALT]],
+                        "{what}"
+                    );
+                    // The worlds are converted for good: the focus starts on „Anuluj”.
+                    assert_eq!(state.focus.current(), ids::MODAL_NO, "{what}");
+                    let (_, cx, _) = show(cx, state, size(px(w), px(h)), scale);
+                    let modal = test_host::bounds(cx, MODAL);
+                    let window = Bounds::new(gpui::point(px(0.), px(0.)), size(px(w), px(h)));
+                    assert!(inside(modal, window), "{what}: {modal:?}");
+                    for id in rows.concat() {
+                        let at = test_host::bounds(cx, leak(widgets::selector(id)));
+                        assert!(inside(at, modal), "{what}: {id:?} {at:?} in {modal:?}");
                     }
                 }
             }
@@ -6174,6 +6784,33 @@ mod tests {
                     "a press on the bar is no click outside"
                 );
             });
+        });
+    }
+
+    /// Podzielony ekran's „Gracze” is a row whose value Left and Right change: the hint bar says „Zmień” there, as
+    /// it does for Ustawienia's Język (it said only „Nawigacja”).
+    #[test]
+    fn a_home_tabs_stepper_row_says_change_in_the_hint_bar() {
+        use crate::state::HomeTab;
+        test_host::run(move |cx| {
+            let mut state = state_on(Screen::Home, Lang::Pl, false);
+            state.update(Msg::Pointer {
+                id: ids::home_tab(HomeTab::Split.index()),
+                click: true,
+            });
+            let players = crate::library::ids::PLAYERS;
+            state.update(Msg::Pointer {
+                id: players,
+                click: true,
+            });
+            let (shell, cx, _) = show(cx, state, size(px(1280.), px(800.)), 1.0);
+            assert_eq!(at(&shell, cx), (Screen::Home, players));
+            let hints = shell.read_with(cx, |s, _| s.hints(Screen::Home));
+            assert_eq!(
+                hints.first(),
+                Some(&(NavInput::Move(Dir::Left), Str::Change)),
+                "{hints:?}"
+            );
         });
     }
 
@@ -6408,7 +7045,7 @@ mod tests {
                             show(cx, state_on(Screen::Home, lang, false), viewport, scale);
                         (
                             test_host::bounds(cx, leak(widgets::selector(ids::JAVA))),
-                            test_host::bounds(cx, leak(widgets::selector(ids::SETTINGS))),
+                            test_host::bounds(cx, leak(widgets::selector(ids::ACCOUNT))),
                             test_host::bounds(cx, home::COLUMN),
                             test_host::bounds(cx, leak(widgets::selector(ids::QUIT))),
                             test_host::bounds(cx, chrome::BODY),
@@ -6557,6 +7194,7 @@ mod tests {
             SteamOutcome::ShutdownTimedOut,
             SteamOutcome::DesktopOnly,
             SteamOutcome::NoSteam,
+            SteamOutcome::AccountUnknown,
         ];
         // The pages that may rise: the two that list several accounts with long names (one
         // also with the notes and the launcher's file to add by hand). Every other page starts
@@ -6652,6 +7290,40 @@ mod tests {
     /// the buttons are those the state offers, a gap under what the state shows; every state
     /// starts at the top left corner of Home's tile and has the castle beside it, and the
     /// code and its lines stand on the solid page, clear of the picture.
+    /// A sign-in message and its buttons are shorter than Home's column: in a 640×360 window the body scrolled on
+    /// past them and said „Więcej poniżej” over nothing. With the buttons in
+    /// view nothing is left below, so nothing says so; and the card stands whole above them.
+    #[test]
+    fn a_small_windows_sign_in_message_has_nothing_more_below() {
+        test_host::run(|cx| {
+            for lang in [Lang::Pl, Lang::En] {
+                for (name, msgs) in login::showcase() {
+                    let state = home_in(&msgs, lang);
+                    if state.screen() != Screen::Login
+                        || login::panel_text(lang, &state.login).is_none()
+                    {
+                        continue;
+                    }
+                    let (_, cx, _) = show(cx, state, size(px(640.), px(360.)), 1.0);
+                    for _ in 0..4 {
+                        cx.run_until_parked();
+                        draw(cx);
+                    }
+                    let body = test_host::bounds(cx, chrome::BODY);
+                    let back = test_host::bounds(cx, leak(widgets::selector(ids::BACK)));
+                    assert!(inside(back, body), "{name} {lang:?}: {back:?}");
+                    assert!(cx.debug_bounds(BODY_MORE).is_none(), "{name} {lang:?}");
+                    // The whole card with its buttons: the longest message's top edge was under the header.
+                    let card = test_host::bounds(cx, login::PANEL);
+                    assert!(
+                        inside(card, body),
+                        "{name} {lang:?}: the card {card:?} in {body:?}"
+                    );
+                }
+            }
+        });
+    }
+
     #[test]
     fn the_sign_in_screen_fits_every_size() {
         use crate::ui::qr;
@@ -6665,8 +7337,7 @@ mod tests {
                         let (_, cx, _) =
                             show(cx, state_on(Screen::Home, lang, false), viewport, scale);
                         let tile = test_host::bounds(cx, leak(widgets::selector(ids::JAVA)));
-                        let settings =
-                            test_host::bounds(cx, leak(widgets::selector(ids::SETTINGS)));
+                        let settings = test_host::bounds(cx, leak(widgets::selector(ids::ACCOUNT)));
                         (tile, settings.top() - tile.bottom())
                     };
                     for (name, msgs) in login::showcase() {
@@ -7006,7 +7677,8 @@ mod tests {
             cx.simulate_click(step, Modifiers::none());
             cx.run_until_parked();
             assert_eq!(rig.fake.sent.borrow().last(), Some(&Cmd::StartLogin));
-            assert_eq!(at(&shell, cx), (Screen::Login, ids::BACK));
+            // Asked again: the focus rests on the waiting card, not on the way back.
+            assert_eq!(at(&shell, cx), (Screen::Login, ids::LOGIN_REST));
             // B leaves the sign-in from any state.
             cx.simulate_keystrokes("escape");
             assert_eq!(at(&shell, cx).0, Screen::Home);
@@ -7070,7 +7742,13 @@ mod tests {
                             ..AppSettings::default()
                         };
                         let state = first_start::showcase(name, &settings).unwrap();
-                        let buttons = state.setup_buttons();
+                        let answers = state.setup_buttons();
+                        // The VR step's switch stands above its answers: drawn whole, on nothing, reached by Up.
+                        let switch = (state.setup())
+                            .is_some_and(|s| s.at == crate::settings::SetupStep::Vr)
+                            .then_some(crate::library::ids::VR_SUPPORT);
+                        let buttons: Vec<FocusId> =
+                            switch.into_iter().chain(answers.clone()).collect();
                         let landing = state.focus.current();
                         let (shell, cx, _) = show(cx, state, size(px(w), px(h)), scale);
                         for _ in 0..6 {
@@ -7157,10 +7835,10 @@ mod tests {
                         if id != landing || !seen {
                             wrong.push(format!("{what}: lands on {id:?} at {b:?} (body {body:?})"));
                         }
-                        for _ in 0..buttons.len() {
+                        for _ in 0..answers.len() {
                             cx.simulate_keystrokes("left");
                         }
-                        for _ in 0..buttons.len() {
+                        for _ in 0..answers.len() {
                             for _ in 0..6 {
                                 draw(cx);
                             }
@@ -7169,6 +7847,18 @@ mod tests {
                                 wrong.push(format!("{what}: {id:?} {b:?} not in view ({body:?})"));
                             }
                             cx.simulate_keystrokes("right");
+                        }
+                        if let Some(switch) = switch {
+                            cx.simulate_keystrokes("up");
+                            for _ in 0..6 {
+                                draw(cx);
+                            }
+                            let (id, b, seen) = in_view(cx);
+                            if id != switch || !seen {
+                                wrong.push(format!(
+                                    "{what}: Up on {id:?} {b:?}, not the switch in view"
+                                ));
+                            }
                         }
                     }
                 }
@@ -7186,7 +7876,7 @@ mod tests {
         use crate::ui::screens::first_start;
         test_host::run(|cx| {
             let settings = AppSettings::default();
-            let state = first_start::fresh(&settings, false);
+            let state = first_start::fresh(&settings, false, false);
             let (shell, cx, rig) = show(cx, state, size(px(1280.), px(800.)), 1.0);
             let step = |shell: &Entity<Shell>, cx: &mut VisualTestContext| {
                 shell.read_with(cx, |s, _| s.state.setup().map(|x| x.at))
@@ -7382,7 +8072,7 @@ mod tests {
                         .chain([("checking", fresh_state)]);
                     for (name, state) in states {
                         let (_, cx, _) = show(cx, state, size(px(w), px(h)), scale);
-                        let parts = [ids::JAVA, ids::SETTINGS, ids::QUIT]
+                        let parts = [ids::JAVA, ids::ACCOUNT, ids::SETTINGS, ids::QUIT]
                             .map(|id| test_host::bounds(cx, leak(widgets::selector(id))));
                         // (Where the badge leaves no room for the lettering beside the tabs –
                         // the Deck in the demo – there is none; where it is, it never moves.)
@@ -7455,11 +8145,8 @@ mod tests {
                         i18n::logged_in_as(lang, "Gracz_Demo_123456"),
                     ];
                     texts.extend(
-                        [
-                            LaunchWarning::GamescopeMissing,
-                            LaunchWarning::NestedGamescopeSkipped,
-                        ]
-                        .map(|w| i18n::warning_text(lang, w).to_string()),
+                        [LaunchWarning::OptionLeftOut, LaunchWarning::WrapperMissing]
+                            .map(|w| i18n::warning_text(lang, w).unwrap_or_default().to_string()),
                     );
                     texts.extend(
                         [
@@ -7780,6 +8467,7 @@ mod tests {
                     "ready",
                     "ready-first",
                     "ready-long-ago",
+                    "ready-account",
                     "ready-settings",
                     "ready-quit",
                     "signed-out",
@@ -7787,13 +8475,14 @@ mod tests {
                     "update",
                     "repair",
                     "failure",
-                    "failure-offline",
                     "after-game",
                     "after-crash",
                     "after-crash-report",
                     "warning",
                 ]
-                .contains(&name);
+                .contains(&name)
+                    // Home ready under the long dialogs (opened only by `showcase_finish`, not here).
+                    || settings::LONG_DIALOGS.contains(&name);
                 assert_eq!(state.hero().acts(), resting, "{name}");
                 let (shell, cx, _) = show(cx, state, size(px(1280.), px(720.)), 1.0);
                 let promised = shell.read_with(cx, |s, _| {
@@ -8019,87 +8708,871 @@ mod tests {
         });
     }
 
-    /// Profil's QR panels (the name-change page and the Geyser linking page): every piece of the address stands
-    /// inside its panel at every size, the wide window's narrow left column included (test.7: „…/mygames” and
-    /// „…/linking” ran past the card's right border at 1896×1026).
+    /// The sizes Profil and Skórka are held to: the Deck's 1280×800 (as a desktop window and as gaming mode
+    /// reports it, 614.4×384 at 200 %), TVs, a tall narrow window and a short one at 200 %.
+    const PROFILE_SIZES: [(f32, f32, f32); 8] = [
+        (1280.0, 800.0, 1.0),
+        (614.4, 384.0, 2.0),
+        (1900.0, 1030.0, 1.0),
+        (1896.0, 1026.0, 1.0),
+        (940.0, 1030.0, 1.0),
+        (1920.0, 1080.0, 1.0),
+        (3840.0, 2160.0, 1.0),
+        (960.0, 540.0, 2.0),
+    ];
+
+    /// Profil never scrolls where it has two columns (the Deck: a code opened inside its card
+    /// pushed the page under the fold, where a pad cannot reach): in every state the whole page – the account
+    /// card, the name card, the linking card with its buttons – stands inside the body, a QR code opens in a
+    /// dialog that stands whole inside the window with every piece of its address inside it, and the page behind
+    /// it has not moved. In one column (a narrow window) the dialog still fits; the page there scrolls by its
+    /// focus rows, its last row the last thing on it.
     #[test]
-    fn profils_qr_addresses_stay_inside_their_panel() {
+    fn profil_fits_the_body_and_its_qr_codes_open_in_a_dialog() {
         test_host::run(|cx| {
-            let sizes = [
-                (1280.0, 800.0, 1.0),
-                (1900.0, 1030.0, 1.0),
-                (1896.0, 1026.0, 1.0),
-                (940.0, 1030.0, 1.0),
-                (1920.0, 1080.0, 1.0),
-                (3840.0, 2160.0, 1.0),
-                (960.0, 540.0, 2.0),
-            ];
-            for (w, h, scale) in sizes {
+            for (w, h, scale) in PROFILE_SIZES {
+                let rem = theme::rem_for_window(size(px(w), px(h)), scale);
+                let wide = w / rem >= account::PROFILE_WIDE_REM;
                 for lang in [Lang::Pl, Lang::En] {
-                    for name in ["profile-name-qr", "profile-link-qr"] {
+                    let mut cards = None;
+                    for name in [
+                        "profile-right",
+                        "profile-capes",
+                        "profile-name-qr",
+                        "profile-link-qr",
+                    ] {
                         let what = format!("{name} {lang:?} {w}×{h}@{scale}");
-                        let (_, cx, _) = show(cx, showcased(name, lang), size(px(w), px(h)), scale);
-                        let Some(panel) = cx.debug_bounds(account::NAME_QR) else {
-                            panic!("{what}: no QR panel");
-                        };
+                        // The longest name there is: 16 letters, the widest ones.
+                        let mut state = showcased(name, lang);
+                        state.update(Msg::Backend(BackendEvent::Accounts(vec![PlayerSummary {
+                            name: "W".repeat(16),
+                            uuid: "0".into(),
+                            needs_sign_in: false,
+                        }])));
+                        let (_, cx, _) = show(cx, state, size(px(w), px(h)), scale);
+                        let body = test_host::bounds(cx, chrome::BODY);
+                        let card = test_host::bounds(cx, account::PANEL);
+                        let name_card = test_host::bounds(cx, account::NAME_CARD);
+                        let link = test_host::bounds(cx, account::LINK_SECTION);
+                        // The page starts at the body's top and is the same in every state: nothing grows.
+                        let here = (card, name_card, link);
+                        assert_eq!(*cards.get_or_insert(here), here, "{what}: the page moved");
+                        if wide {
+                            for (part, at) in [("card", card), ("name", name_card), ("link", link)]
+                            {
+                                assert!(inside(at, body), "{what}: {part} {at:?} outside {body:?}");
+                            }
+                            assert!(link.left() > card.right(), "{what}: two columns");
+                            for id in [
+                                ids::account_action(0),
+                                crate::library::ids::OPEN_SKINS,
+                                ids::PROFILE_ACCOUNTS,
+                                ids::ACCOUNT_NAME,
+                                ids::account_link(0),
+                                ids::account_link_server(0),
+                            ] {
+                                let at = test_host::bounds(cx, leak(widgets::selector(id)));
+                                assert!(inside(at, body), "{what}: {id:?} {at:?} outside {body:?}");
+                            }
+                        }
+                        // The 16-letter name's room: the name stands whole inside the card.
+                        let title = test_host::bounds(cx, account::NAME);
+                        assert!(
+                            inside(title, card),
+                            "{what}: the name {title:?} in {card:?}"
+                        );
+                        let dialog = cx.debug_bounds(account::QR_DIALOG);
+                        if !name.ends_with("-qr") {
+                            assert!(dialog.is_none(), "{what}: a dialog");
+                            continue;
+                        }
+                        let window =
+                            gpui::Bounds::new(gpui::point(px(0.0), px(0.0)), size(px(w), px(h)));
+                        let panel = test_host::bounds(cx, MODAL);
+                        assert!(
+                            inside(panel, window),
+                            "{what}: the dialog {panel:?} in {window:?}"
+                        );
+                        let code = test_host::bounds(cx, account::NAME_QR);
+                        let close = test_host::bounds(cx, leak(widgets::selector(ids::MODAL_OK)));
+                        assert!(
+                            inside(code, panel),
+                            "{what}: the code {code:?} in {panel:?}"
+                        );
+                        assert!(
+                            inside(close, panel),
+                            "{what}: Zamknij {close:?} in {panel:?}"
+                        );
                         let mut parts = 0;
                         while let Some(part) = cx.debug_bounds(leak(account::url_part(parts))) {
                             assert!(
-                                part.left() >= panel.left() - px(1.0)
-                                    && part.right() <= panel.right() + px(1.0),
-                                "{what}: address piece {parts} {part:?} leaves the panel {panel:?}"
+                                inside(part, panel),
+                                "{what}: address piece {parts} {part:?} leaves the dialog {panel:?}"
                             );
                             parts += 1;
                         }
-                        // A short window draws the code without its address; every other one has it whole.
-                        if h / scale >= 560.0 {
-                            assert!(parts >= 4, "{what}: {parts} address pieces drawn");
-                        }
-                        // In the two columns' layout the page does not scroll with a code open: the code's panel
-                        // and „Dodaj serwer” stand whole inside the body (1900×1030 scrolled). Not in a short
-                        // window (960×540 at 200 %): there the smallest code a phone reads (4 px a module) is
-                        // taller than the room, and the page scrolls rather than shrink it.
-                        let rem = theme::rem_for_window(size(px(w), px(h)), scale);
-                        if w / rem >= account::PROFILE_WIDE_REM && h / scale >= 560.0 {
-                            let body = test_host::bounds(cx, chrome::BODY);
-                            assert!(inside(panel, body), "{what}: {panel:?} under {body:?}");
-                            let add = test_host::bounds(
-                                cx,
-                                leak(widgets::selector(ids::account_link_server(0))),
-                            );
-                            assert!(inside(add, body), "{what}: Dodaj serwer {add:?}");
-                            // The linking code's address beside it, not under it (that made the panel too tall).
-                            if name == "profile-link-qr" {
-                                let first = test_host::bounds(cx, leak(account::url_part(0)));
-                                assert!(
-                                    first.left() > panel.left() + px(4.0 * rem),
-                                    "{what}: the address {first:?} under the code in {panel:?}"
-                                );
-                            }
-                        }
+                        assert!(parts >= 4, "{what}: {parts} address pieces drawn");
                     }
-                    // Without a code, Profil's card starts at the body's top, never under an empty band (940×1030).
-                    let (_, mut msgs) = settings::showcase()
-                        .into_iter()
-                        .find(|(n, _)| *n == "profile-name-qr")
-                        .expect("profile-name-qr");
-                    msgs.pop();
-                    let what = format!("profile {lang:?} {w}×{h}@{scale}");
-                    let (_, cx, _) = show(cx, home_in(&msgs, lang), size(px(w), px(h)), scale);
-                    let card = test_host::bounds(cx, account::PANEL);
+                }
+            }
+        });
+    }
+
+    /// Profil's card draws the skin's figure once the skins are read (the 3D picture, wearing the worn cape), in
+    /// its own box inside the card; signed out there is no name card and no figure.
+    #[test]
+    fn profils_card_shows_the_skins_figure() {
+        test_host::run(|cx| {
+            for (w, h, scale) in [
+                (1280.0, 800.0, 1.0),
+                (614.4, 384.0, 2.0),
+                (1920.0, 1080.0, 1.0),
+            ] {
+                let what = format!("{w}×{h}@{scale}");
+                let (shell, cx, _) = show(
+                    cx,
+                    showcased("profile-capes", Lang::Pl),
+                    size(px(w), px(h)),
+                    scale,
+                );
+                let figure = test_host::bounds(cx, account::FIGURE);
+                let card = test_host::bounds(cx, account::PANEL);
+                assert!(inside(figure, card), "{what}: {figure:?} in {card:?}");
+                let key =
+                    shell.read_with(cx, |s, _| s.skin_picture.as_ref().map(|(k, _)| k.clone()));
+                let key = key.unwrap_or_else(|| panic!("{what}: no picture"));
+                assert_eq!(key.cape.as_deref(), Some("showcase-cape-0"), "{what}");
+                let (_, cx, _) = show(
+                    cx,
+                    showcased("profile-signed-out", Lang::Pl),
+                    size(px(w), px(h)),
+                    scale,
+                );
+                assert!(cx.debug_bounds(account::FIGURE).is_none(), "{what}");
+                assert!(cx.debug_bounds(account::NAME_CARD).is_none(), "{what}");
+            }
+        });
+    }
+
+    /// Skórka's two lists under one switch: „Skórka” and „Peleryna” stand above the list on both, the preview
+    /// stays in its place when the switch changes, and its figure wears the cape picked in the cape list (else the
+    /// one worn). The capes are rows like the skins (same left edge, same width, same height), „Brak peleryny”
+    /// first; „Zastosuj” stands in the list (the list scrolls by focus, never the page). An account without capes
+    /// has the line that says so and no row; a failed change shows its toast.
+    #[test]
+    fn skorka_switches_between_skins_and_capes_under_one_preview() {
+        test_host::run(|cx| {
+            use crate::library::ids as lid;
+            let lib_state = |name: &str, lang: Lang| {
+                let (_, msgs) = crate::library::showcase()
+                    .into_iter()
+                    .find(|(n, _)| *n == name)
+                    .unwrap_or_else(|| panic!("no state named {name}"));
+                home_in(&msgs, lang)
+            };
+            for (w, h, scale) in PROFILE_SIZES {
+                for lang in [Lang::Pl, Lang::En] {
+                    let what = format!("{lang:?} {w}×{h}@{scale}");
+                    let (shell, cx, _) = show(
+                        cx,
+                        lib_state("lib-skins-cape", lang),
+                        size(px(w), px(h)),
+                        scale,
+                    );
+                    let sel = |id| leak(widgets::selector(id));
+                    let tabs = (
+                        test_host::bounds(cx, sel(lid::tab(0))),
+                        test_host::bounds(cx, sel(lid::tab(1))),
+                    );
+                    let preview = test_host::bounds(cx, library_ui::SKIN_PREVIEW);
+                    let skin_row = test_host::bounds(cx, sel(lid::skin(0)));
                     let body = test_host::bounds(cx, chrome::BODY);
                     assert!(
-                        (card.top() - body.top()).abs() <= px(1.0),
-                        "{what}: the card at {card:?}, the body at {body:?}"
+                        inside(tabs.0, body) && inside(tabs.1, body),
+                        "{what}: {tabs:?}"
+                    );
+                    assert!(tabs.1.left() > tabs.0.right(), "{what}: side by side");
+                    assert!(
+                        skin_row.top() > tabs.0.bottom(),
+                        "{what}: the list under the switch"
+                    );
+                    let worn = shell.read_with(cx, |s, _| {
+                        s.skin_picture.as_ref().and_then(|(k, _)| k.cape.clone())
+                    });
+                    assert!(worn.is_some(), "{what}: the figure wears the worn cape");
+
+                    let (shell, cx, _) = show(
+                        cx,
+                        lib_state("lib-skins-capes", lang),
+                        size(px(w), px(h)),
+                        scale,
+                    );
+                    let tabs_now = (
+                        test_host::bounds(cx, sel(lid::tab(0))),
+                        test_host::bounds(cx, sel(lid::tab(1))),
+                    );
+                    assert_eq!(tabs_now, tabs, "{what}: the switch stays");
+                    // Beside the list the preview does not move at all; under it (a narrow window) it keeps its
+                    // size and its left edge, and stands right under the list, however long that is.
+                    let now = test_host::bounds(cx, library_ui::SKIN_PREVIEW);
+                    assert_eq!(now.size, preview.size, "{what}: the preview's size");
+                    if preview.left() > skin_row.right() {
+                        assert_eq!(now.origin, preview.origin, "{what}: the preview stays");
+                    } else {
+                        assert_eq!(now.left(), preview.left(), "{what}: the preview's edge");
+                    }
+                    let first = test_host::bounds(cx, sel(lid::cape(0)));
+                    assert!((first.left() - skin_row.left()).abs() < px(1.0), "{what}");
+                    assert!(
+                        (first.size.width - skin_row.size.width).abs() < px(1.0)
+                            && (first.size.height - skin_row.size.height).abs() < px(1.0),
+                        "{what}: a cape row {first:?} is a skin row {skin_row:?}"
+                    );
+                    // The focused row (the picked cape) is in view, whatever scrolled.
+                    let picked = test_host::bounds(cx, sel(lid::cape(3)));
+                    assert!(inside(picked, body), "{what}: the focused row {picked:?}");
+                    let key = shell.read_with(cx, |s, _| {
+                        s.skin_picture.as_ref().and_then(|(k, _)| k.cape.clone())
+                    });
+                    assert_eq!(
+                        key.as_deref(),
+                        Some("showcase-cape-2"),
+                        "{what}: the picked cape"
+                    );
+                    assert!(
+                        cx.debug_bounds(library_ui::SKIN_PREVIEW_CAPE).is_some(),
+                        "{what}: the preview names the cape"
+                    );
+                    // Beside the list (two columns of the page), the preview stands whole in the body: nothing of
+                    // it waits under a fold a pad cannot reach.
+                    let now = test_host::bounds(cx, library_ui::SKIN_PREVIEW);
+                    if now.left() > first.right() {
+                        assert!(inside(now, body), "{what}: the preview {now:?} in {body:?}");
+                    }
+
+                    let (_, cx, _) = show(
+                        cx,
+                        lib_state("lib-skins-capes-none", lang),
+                        size(px(w), px(h)),
+                        scale,
+                    );
+                    assert!(
+                        cx.debug_bounds(sel(lid::cape(0))).is_none(),
+                        "{what}: no row"
+                    );
+                    assert!(cx.debug_bounds(sel(lid::CAPE_APPLY)).is_none(), "{what}");
+                    assert!(cx.debug_bounds(sel(lid::tab(1))).is_some(), "{what}");
+
+                    let (_, cx, _) = show(
+                        cx,
+                        lib_state("lib-skins-cape-error", lang),
+                        size(px(w), px(h)),
+                        scale,
+                    );
+                    assert!(
+                        cx.debug_bounds(TOAST).is_some(),
+                        "{what}: the failure is said"
                     );
                 }
             }
         });
     }
 
+    /// The audit behind `focus::Layer::set_columns` („to get to the right side you have to
+    /// press down”), on every showcase state at the Deck's 1280×800, looked at as drawn (the bounds), so a new
+    /// screen laid out in columns is caught here whatever its rows say:
+    /// - a focus row drawn wholly to the right of another one, level with it or lower (two columns: in one column
+    ///   every row starts at the same left edge), is reached with Right from the left row's last item, and Left
+    ///   from its first item moves too;
+    /// - an item with another focusable item level with it on its right (or left) never leaves Right (Left) doing
+    ///   nothing.
+    ///
+    /// A row whose Left and Right change its value (a choice, a stepper) is not asked.
+    #[test]
+    fn left_and_right_reach_what_is_drawn_beside() {
+        test_host::run(|cx| {
+            let states = (home::showcase().into_iter())
+                .chain(login::showcase())
+                .chain(settings::showcase())
+                .chain(crate::library::showcase());
+            let mut stuck = std::collections::BTreeSet::new();
+            let (mut asked, mut columns) = (0, 0);
+            for (name, msgs) in states {
+                // The real services' states need the example's fixture folder.
+                if name.starts_with("real-") {
+                    continue;
+                }
+                let viewport = size(px(1280.0), px(800.0));
+                let mut state = home_in(&msgs, Lang::Pl);
+                settings::showcase_finish(name, &mut state);
+                let (shell, cx, _) = show(cx, state, viewport, 1.0);
+                let (state, rows) = shell.read_with(cx, |s, _| {
+                    (s.state.clone(), s.state.focus.top().rows().to_vec())
+                });
+                let on = state.screen();
+                let window = Bounds::new(gpui::point(px(0.0), px(0.0)), viewport);
+                let mut at = |id: FocusId| {
+                    let b = cx.debug_bounds(leak(widgets::selector(id)))?;
+                    (inside(b, window) && b.size.height > px(0.0)).then_some(b)
+                };
+                // Home's tab bar shows the tab beside (its own tests walk it).
+                let rows: Vec<Vec<(FocusId, Bounds<Pixels>)>> = (rows.iter())
+                    .filter(|row| row[0].name != ids::home_tab(0).name)
+                    .filter_map(|row| row.iter().map(|id| Some((*id, at(*id)?))).collect())
+                    .collect();
+                let mut ask = |id: FocusId, dir: Dir, beside: FocusId| {
+                    let mut state = state.clone();
+                    if !state.focus.top_mut().set(id) || state.steps(id) {
+                        return;
+                    }
+                    asked += 1;
+                    state.update(Msg::Nav(NavInput::Move(dir)));
+                    if state.focus.current() == id && state.screen() == on {
+                        stuck.insert(format!(
+                            "{name}: {dir:?} on {} (beside it: {})",
+                            id.name, beside.name
+                        ));
+                    }
+                };
+                // Rows drawn side by side.
+                for left in &rows {
+                    let (last, edge) = left[left.len() - 1];
+                    for right in &rows {
+                        let (first, start) = right[0];
+                        // (A row wholly above the left one is the block before it, not its neighbour: Konto's
+                        // cards hold their buttons at their right end, above the footer's row.)
+                        if start.left() >= edge.right() - px(1.0)
+                            && start.bottom() > edge.top()
+                            && (right.iter()).all(|(_, b)| b.left() >= edge.right() - px(1.0))
+                            && (left.iter()).all(|(_, b)| b.right() <= start.left() + px(1.0))
+                        {
+                            columns += 1;
+                            ask(last, Dir::Right, first);
+                            ask(first, Dir::Left, last);
+                        }
+                    }
+                }
+                // Items level with each other.
+                let drawn: Vec<(FocusId, Bounds<Pixels>)> = rows.concat();
+                for (id, at) in &drawn {
+                    let level = |b: &Bounds<Pixels>| {
+                        let shared = at.bottom().min(b.bottom()) - at.top().max(b.top());
+                        shared >= at.size.height.min(b.size.height) * 0.5
+                    };
+                    for dir in [Dir::Right, Dir::Left] {
+                        let beside = drawn.iter().find(|(other, b)| {
+                            let that_side = match dir {
+                                Dir::Right => b.left() >= at.right() - px(1.0),
+                                _ => b.right() <= at.left() + px(1.0),
+                            };
+                            other != id && that_side && level(b)
+                        });
+                        if let Some((beside, _)) = beside {
+                            ask(*id, dir, *beside);
+                        }
+                    }
+                }
+            }
+            assert!(asked > 500, "only {asked} items were asked");
+            assert!(
+                columns > 0,
+                "no state drawn in columns was seen (Profil is one)"
+            );
+            let stuck: Vec<_> = stuck.into_iter().collect();
+            assert!(
+                stuck.is_empty(),
+                "the focus does not move on:\n{}",
+                stuck.join("\n")
+            );
+        });
+    }
+
+    /// Every dialog as the update's: a long list of what is missing, a pack's plan of forty
+    /// mods, a removal with two dozen dependencies, a mod conflict with many notes, a long message – at every size
+    /// and in both languages the panel stands whole inside the window above the hints' line, its title and every
+    /// answer inside it, the text between them and as wide as its window. Where the text is longer than that
+    /// window it scrolls: the hints say so, Down (the pad's and the keys') walks it to its very end without moving
+    /// the title, the answers or the panel, and Up walks back to the start. Where it fits, nothing scrolls and no
+    /// hint says it could.
+    #[test]
+    fn every_long_dialog_fits_every_window_and_scrolls_by_the_pad() {
+        test_host::run(|cx| {
+            let mut scrolled = 0;
+            for (w, h, scale) in PROFILE_SIZES.into_iter().chain([(640.0, 360.0, 1.0)]) {
+                for lang in [Lang::Pl, Lang::En] {
+                    for name in settings::LONG_DIALOGS {
+                        let what = format!("{name} {lang:?} {w}×{h}@{scale}");
+                        let viewport = size(px(w), px(h));
+                        let mut state = showcased(name, lang);
+                        settings::showcase_finish(name, &mut state);
+                        assert!(state.modal().is_some(), "{what}: no dialog");
+                        let answers: Vec<FocusId> = state.focus.top().rows().concat();
+                        let (shell, cx, _) = show(cx, state, viewport, scale);
+                        let frames = |cx: &mut VisualTestContext| {
+                            for _ in 0..4 {
+                                cx.run_until_parked();
+                                draw(cx);
+                            }
+                        };
+                        frames(cx);
+                        let window = Bounds::new(gpui::point(px(0.0), px(0.0)), viewport);
+                        let sel = |id| leak(widgets::selector(id));
+                        let panel = test_host::bounds(cx, MODAL);
+                        let hints = test_host::bounds(cx, MODAL_HINTS);
+                        assert!(inside(panel, window), "{what}: the panel {panel:?}");
+                        assert!(
+                            panel.bottom() <= hints.top() + px(1.0),
+                            "{what}: the panel {panel:?} over the hints {hints:?}"
+                        );
+                        let title = cx.debug_bounds(widgets::DIALOG_TITLE);
+                        let text = test_host::bounds(cx, widgets::DIALOG_TEXT);
+                        let placed = |cx: &mut VisualTestContext| {
+                            (answers.iter())
+                                .map(|id| test_host::bounds(cx, sel(*id)))
+                                .collect::<Vec<_>>()
+                        };
+                        let at_first = placed(cx);
+                        for (id, b) in answers.iter().zip(&at_first) {
+                            assert!(inside(*b, panel), "{what}: {id:?} {b:?} in {panel:?}");
+                            assert!(
+                                text.bottom() <= b.top() + px(1.0),
+                                "{what}: text over {id:?}"
+                            );
+                        }
+                        if let Some(title) = title {
+                            assert!(inside(title, panel), "{what}: the title {title:?}");
+                            assert!(
+                                text.top() >= title.bottom() - px(1.0),
+                                "{what}: text over the title"
+                            );
+                        }
+                        assert!(inside(text, panel), "{what}: the text {text:?}");
+                        let read = |cx: &mut VisualTestContext| {
+                            shell.read_with(cx, |s, _| {
+                                (
+                                    s.notes_scroll.offset().y,
+                                    s.notes_scroll.max_offset().y,
+                                    s.hints(s.state.screen()),
+                                )
+                            })
+                        };
+                        let (at, max, said) = read(cx);
+                        assert_eq!(at, px(0.0), "{what}: the text starts at its top");
+                        let says = said.contains(&(NavInput::Move(Dir::Down), Str::Scroll));
+                        assert_eq!(says, max > px(0.5), "{what}: the hint and the overflow");
+                        if max <= px(0.5) {
+                            continue;
+                        }
+                        // A text that scrolls shows at least two of its lines at a time (in a 640×360 window the
+                        // answers, each on its own line, left it a sliver).
+                        let rem = theme::rem_for_window(viewport, scale);
+                        let two = px(2.0 * theme::BODY.size * theme::BODY.line * rem);
+                        assert!(
+                            text.size.height >= two - px(1.0),
+                            "{what}: the text's window {:?} is under two lines (panel {panel:?}, title {title:?}, \
+                             answers {:?})",
+                            text.size.height,
+                            cx.debug_bounds(widgets::DIALOG_ANSWERS),
+                        );
+                        scrolled += 1;
+                        let press = |dir: Dir, cx: &mut VisualTestContext| {
+                            shell.update_in(cx, |shell, window, cx| {
+                                shell.dispatch(Msg::Nav(NavInput::Move(dir)), window, cx);
+                            });
+                            frames(cx);
+                        };
+                        for _ in 0..60 {
+                            press(Dir::Down, cx);
+                        }
+                        let (at, max, _) = read(cx);
+                        assert!(
+                            (at + max).abs() <= px(1.0),
+                            "{what}: Down ends at {at:?} of {max:?}"
+                        );
+                        assert_eq!(placed(cx), at_first, "{what}: the answers moved");
+                        assert_eq!(
+                            test_host::bounds(cx, MODAL),
+                            panel,
+                            "{what}: the panel moved"
+                        );
+                        if let Some(title) = title {
+                            assert_eq!(
+                                cx.debug_bounds(widgets::DIALOG_TITLE),
+                                Some(title),
+                                "{what}: the title moved"
+                            );
+                        }
+                        for _ in 0..60 {
+                            press(Dir::Up, cx);
+                        }
+                        assert_eq!(read(cx).0, px(0.0), "{what}: Up ends at the top");
+                    }
+                }
+            }
+            // The Deck's size and the small ones at least: the long texts are longer than the window there.
+            assert!(scrolled >= 20, "only {scrolled} dialogs scrolled");
+        });
+    }
+
+    /// The update's dialog with a long note (a real release's, thirteen sentences): at every size, in both languages,
+    /// the panel stands whole inside the window above the hints' line, its title and both answers inside it, and
+    /// every line of the notes inside the notes' own window from side to side. Where the notes are longer than
+    /// that window they scroll: the hints say so, Down (the pad's and the keys') walks them to their very end and
+    /// on the way every line has stood whole in view, the answers never moving; Up walks back to the start. Where
+    /// they fit, nothing scrolls and no hint says it could. A short note is one plain line, no list mark.
+    #[test]
+    fn a_long_update_note_fits_every_window_and_scrolls_by_the_pad() {
+        test_host::run(|cx| {
+            let mut scrolled = 0;
+            for (w, h, scale) in PROFILE_SIZES.into_iter().chain([(640.0, 360.0, 1.0)]) {
+                for lang in [Lang::Pl, Lang::En] {
+                    let what = format!("{lang:?} {w}×{h}@{scale}");
+                    let viewport = size(px(w), px(h));
+                    let (shell, cx, _) =
+                        show(cx, showcased("update-offer-long", lang), viewport, scale);
+                    let frames = |cx: &mut VisualTestContext| {
+                        for _ in 0..4 {
+                            cx.run_until_parked();
+                            draw(cx);
+                        }
+                    };
+                    frames(cx);
+                    let window = Bounds::new(gpui::point(px(0.0), px(0.0)), viewport);
+                    let sel = |id| leak(widgets::selector(id));
+                    let panel = test_host::bounds(cx, MODAL);
+                    let hints = test_host::bounds(cx, MODAL_HINTS);
+                    assert!(
+                        inside(panel, window),
+                        "{what}: the panel {panel:?} in {window:?}"
+                    );
+                    assert!(
+                        panel.bottom() <= hints.top() + px(1.0),
+                        "{what}: the panel {panel:?} over the hints {hints:?}"
+                    );
+                    let title = test_host::bounds(cx, widgets::DIALOG_TITLE);
+                    let answers = (
+                        test_host::bounds(cx, sel(ids::MODAL_YES)),
+                        test_host::bounds(cx, sel(ids::MODAL_NO)),
+                    );
+                    let notes = test_host::bounds(cx, UPDATE_NOTES);
+                    for (part, at) in [
+                        ("title", title),
+                        ("Aktualizuj", answers.0),
+                        ("Później", answers.1),
+                        ("notes", notes),
+                    ] {
+                        assert!(inside(at, panel), "{what}: {part} {at:?} in {panel:?}");
+                    }
+                    assert!(
+                        notes.top() >= title.bottom(),
+                        "{what}: notes under the title"
+                    );
+                    assert!(
+                        notes.bottom() <= answers.0.top(),
+                        "{what}: notes above the answers"
+                    );
+                    let count = i18n::note_lines(match lang {
+                        Lang::Pl => settings::LONG_NOTES_PL,
+                        Lang::En => settings::LONG_NOTES_EN,
+                    })
+                    .len();
+                    assert_eq!(count, 13, "{what}");
+                    let mut whole = vec![false; count];
+                    // A window lower than the grid's least (640×360 at scale 1) has a notes' window lower than the
+                    // longest note: that note is read in parts, its first and its last line each seen in view
+                    // (Down moves less than the window, so no part between is skipped).
+                    let low = h < 400.0;
+                    let mut ends = vec![(false, false); count];
+                    let mut look = |cx: &mut VisualTestContext, whole: &mut Vec<bool>| {
+                        for (i, seen) in whole.iter_mut().enumerate() {
+                            let line = test_host::bounds(cx, leak(format!("{UPDATE_NOTE}-{i}")));
+                            assert!(
+                                line.left() >= notes.left() - px(1.0)
+                                    && line.right() <= notes.right() + px(1.0),
+                                "{what}: line {i} {line:?} wider than {notes:?}"
+                            );
+                            assert!(
+                                low || line.size.height <= notes.size.height,
+                                "{what}: line {i} is taller than the notes' window"
+                            );
+                            let shows = |y: Pixels| {
+                                y >= notes.top() - px(1.0) && y <= notes.bottom() + px(1.0)
+                            };
+                            ends[i].0 |= shows(line.top());
+                            ends[i].1 |= shows(line.bottom());
+                            *seen |= inside(line, notes) || (low && ends[i].0 && ends[i].1);
+                        }
+                    };
+                    look(cx, &mut whole);
+                    let read = |cx: &mut VisualTestContext| {
+                        shell.read_with(cx, |s, _| {
+                            (
+                                s.notes_scroll.offset().y,
+                                s.notes_scroll.max_offset().y,
+                                s.hints(s.state.screen()),
+                            )
+                        })
+                    };
+                    let (at, max, said) = read(cx);
+                    assert_eq!(at, px(0.0), "{what}: the notes start at their top");
+                    let says = said.contains(&(NavInput::Move(Dir::Down), Str::Scroll));
+                    assert_eq!(says, max > px(0.5), "{what}: the hint and the overflow");
+                    let press = |dir: Dir, cx: &mut VisualTestContext| {
+                        shell.update_in(cx, |shell, window, cx| {
+                            shell.dispatch(Msg::Nav(NavInput::Move(dir)), window, cx);
+                        });
+                        frames(cx);
+                    };
+                    eprintln!(
+                        "{what}: panel {:?}, notes {:?} + {max:?} to scroll",
+                        panel.size, notes.size.height
+                    );
+                    if max > px(0.5) {
+                        scrolled += 1;
+                        for _ in 0..40 {
+                            press(Dir::Down, cx);
+                            look(cx, &mut whole);
+                        }
+                        let (at, max, _) = read(cx);
+                        assert!(
+                            (at + max).abs() <= px(1.0),
+                            "{what}: Down ends at {at:?} of {max:?}"
+                        );
+                        let now = (
+                            test_host::bounds(cx, sel(ids::MODAL_YES)),
+                            test_host::bounds(cx, sel(ids::MODAL_NO)),
+                        );
+                        assert_eq!(now, answers, "{what}: the answers moved");
+                        assert_eq!(
+                            test_host::bounds(cx, MODAL),
+                            panel,
+                            "{what}: the panel moved"
+                        );
+                        let focus = shell.read_with(cx, |s, _| s.state.focus.current());
+                        assert_eq!(
+                            focus,
+                            ids::MODAL_YES,
+                            "{what}: the focus stays on Aktualizuj"
+                        );
+                        for _ in 0..40 {
+                            press(Dir::Up, cx);
+                        }
+                        assert_eq!(read(cx).0, px(0.0), "{what}: Up ends at the top");
+                    }
+                    assert!(
+                        whole.iter().all(|w| *w),
+                        "{what}: lines never whole in view: {whole:?}"
+                    );
+
+                    // A short note: one plain line, nothing to scroll, the panel as high as its text.
+                    let (shell, cx, _) = show(cx, showcased("update-offer", lang), viewport, scale);
+                    frames(cx);
+                    let short = test_host::bounds(cx, MODAL);
+                    assert!(inside(short, window), "{what}: the short panel");
+                    assert!(
+                        short.size.height < panel.size.height,
+                        "{what}: {short:?} {panel:?}"
+                    );
+                    // (In a 640×360 window both are as wide as the window.)
+                    assert!(
+                        short.size.width < panel.size.width || low,
+                        "{what}: a short note in the wide panel {short:?}"
+                    );
+                    let gap = |cx: &mut VisualTestContext| {
+                        test_host::bounds(cx, sel(ids::MODAL_YES)).top()
+                            - test_host::bounds(cx, widgets::DIALOG_TITLE).bottom()
+                    };
+                    let with_text = gap(cx);
+
+                    let max = shell.read_with(cx, |s, _| s.notes_scroll.max_offset().y);
+                    assert!(max <= px(0.5), "{what}: a short note scrolls");
+                    assert!(
+                        cx.debug_bounds(leak(format!("{UPDATE_NOTE}-2"))).is_some(),
+                        "{what}"
+                    );
+
+                    // No notes at all (a Flatpak's offer from the portal): the title and the answers, no hole
+                    // where the notes would be.
+                    let mut state = showcased("update-offer", lang);
+                    state.update(Msg::Update(crate::update::Event::Available {
+                        version: "0.2.0".into(),
+                        changelog_pl: String::new(),
+                        changelog_en: String::new(),
+                        size: 5,
+                    }));
+                    assert_eq!(state.modal(), Some(&Modal::UpdateOffer), "{what}");
+                    let (_, cx, _) = show(cx, state, viewport, scale);
+                    frames(cx);
+                    let bare = test_host::bounds(cx, MODAL);
+                    assert!(inside(bare, window), "{what}: the bare panel");
+                    assert!(
+                        cx.debug_bounds(UPDATE_NOTES).is_none(),
+                        "{what}: an empty notes block"
+                    );
+                    for id in [ids::MODAL_YES, ids::MODAL_NO] {
+                        assert!(
+                            inside(test_host::bounds(cx, sel(id)), bare),
+                            "{what}: {id:?}"
+                        );
+                    }
+                    assert!(
+                        gap(cx) < with_text,
+                        "{what}: a hole where the notes would be"
+                    );
+                }
+            }
+            assert!(scrolled > 0, "no size made the long note scroll");
+        });
+    }
+
+    /// „Zastosuj” on a cape keeps the focus: the answer (the change made, or refused) has the skins read again, and
+    /// that list arriving must not take the focus to the list's first row, as a page's first load does.
+    #[test]
+    fn the_focus_stays_on_zastosuj_through_a_cape_change() {
+        test_host::run(|cx| {
+            use crate::backend::{SkinAction, SkinFailure};
+            use crate::library::ids as lid;
+            let (_, msgs) = crate::library::showcase()
+                .into_iter()
+                .find(|(n, _)| *n == "lib-skins-capes")
+                .expect("the state");
+            for answer in [Ok(()), Err(SkinFailure::Unavailable)] {
+                let what = format!("{answer:?}");
+                let viewport = size(px(1280.0), px(800.0));
+                let (shell, cx, _) = show(cx, home_in(&msgs, Lang::Pl), viewport, 1.0);
+                let press = |msg: Msg, cx: &mut VisualTestContext| {
+                    shell.update_in(cx, |shell, window, cx| shell.dispatch(msg, window, cx));
+                    for _ in 0..4 {
+                        cx.run_until_parked();
+                        draw(cx);
+                    }
+                    shell.read_with(cx, |s, _| s.state.focus.current())
+                };
+                let mut at = press(Msg::Nav(NavInput::Move(Dir::Down)), cx);
+                for _ in 0..20 {
+                    if at == lid::CAPE_APPLY {
+                        break;
+                    }
+                    at = press(Msg::Nav(NavInput::Move(Dir::Down)), cx);
+                }
+                assert_eq!(at, lid::CAPE_APPLY, "{what}: Down reaches Zastosuj");
+                let at = press(Msg::Nav(NavInput::Accept), cx);
+                assert_eq!(at, lid::CAPE_APPLY, "{what}: sent");
+                assert!(
+                    shell.read_with(cx, |s, _| s.state.library.cape_busy),
+                    "{what}: the change is on its way"
+                );
+                let answer = Msg::Backend(BackendEvent::Skin(SkinAction::CapeSet, answer));
+                let at = press(answer, cx);
+                assert_eq!(at, lid::CAPE_APPLY, "{what}: the answer moved the focus");
+                let b = test_host::bounds(cx, leak(widgets::selector(lid::CAPE_APPLY)));
+                assert!(inside(b, test_host::bounds(cx, chrome::BODY)), "{what}");
+            }
+        });
+    }
+
+    /// Ustawienia in a window under the grid's minimum (640×360 at scale 1): every row's name is as wide as in a
+    /// window that holds the grid, at the smaller rem, or goes on to a second line: nothing cut to „Jęz…” or
+    /// „Podzielony ek…”.
+    #[test]
+    fn ustawienias_names_stay_whole_in_a_narrow_window() {
+        use crate::library::ids as lid;
+        let names = [
+            ids::OPEN_ACCOUNT,
+            ids::LANGUAGE,
+            ids::OPEN_UPDATES,
+            ids::OPEN_STEAM,
+            ids::OPEN_DIAGNOSTICS,
+            ids::OPEN_ADVANCED,
+            lid::PAD_SUPPORT,
+            lid::SPLIT_SUPPORT,
+            lid::LAN_SUPPORT,
+            lid::VR_SUPPORT,
+            ids::DISCORD,
+        ];
+        test_host::run(move |cx| {
+            let mut cut = Vec::new();
+            // Gaming mode: „Dodaj do Steam” unavailable, its reason and the word in place of its arrow.
+            for (lang, gaming) in [Lang::Pl, Lang::En]
+                .map(|l| [(l, false), (l, true)])
+                .concat()
+            {
+                let mut widths = Vec::new();
+                for (w, h) in [(1280.0, 800.0), (640.0, 360.0)] {
+                    let viewport = size(px(w), px(h));
+                    let (_, cx, _) =
+                        show(cx, state_on(Screen::Settings, lang, gaming), viewport, 1.0);
+                    for _ in 0..3 {
+                        cx.run_until_parked();
+                        draw(cx);
+                    }
+                    let rem = theme::rem_for_window(viewport, 1.0);
+                    widths.push(names.map(|id| {
+                        let b =
+                            test_host::bounds(cx, leak(format!("{}-label", widgets::selector(id))));
+                        (b.size.width.as_f32() / rem, b.size.height.as_f32() / rem)
+                    }));
+                }
+                for (i, id) in names.iter().enumerate() {
+                    let ((wide, line), (narrow, high)) = (widths[0][i], widths[1][i]);
+                    // Whole on one line, or (a switch's name) on to a second line.
+                    if narrow < wide - 0.1 && high < 1.5 * line {
+                        cut.push(format!(
+                            "{lang:?} gaming {gaming} {id:?}: {narrow:.2} rem of {wide:.2}"
+                        ));
+                    }
+                }
+            }
+            assert!(cut.is_empty(), "names cut at 640×360:\n{}", cut.join("\n"));
+        });
+    }
+
+    /// „Dzienniki i awarie” in a window narrower than the grid (640×360 at scale 1): its buttons stand in the body,
+    /// the caption beside them goes under them instead of wrapping a letter to a line (which pushed the log far
+    /// below the body, out of reach), and the cause and the log's first lines are in reach of the body's scroll.
+    #[test]
+    fn the_game_log_stays_in_reach_in_a_narrow_window() {
+        test_host::run(|cx| {
+            for (w, h, scale) in [(640.0, 360.0, 1.0), (1280.0, 800.0, 1.0)] {
+                for lang in [Lang::Pl, Lang::En] {
+                    for name in ["advanced-logs-crash", "advanced-logs-launcher"] {
+                        let what = format!("{name} {lang:?} {w}×{h}@{scale}");
+                        let mut state = showcased(name, lang);
+                        settings::showcase_finish(name, &mut state);
+                        let (shell, cx, _) = show(cx, state, size(px(w), px(h)), scale);
+                        for _ in 0..4 {
+                            cx.run_until_parked();
+                            draw(cx);
+                        }
+                        let body = test_host::bounds(cx, chrome::BODY);
+                        let reach = body.bottom()
+                            + shell.read_with(cx, |s, _| s.body_scroll.max_offset().y);
+                        let back = test_host::bounds(cx, leak(widgets::selector(ids::BACK)));
+                        assert!(inside(back, body), "{what}: Wstecz {back:?} in {body:?}");
+                        for id in [ids::LOG_PREV, ids::LOG_NEXT, ids::LOG_FOLDER] {
+                            if let Some(b) = cx.debug_bounds(leak(widgets::selector(id))) {
+                                assert!(
+                                    b.left() >= body.left() - px(1.0)
+                                        && b.right() <= body.right() + px(1.0)
+                                        && b.top() < reach,
+                                    "{what}: {id:?} {b:?} in {body:?}"
+                                );
+                            }
+                        }
+                        let lines = test_host::bounds(cx, GAME_LOG);
+                        assert!(
+                            lines.size.height > px(0.0) && lines.top() < reach,
+                            "{what}: the log {lines:?}, reach {reach:?}"
+                        );
+                    }
+                }
+            }
+        });
+    }
+
     fn showcased(name: &str, lang: Lang) -> AppState {
-        let (_, msgs) = settings::showcase()
-            .into_iter()
+        let (_, msgs) = (home::showcase().into_iter())
+            .chain(settings::showcase())
             .find(|(n, _)| *n == name)
             .unwrap_or_else(|| panic!("no state named {name}"));
         home_in(&msgs, lang)
@@ -8300,8 +9773,11 @@ mod tests {
                         let state = home_in(&msgs, lang);
                         let screen = state.screen();
                         let update_rows = state.rows_for(Screen::Updates).concat();
+                        // The offer, „gotowa” and the message of an update the portal refused.
                         let state_is_update_modal =
-                            matches!(state.modal(), Some(Modal::UpdateOffer | Modal::UpdateReady));
+                            matches!(state.modal(), Some(Modal::UpdateOffer | Modal::UpdateReady))
+                                || (name.starts_with("update-")
+                                    && matches!(state.modal(), Some(Modal::Info(_))));
                         let focus = state.focus.root().current();
                         let answers: Vec<FocusId> = match state.modal() {
                             Some(_) => state.focus.top().rows().concat(),
@@ -8995,11 +10471,11 @@ mod tests {
     fn a_list_starts_from_its_top_after_a_change_of_size() {
         test_host::run(|cx| {
             for (w, h, scale) in LOGIN_SIZES {
-                let state = showcased("advanced-gamescope", Lang::Pl);
+                let state = showcased("advanced-gamemode", Lang::Pl);
                 let (shell, cx, _) = show(cx, state, size(px(w), px(h)), scale);
-                assert_eq!(at(&shell, cx), (Screen::Advanced, ids::ADV_GAMESCOPE));
+                assert_eq!(at(&shell, cx), (Screen::Advanced, ids::ADV_GAMEMODE));
                 let body = test_host::bounds(cx, chrome::BODY);
-                for id in [ids::ADV_HEAP, ids::ADV_GAMESCOPE] {
+                for id in [ids::ADV_HEAP, ids::ADV_GAMEMODE] {
                     let row = test_host::bounds(cx, leak(widgets::selector(id)));
                     assert!(
                         inside(row, body),
@@ -9043,38 +10519,38 @@ mod tests {
                 cx.run_until_parked();
             };
             let start = tuning(cx);
-            assert!(start.gamescope.enabled, "the showcase's gamescope is on");
+            assert_eq!(
+                start.java_heap_mb, None,
+                "the showcase's memory is at its default"
+            );
 
             // The row itself: focused, nothing changed.
-            click(cx, leak(widgets::selector(ids::ADV_GAMESCOPE)));
-            assert_eq!(at(&shell, cx), (Screen::Advanced, ids::ADV_GAMESCOPE));
+            click(cx, leak(widgets::selector(ids::ADV_GAMEMODE)));
+            assert_eq!(at(&shell, cx), (Screen::Advanced, ids::ADV_GAMEMODE));
             assert_eq!(tuning(cx), start);
 
             // Its arrows step.
-            click(cx, part(ids::ADV_GAMESCOPE_REFRESH, "more"));
-            assert_eq!(at(&shell, cx).1, ids::ADV_GAMESCOPE_REFRESH);
-            assert_eq!(tuning(cx).gamescope.refresh, 60);
-            click(cx, part(ids::ADV_GAMESCOPE_REFRESH, "less"));
-            assert_eq!(tuning(cx).gamescope.refresh, 0);
-            // An arrow that leads nowhere takes no click.
-            click(cx, part(ids::ADV_GAMESCOPE_REFRESH, "less"));
-            assert_eq!(tuning(cx), start);
+            click(cx, part(ids::ADV_HEAP, "more"));
+            assert_eq!(at(&shell, cx).1, ids::ADV_HEAP);
+            assert_eq!(tuning(cx).java_heap_mb, Some(8704));
+            click(cx, part(ids::ADV_HEAP, "less"));
+            assert_eq!(tuning(cx).java_heap_mb, Some(8192));
+            click(cx, part(ids::ADV_GAMEMODE, "more"));
+            assert_eq!(tuning(cx).gamemode, pgl_core::GameModePref::Off);
 
             // "Przywróć domyślne" restores its own row; then it is gone.
-            click(cx, part(ids::ADV_GAMESCOPE_SIZE, "restore"));
+            click(cx, part(ids::ADV_HEAP, "restore"));
             let restored = tuning(cx);
+            assert_eq!(restored.java_heap_mb, None);
             assert_eq!(
-                (restored.gamescope.width, restored.gamescope.height),
-                (1280, 800)
+                restored.gamemode,
+                pgl_core::GameModePref::Off,
+                "no other row was touched"
             );
-            assert!(restored.gamescope.enabled, "no other row was touched");
             draw(cx);
+            assert!(cx.debug_bounds(part(ids::ADV_HEAP, "restore")).is_none());
             assert!(
-                cx.debug_bounds(part(ids::ADV_GAMESCOPE_SIZE, "restore"))
-                    .is_none()
-            );
-            assert!(
-                cx.debug_bounds(part(ids::ADV_GAMESCOPE, "restore"))
+                cx.debug_bounds(part(ids::ADV_GAMEMODE, "restore"))
                     .is_some()
             );
 
@@ -9087,7 +10563,7 @@ mod tests {
                         .map(|(_, label)| label)
                 })
             };
-            assert_eq!(accept(cx), None, "the size is at its default");
+            assert_eq!(accept(cx), None, "the memory is at its default");
             // Left and Right are promised on a row that has steps.
             let hints = shell.read_with(cx, |s, _| s.hints(s.state.screen()));
             assert_eq!(
@@ -9116,32 +10592,15 @@ mod tests {
                 )]
             );
 
-            // Steam's gaming mode: gamescope's rows are not on the screen; the section in
-            // their place is no control, so a click on it moves no focus and changes nothing.
+            // Steam's gaming mode: no screen settings and no section in their place; the row after the memory is
+            // the next one.
             let state = showcased("advanced-gaming-mode", Lang::Pl);
             let (shell, cx, _) = show(cx, state, viewport, 1.0);
-            let before = shell.read_with(cx, |s, _| s.state.tuning.clone());
             draw(cx);
-            for id in [ids::ADV_GAMESCOPE, ids::ADV_GAMESCOPE_SIZE] {
-                assert!(cx.debug_bounds(leak(widgets::selector(id))).is_none());
-            }
+            assert!(cx.debug_bounds(advanced::SECTION).is_none());
             assert_eq!(at(&shell, cx), (Screen::Advanced, ids::ADV_HEAP));
-            let section = test_host::bounds(cx, advanced::SECTION).center();
-            cx.simulate_mouse_move(section, None, Modifiers::none());
-            cx.simulate_click(section, Modifiers::none());
-            cx.run_until_parked();
-            assert_eq!(at(&shell, cx), (Screen::Advanced, ids::ADV_HEAP));
-            assert_eq!(shell.read_with(cx, |s, _| s.state.tuning.clone()), before);
-            // The focus steps over it: from the memory row straight to the next row.
             cx.simulate_keystrokes("down");
             assert_eq!(at(&shell, cx).1, ids::ADV_GAMEMODE);
-            draw(cx);
-            let (above, below) = (
-                test_host::bounds(cx, leak(widgets::selector(ids::ADV_HEAP))),
-                test_host::bounds(cx, leak(widgets::selector(ids::ADV_GAMEMODE))),
-            );
-            let section = test_host::bounds(cx, advanced::SECTION);
-            assert!(above.bottom() < section.top() && section.bottom() < below.top());
         });
     }
 
@@ -9191,7 +10650,7 @@ mod tests {
     #[gpui::test]
     fn the_quit_item_quits_cleanly_and_never_during_a_game(cx: &mut TestAppContext) {
         let (shell, cx, rig) = open(cx, signed_in());
-        cx.simulate_keystrokes("down right");
+        cx.simulate_keystrokes("down right right");
         assert_eq!(at(&shell, cx), (Screen::Home, ids::QUIT));
         cx.simulate_keystrokes("escape backspace");
         cx.run_until_parked();
@@ -9220,7 +10679,7 @@ mod tests {
 
         // The same item in the settings.
         let (shell, cx, rig) = open(cx, signed_in());
-        cx.simulate_keystrokes("down enter");
+        cx.simulate_keystrokes("down right enter");
         assert_eq!(at(&shell, cx).0, Screen::Settings);
         // Down past the five rows (Diagnostyka and Aktualizacje share one) and the support switches' row, then
         // Right to the quit item.

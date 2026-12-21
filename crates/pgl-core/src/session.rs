@@ -132,6 +132,10 @@ pub enum SkinOp {
     Upload { png: Vec<u8>, slim: bool },
     /// Back to the default skin.
     Reset,
+    /// Wear the owned cape with this id (checked against the profile the sign-in just read).
+    SetCape { id: String },
+    /// Wear no cape.
+    HideCape,
 }
 
 /// Signs in with the saved account ([`sign_in_saved`]) and runs `op` on the profile; a 401
@@ -154,6 +158,10 @@ pub async fn skin_call(
             SkinOp::Read => return Ok(session.skins().clone()),
             SkinOp::Upload { png, slim } => skin::upload(ctx, &session, png, *slim).await,
             SkinOp::Reset => skin::reset(ctx, &session).await,
+            SkinOp::SetCape { id } => {
+                skin::set_cape(ctx, &session, &session.skins().capes, id).await
+            }
+            SkinOp::HideCape => skin::hide_cape(ctx, &session).await,
         };
         match done {
             Ok(()) => return skin::read(ctx, &session).await,
@@ -662,5 +670,80 @@ mod tests {
         };
         assert!(skin_call(&ctx, &s, &op, &|_: &Session| {}).await.is_err());
         assert_eq!(refreshes(&server).await, 3);
+    }
+
+    /// A cape change answered 401 signs in once more and tries again; one the fresh profile does not list is never
+    /// sent; a 429 is not tried again; hiding sends one DELETE.
+    #[tokio::test]
+    async fn cape_calls_sign_in_again_once_and_send_only_owned_ids() {
+        let server = MockServer::start().await;
+        mount_any_refresh(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/minecraft/profile"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": crate::testing::PROFILE_UUID, "name": "Steve",
+                "capes": [{"id": "c-1", "state": "INACTIVE", "alias": "Pan",
+                           "url": "http://textures.minecraft.net/texture/pan"}]
+            })))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        mount_chain(&server, "Steve").await;
+        Mock::given(method("PUT"))
+            .and(path("/minecraft/profile/capes/active"))
+            .respond_with(ResponseTemplate::new(401))
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/minecraft/profile/capes/active"))
+            .respond_with(ResponseTemplate::new(200))
+            .up_to_n_times(1)
+            .with_priority(2)
+            .mount(&server)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/minecraft/profile/capes/active"))
+            .respond_with(ResponseTemplate::new(429))
+            .with_priority(3)
+            .mount(&server)
+            .await;
+        Mock::given(method("DELETE"))
+            .and(path("/minecraft/profile/capes/active"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, s) = (skin_ctx(&server, &dir), store(&dir));
+        let puts = || async {
+            let all = server.received_requests().await.unwrap();
+            all.iter().filter(|r| r.method.as_str() == "PUT").count()
+        };
+        let set = |id: &str| SkinOp::SetCape { id: id.into() };
+        let done = skin_call(&ctx, &s, &set("c-1"), &|_: &Session| {}).await;
+        assert_eq!(done.unwrap().capes[0].id, "c-1");
+        assert_eq!((refreshes(&server).await, puts().await), (2, 2));
+        let e = skin_call(&ctx, &s, &set("c-1"), &|_: &Session| {})
+            .await
+            .unwrap_err();
+        assert!(matches!(e, Error::Status { status: 429, .. }), "{e:?}");
+        assert_eq!((refreshes(&server).await, puts().await), (3, 3));
+        let e = skin_call(&ctx, &s, &set("not-mine"), &|_: &Session| {})
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&e, Error::BadData(m) if m == skin::CAPE_NOT_OWNED),
+            "{e:?}"
+        );
+        assert_eq!(
+            puts().await,
+            3,
+            "an id the profile does not list is never sent"
+        );
+        skin_call(&ctx, &s, &SkinOp::HideCape, &|_: &Session| {})
+            .await
+            .unwrap();
     }
 }

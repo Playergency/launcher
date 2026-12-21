@@ -459,6 +459,19 @@ fn middle_ellipsis(s: &str, max: usize) -> String {
     out
 }
 
+/// A path that wraps at its separators: a zero-width space after each one. Without it the line breaker finds no break
+/// in a long Windows path but the one after `C:`, leaving the drive alone on the first line (seen on Windows).
+fn breakable_path(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 16);
+    for c in s.chars() {
+        out.push(c);
+        if c == '\\' || c == '/' {
+            out.push('\u{200B}');
+        }
+    }
+    out
+}
+
 fn text(style: theme::TextStyle, colour: u32, s: impl Into<gpui::SharedString>) -> gpui::Div {
     div().text(style).text_color(rgb(colour)).child(s.into())
 }
@@ -625,7 +638,10 @@ impl SetupView {
                                 .border_color(rgb(theme::LINE))
                                 .bg(rgb(theme::SURFACE))
                                 .text(theme::CAPTION)
-                                .child(middle_ellipsis(&c.places.dir.display().to_string(), 140)),
+                                .child(breakable_path(&middle_ellipsis(
+                                    &c.places.dir.display().to_string(),
+                                    140,
+                                ))),
                         )
                         .child(self.button(0, Do::Change, Str::SetupChange, false, cx))
                         .child(self.button(1, Do::DefaultPlace, Str::SetupDefaultPlace, false, cx))
@@ -684,6 +700,7 @@ impl SetupView {
                     plan::FailCause::Denied => Str::SetupFailDenied,
                     plan::FailCause::InUse => Str::SetupFailInUse,
                     plan::FailCause::DiskFull => Str::SetupFailDiskFull,
+                    plan::FailCause::OldTestInstall => Str::SetupFailOldTest,
                     plan::FailCause::Other => Str::SetupFailOther,
                 };
                 body.push(widgets::notice(widgets::Notice::Error, t(lang, why)).into_any_element());
@@ -763,7 +780,7 @@ impl SetupView {
         text(
             theme::CAPTION,
             theme::MUTED,
-            c.places.dir.display().to_string(),
+            breakable_path(&c.places.dir.display().to_string()),
         )
         .into_any_element()
     }
@@ -933,7 +950,18 @@ pub fn sample_dir() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::middle_ellipsis;
+    use super::{breakable_path, middle_ellipsis};
+
+    #[test]
+    fn a_path_breaks_after_its_separators_only() {
+        let p = breakable_path(r"C:\Users\gracz\Playergency Launcher");
+        assert_eq!(
+            p.replace('\u{200B}', ""),
+            r"C:\Users\gracz\Playergency Launcher"
+        );
+        assert_eq!(p.matches('\u{200B}').count(), 3);
+        assert!(p.starts_with("C:\\\u{200B}Users"), "{p:?}");
+    }
 
     #[test]
     fn a_long_path_keeps_its_ends() {

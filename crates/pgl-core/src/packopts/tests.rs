@@ -252,6 +252,47 @@ fn an_update_keeps_a_renamed_pack_on_in_its_place() {
     assert!(!renamed(g, Era::Prefixed, &loaders, "Other.zip", "Other2.zip").unwrap());
 }
 
+/// A pack renamed below a built-in pack stays below it (review-1.0 N2: it moved among the files).
+#[test]
+fn a_renamed_pack_keeps_its_place_beside_built_in_packs() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = dir.path();
+    let list = "[\"file/Old-1.zip\",\"vanilla\",\"file/Top.zip\"]";
+    std::fs::write(g.join(OPTIONS), format!("resourcePacks:{list}\n")).unwrap();
+    assert!(renamed(g, Era::Prefixed, &[], "Old-1.zip", "Old-2.zip").unwrap());
+    assert_eq!(
+        std::fs::read_to_string(g.join(OPTIONS)).unwrap(),
+        "resourcePacks:[\"file/Old-2.zip\",\"vanilla\",\"file/Top.zip\"]\n"
+    );
+    // 1.7-1.12 lists without the prefix (no built-in entries there): the same place.
+    std::fs::write(g.join(OPTIONS), "resourcePacks:[\"A.zip\",\"B.zip\"]\n").unwrap();
+    assert!(renamed(g, Era::List, &[], "A.zip", "A2.zip").unwrap());
+    assert_eq!(
+        std::fs::read_to_string(g.join(OPTIONS)).unwrap(),
+        "resourcePacks:[\"A2.zip\",\"B.zip\"]\n"
+    );
+}
+
+/// A list with a name that is not UTF-8 (a legacy code page) is never rewritten: decoded it would come back with
+/// U+FFFD in that name and switch that pack off in the game (review-1.0 N1). A rename leaves it alone.
+#[test]
+fn a_list_that_is_not_utf8_is_never_written_over() {
+    let text = b"resourcePacks:[\"vanilla\",\"file/\xbfwiat.zip\",\"file/A.zip\"]\n";
+    assert!(resource_packs(text, Era::Prefixed).is_err());
+    assert!(with_resource_packs(text, Era::Prefixed, &files(&["A.zip"])).is_err());
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(OPTIONS), text).unwrap();
+    assert!(set_resource_pack(dir.path(), Era::Prefixed, "B.zip", true).is_err());
+    assert!(!renamed(dir.path(), Era::Prefixed, &[], "A.zip", "A2.zip").unwrap());
+    assert_eq!(std::fs::read(dir.path().join(OPTIONS)).unwrap(), text);
+    // Elsewhere in the file it does not matter: only the list's own line counts.
+    let text = b"lastServer:\xbf\nresourcePacks:[\"vanilla\",\"file/A.zip\"]\n";
+    assert_eq!(
+        resource_packs(text, Era::Prefixed).unwrap(),
+        files(&["A.zip"])
+    );
+}
+
 #[test]
 fn an_unreadable_file_is_an_error_not_an_empty_one() {
     let dir = tempfile::tempdir().unwrap();

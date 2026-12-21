@@ -11,6 +11,49 @@ use pgl_core::{AuthError, ErrorKind, Phase, Progress};
 
 use crate::backend::{Failure, NextStep, Origin, SteamOutcome};
 
+/// An update's notes as the lines its dialog draws, one change to a line. The notes are written as one paragraph of
+/// sentences, or as lines (a list, each line with or without a leading "- ", "* " or "• "): every line is cut after
+/// a sentence's end – a full stop, "!" or "?" – that a space and a capital letter, a digit or an opening quote
+/// follow, unless the word before the stop is an abbreviation (one letter, or one of `ABBREVIATIONS`). A stop inside
+/// a path or a version (`./install.sh`, `1.0.0`, `~/.local/share`) has no space after it and cuts nothing. Empty
+/// lines are dropped; nothing else of the text is changed, so no character of the notes is lost.
+pub fn note_lines(text: &str) -> Vec<String> {
+    const ABBREVIATIONS: [&str; 8] = [
+        "np.", "m.in.", "tzw.", "tzn.", "e.g.", "i.e.", "etc.", "vs.",
+    ];
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let line = (["- ", "* ", "• "].iter())
+            .find_map(|b| line.strip_prefix(b))
+            .unwrap_or(line)
+            .trim();
+        let mut start = 0;
+        let chars: Vec<(usize, char)> = line.char_indices().collect();
+        for (n, &(at, c)) in chars.iter().enumerate() {
+            let (Some(&(_, space)), Some(&(next_at, next))) = (chars.get(n + 1), chars.get(n + 2))
+            else {
+                break;
+            };
+            let opens = next.is_uppercase() || next.is_ascii_digit() || "„“\"(".contains(next);
+            if !matches!(c, '.' | '!' | '?') || space != ' ' || !opens {
+                continue;
+            }
+            let end = at + c.len_utf8();
+            let word = line[start..end].rsplit(' ').next().unwrap_or_default();
+            let short = c == '.' && word.chars().count() <= 2;
+            if short || ABBREVIATIONS.contains(&word.to_lowercase().as_str()) {
+                continue;
+            }
+            out.push(line[start..end].trim().to_string());
+            start = next_at;
+        }
+        out.push(line[start..].trim().to_string());
+    }
+    out.retain(|l| !l.is_empty());
+    out
+}
+
 /// `template` with each `{}` filled by the next of `parts`, in order.
 pub fn fill(template: &str, parts: &[&str]) -> String {
     let mut out = String::with_capacity(template.len() + 16);
@@ -119,19 +162,13 @@ strings! {
     RestoreDefault => "Przywróć domyślne", "Restore default";
     GameModeAbsent => "GameMode nie jest zainstalowany – gra uruchomi się bez niego.",
         "GameMode is not installed – the game starts without it.";
-    // Zaawansowane, in place of the four screen rows while they cannot be changed: one
-    // section, its heading (why) and what it stands for (what comes back, and when).
-    GamescopeInGamingMode => "W\u{a0}trybie gry obraz ustawia Steam",
-        "In gaming mode Steam sets up the screen";
-    ScreenRowsInGamingMode =>
-        "Własna rozdzielczość gry, odświeżanie obrazu i\u{a0}filtr skalowania są dostępne po uruchomieniu launchera z\u{a0}pulpitu.",
-        "The game’s own resolution, the refresh rate and the upscaling filter are available when the launcher is started from the desktop.";
+    // Zaawansowane, in place of the start's own rows: one section, its heading (why) and what it stands for.
     // The dev build starts the game through the test rig's sandbox, which reads only the memory.
     OwnStartTitle => "Ta wersja uruchamia grę po swojemu",
         "This build starts the game its own way";
     ScreenRowsOwnStart =>
-        "Wersja deweloperska nie używa gamescope, GameMode ani argumentów JVM: ustawia je wydanie launchera.",
-        "The dev build uses neither gamescope, GameMode nor JVM arguments: the launcher’s release sets them.";
+        "Wersja deweloperska nie używa GameMode ani argumentów JVM: ustawia je wydanie launchera.",
+        "The dev build uses neither GameMode nor JVM arguments: the launcher’s release sets them.";
     SteamDesktopOnly =>
         "Aby dodać launcher do Steam, uruchom go raz w\u{a0}trybie pulpitu, poza Steam.",
         "To add the launcher to Steam, run it once in desktop mode, outside Steam.";
@@ -143,6 +180,8 @@ strings! {
     Change => "Zmień", "Change";
     // What the D-pad does where A has nothing to do (Home's tile at work).
     Navigate => "Nawigacja", "Navigate";
+    // Up and Down in a dialog whose text is longer than the window (the update's notes).
+    Scroll => "Przewiń", "Scroll";
     // The hint bar while the game runs: no button of the launcher does anything.
     GameHasControls => "Pad steruje teraz grą", "The pad controls the game now";
 
@@ -214,13 +253,6 @@ strings! {
     ErrNetworkService =>
         "Serwer {} nie odpowiada albo nie ma połączenia z\u{a0}internetem. Spróbuj za chwilę.",
         "{} is not answering, or there is no internet connection. Try again in a\u{a0}moment.";
-    // The same when Play offers „Graj offline” (narrow offline play): what failed, then the two ways on.
-    ErrOfflineSignIn =>
-        "Nie można teraz potwierdzić konta: serwery logowania Microsoft nie odpowiadają. Możesz zagrać offline albo spróbować ponownie.",
-        "The account cannot be confirmed now: Microsoft’s sign-in servers are not answering. You can play offline or try again.";
-    ErrOfflineService =>
-        "Serwer {} nie odpowiada. Możesz zagrać offline albo spróbować ponownie.",
-        "{} is not answering. You can play offline or try again.";
     ErrDiskFull => "Dysk jest pełny. Zwolnij miejsce i\u{a0}spróbuj\u{a0}ponownie.",
         "The disk is full. Free some space and try\u{a0}again.";
     ErrBadServerData =>
@@ -276,14 +308,7 @@ strings! {
 
     // Launch warnings: what the player gets, in plain words and in the present tense. They
     // come up as the game starts, so they must read right beside a tile that says the game
-    // is ready and beside one that says it runs. The one about a missing program names it
-    // (gamescope): "a program" told nobody what to install.
-    WarnNestedGamescope =>
-        "W\u{a0}trybie gry obraz ustawia Steam, więc ustawienia obrazu z\u{a0}Zaawansowanych nie działają.",
-        "In gaming mode Steam sets up the screen, so the screen settings from Advanced do not work.";
-    WarnGamescopeMissing =>
-        "Bez programu gamescope ustawienia obrazu nie działają. Więcej: Ustawienia, Zaawansowane.",
-        "Without the gamescope program the screen settings do not work. More: Settings, Advanced.";
+    // is ready and beside one that says it runs.
     WarnOptionLeftOut =>
         "Jedna z\u{a0}opcji uruchamiania tej gry jest zablokowana i\u{a0}nie działa. Zobacz Zaawansowane.",
         "One of this game’s launch options is blocked and does not work. See Advanced.";
@@ -294,6 +319,7 @@ strings! {
     // Screen titles and the items that open them (`LoginTitle` and `Advanced` are above).
     AppName => "Playergency Launcher", "Playergency Launcher";
     Account => "Konto", "Account";
+    Accounts => "Konta", "Accounts";
     Settings => "Ustawienia", "Settings";
     Steam => "Steam", "Steam";
     Diagnostics => "Diagnostyka", "Diagnostics";
@@ -406,6 +432,11 @@ strings! {
         "Wszystko gotowe. Gra pobierze się przed pierwszym uruchomieniem.",
         "All set. The game downloads before its first start.";
     SetupDone => "Gotowe – Graj", "Done – Play";
+    SetupVrTitle => "Minecraft w\u{a0}VR", "Minecraft in VR";
+    SetupVrText =>
+        "Graj w\u{a0}Minecrafta w\u{a0}goglach VR przez SteamVR. Po włączeniu w\u{a0}Bibliotece pojawi się nasza paczka VR z\u{a0}Vivecraftem, pobierze się i\u{a0}od razu będzie ustawiona do gry.",
+        "Play Minecraft in a VR headset through SteamVR. Switched on, our VR pack with Vivecraft appears in the Library, downloads and is set to play at once.";
+    SetupVrSkip => "Pomiń", "Skip";
 
     // Ustawienia → Aktualizacje and the update messages. `{}` is filled.
     Updates => "Aktualizacje", "Updates";
@@ -413,9 +444,6 @@ strings! {
     UpdateModeAsk => "Pytaj", "Ask";
     UpdateModeAuto => "Automatycznie", "Automatic";
     UpdateModeManual => "Tylko ręcznie", "Manual only";
-    UpdateChannel => "Kanał", "Channel";
-    UpdateChannelStable => "Stabilny", "Stable";
-    UpdateChannelTest => "Testowy", "Test";
     UpdateCheck => "Sprawdź aktualizacje", "Check for updates";
     UpdateInstall => "Aktualizuj do {}", "Update to {}";
     UpdateNow => "Aktualizuj", "Update";
@@ -473,9 +501,12 @@ strings! {
     UpdateFlatpak =>
         "Aktualizacje wersji Flatpak pojawią się wkrótce.",
         "Updates of the Flatpak version are coming soon.";
-    UpdateBySystem =>
-        "Dostępna aktualizacja – zainstaluje się z\u{a0}aktualizacją systemu.",
-        "An update is available – it installs with the system update.";
+    UpdateFailPortal =>
+        "Aktualizacja potrzebuje raz Twojej zgody, a\u{a0}tryb gry nie umie o\u{a0}nią zapytać. Raz w\u{a0}trybie pulpitu: uruchom launcher, Aktualizuj i\u{a0}potwierdź – potem aktualizuje się też w\u{a0}trybie gry. Albo zaktualizuj go w\u{a0}sklepie (Discover, Bazaar).",
+        "The update needs your OK once, and Gaming Mode cannot ask for it. Once in Desktop Mode: start the launcher, Update and confirm – after that it updates in Gaming Mode too. Or update it in the store (Discover, Bazaar).";
+    UpdateFailPortalDesktop =>
+        "Aktualizacja nie została dozwolona. Naciśnij Aktualizuj jeszcze raz i\u{a0}potwierdź albo zaktualizuj launcher w\u{a0}sklepie (Discover, Bazaar).",
+        "The update was not allowed. Press Update again and confirm, or update the launcher in the store (Discover, Bazaar).";
     UpdatePackage =>
         "Nową wersję zainstaluje menedżer pakietów.",
         "Your package manager installs new versions.";
@@ -490,9 +521,14 @@ strings! {
     SteamPadHintNotAdded => "dodaj go: Ustawienia → Dodaj do Steam", "add it: Settings → Add to Steam";
     SteamPadHintHide => "Nie pokazuj więcej", "Don’t show again";
     SteamOfferNever => "Nie pytaj ponownie", "Don’t ask again";
+    // Only the account signed in last gets the shortcut: never every account, which on a shared PC
+    // are other people's. With several accounts the text names it (`steam_offer_text`).
     SteamOfferText =>
-        "Launcher pojawi się w\u{a0}bibliotece Steam z\u{a0}okładką i\u{a0}ikoną, na każdym koncie Steam na tym urządzeniu, więc uruchomisz go też w\u{a0}trybie gry. Jeśli Steam działa, launcher najpierw zapyta, czy może go zamknąć.",
-        "The launcher appears in the Steam library with its cover and icon, on every Steam account on this device, so you can start it in gaming mode too. If Steam is running, the launcher asks first whether it may close it.";
+        "Launcher pojawi się w\u{a0}bibliotece Steam z\u{a0}okładką i\u{a0}ikoną, na koncie Steam zalogowanym ostatnio, więc uruchomisz go też w\u{a0}trybie gry. Jeśli Steam działa, launcher najpierw zapyta, czy może go zamknąć.",
+        "The launcher appears in the Steam library with its cover and icon, on the Steam account signed in last, so you can start it in gaming mode too. If Steam is running, the launcher asks first whether it may close it.";
+    SteamOfferTextNamed =>
+        "Launcher pojawi się w\u{a0}bibliotece Steam z\u{a0}okładką i\u{a0}ikoną, na koncie Steam „{}” (zalogowanym ostatnio), więc uruchomisz go też w\u{a0}trybie gry. Jeśli Steam działa, launcher najpierw zapyta, czy może go zamknąć.",
+        "The launcher appears in the Steam library with its cover and icon, on the Steam account “{}” (signed in last), so you can start it in gaming mode too. If Steam is running, the launcher asks first whether it may close it.";
     Add => "Dodaj", "Add";
     Later => "Później", "Later";
     SteamRestartTitle => "Zamknąć Steam?", "Close Steam?";
@@ -503,8 +539,11 @@ strings! {
     Cancel => "Anuluj", "Cancel";
     SteamAddTitle => "Dodaj launcher do Steam", "Add the launcher to Steam";
     SteamIntro =>
-        "Launcher doda się do biblioteki Steam jako „Playergency Launcher”, z\u{a0}okładką i\u{a0}ikoną, na każdym koncie Steam na tym urządzeniu. Potem uruchomisz go także w\u{a0}trybie gry.",
-        "The launcher adds itself to the Steam library as “Playergency Launcher”, with its cover and icon, for every Steam account on this device. After that you can start it in gaming mode too.";
+        "Launcher doda się do biblioteki Steam jako „Playergency Launcher”, z\u{a0}okładką i\u{a0}ikoną, na koncie Steam zalogowanym ostatnio. Potem uruchomisz go także w\u{a0}trybie gry.",
+        "The launcher adds itself to the Steam library as “Playergency Launcher”, with its cover and icon, for the Steam account signed in last. After that you can start it in gaming mode too.";
+    SteamIntroNamed =>
+        "Launcher doda się do biblioteki Steam jako „Playergency Launcher”, z\u{a0}okładką i\u{a0}ikoną, na koncie Steam „{}” (zalogowanym ostatnio). Potem uruchomisz go także w\u{a0}trybie gry.",
+        "The launcher adds itself to the Steam library as “Playergency Launcher”, with its cover and icon, for the Steam account “{}” (signed in last). After that you can start it in gaming mode too.";
     SteamIntroRestart =>
         "Jeśli Steam działa, trzeba go będzie na chwilę zamknąć – launcher najpierw zapyta.",
         "If Steam is running, it has to be closed for a moment – the launcher asks first.";
@@ -560,6 +599,12 @@ strings! {
     SteamNoAccountText =>
         "Zaloguj się w\u{a0}Steam, potem wróć tutaj i\u{a0}wybierz „Sprawdź ponownie”.",
         "Sign in to Steam, then come back here and choose “Check again”.";
+    SteamAccountUnknownTitle =>
+        "Nie wiadomo, na które konto Steam dodać launcher",
+        "It is not clear which Steam account to add the launcher to";
+    SteamAccountUnknownText =>
+        "Na tym urządzeniu jest kilka kont Steam, a\u{a0}launcher dodaje się tylko do konta zalogowanego ostatnio. Nic nie zostało zmienione. Uruchom Steam, zaloguj się na swoje konto, potem wróć tutaj i\u{a0}wybierz „Sprawdź ponownie”.",
+        "There are several Steam accounts on this device, and the launcher adds itself only to the account signed in last. Nothing was changed. Start Steam, sign in to your account, then come back here and choose “Check again”.";
     SteamNotFoundTitle => "Nie znaleziono Steam", "Steam was not found";
     SteamNotFoundText =>
         "Zainstaluj Steam, zaloguj się i\u{a0}uruchom go raz, potem wróć tutaj i\u{a0}wybierz „Sprawdź ponownie”.",
@@ -585,27 +630,9 @@ strings! {
     CheckAgain => "Sprawdź ponownie", "Check again";
 
     // Zaawansowane: each row's name and its one-line explanation (`RestoreDefault`,
-    // `GameModeAbsent` and `GamescopeInGamingMode` are above).
+    // `GameModeAbsent` are above).
     AdvHeap => "Pamięć dla gry", "Memory for the game";
     AdvHeapHelp => "Ile pamięci RAM może zająć gra.", "How much RAM the game may use.";
-    // The screen settings are named for what the player gets; the program that gives it
-    // (gamescope) is named in the explanations, where it matters on a desktop.
-    AdvGamescope => "Własna rozdzielczość gry", "The game’s own resolution";
-    AdvGamescopeHelp => "Uruchamia grę w\u{a0}gamescope, z\u{a0}własną rozdzielczością.",
-        "Runs the game inside gamescope, at a resolution of its own.";
-    AdvGamescopeSize => "Rozdzielczość gry", "Game resolution";
-    AdvGamescopeSizeHelp => "Rozdzielczość, w\u{a0}której gamescope pokazuje grę.",
-        "The resolution gamescope shows the game at.";
-    AdvGamescopeRefresh => "Odświeżanie obrazu", "Refresh rate";
-    AdvGamescopeRefreshHelp => "Ile razy na sekundę gamescope odświeża obraz.",
-        "How many times a second gamescope refreshes the picture.";
-    AdvGamescopeFilter => "Filtr skalowania", "Upscaling filter";
-    AdvGamescopeFilterHelp => "Sposób, w\u{a0}jaki gamescope powiększa obraz do ekranu.",
-        "How gamescope enlarges the picture to the screen.";
-    GamescopeNotInstalled => "Brakuje programu gamescope", "The gamescope program is not installed";
-    ScreenRowsNeedGamescope =>
-        "Po jego zainstalowaniu pojawią się tutaj: własna rozdzielczość gry, odświeżanie obrazu i\u{a0}filtr skalowania.",
-        "Once it is installed, these appear here: the game’s own resolution, the refresh rate and the upscaling filter.";
     AdvGameLang => "Język gry", "Game language";
     AdvGameLangHelp => "Język Minecrafta w\u{a0}tej grze. Zmiana w\u{a0}grze zostaje zapamiętana.",
         "Minecraft’s language in this game. A change made in the game is kept.";
@@ -726,10 +753,9 @@ strings! {
     Unknown => "nieznana", "unknown";
     HeapDefault => "Domyślnie", "Default";
 
-    // Narrow offline play: the line while it runs, „Graj offline” on Play's failure.: the line says why the game is offline, not a limit – there is no in-game block any more.
+    // Narrow offline play (it goes on by itself, no dialog): the line says why the game is offline, not a limit – there is no in-game block any more.
     OfflinePlay => "Gra offline – serwery logowania są niedostępne", "Offline – sign-in servers unreachable";
     OfflineToast => "Serwery logowania są niedostępne – grasz offline", "Sign-in servers unreachable – playing offline";
-    PlayOffline => "Graj offline", "Play offline";
     JavaRefused =>
         "Wybrana Java nie działa albo jest za stara dla tej gry. W\u{a0}Zaawansowane, „Java gry”, wybierz inną albo „Automatyczna”.",
         "The chosen Java does not run or is too old for this game. In Advanced, “Game’s Java”, pick another or “Automatic”.";
@@ -753,7 +779,6 @@ strings! {
         "Nazwę gracza zmienisz na minecraft.net – raz na 30\u{a0}dni. 3–16 znaków: litery, cyfry i\u{a0}podkreślnik.",
         "Change your player name on minecraft.net – once every 30 days. 3–16 characters: letters, digits and underscore.";
     AccountNameShowQr => "Pokaż kod QR", "Show QR code";
-    AccountNameHideQr => "Ukryj kod QR", "Hide QR code";
     AccountNameScan => "Zeskanuj telefonem albo wpisz adres:", "Scan it with your phone or type the address:";
     // Owned editions (only what Microsoft's entitlements positively say) and Java–Bedrock linking.
     // Only what the entitlements positively say; Bedrock is seen only for the PC bundle, so no negative is ever said.
@@ -814,32 +839,19 @@ strings! {
 
     // ---- the UI shells of the features to come (`library`) ----
     LibTitle => "Biblioteka gry", "Game library";
-    LibOpenHelp => "Mody, światy, wersja, serwery, gotowe paczki i\u{a0}podzielony ekran",
-        "Mods, worlds, version, servers, ready packs and split screen";
     LibMods => "Mody", "Mods";
     LibServers => "Serwery", "Servers";
     LibWorlds => "Światy", "Worlds";
     LibVersions => "Wersja gry", "Game version";
-    LibPacks => "Paczki", "Packs";
     LibSplit => "Podzielony ekran", "Split screen";
     LibSkins => "Skórka", "Skin";
-    LibModsHelp => "Włączaj, wyłączaj i\u{a0}dodawaj mody tej gry", "Switch on, off and add this game’s mods";
-    LibWorldsHelp => "Zapisane światy, ich kopie zapasowe i\u{a0}usuwanie", "Saved worlds, their backups and deleting";
-    LibVersionsHelp => "Wersja Minecrafta i\u{a0}loader modów", "The Minecraft version and the mod loader";
-    LibServersHelp => "Lista serwerów wybranej gry", "The chosen game’s server list";
     LibGameNoWorlds => "Brak światów.", "No worlds.";
     LibGameNoServers => "Brak serwerów.", "No servers.";
-    LibSplitHelp => "Do czterech graczy na jednym ekranie", "Up to four players on one screen";
-    LibSample => "Przykładowe dane – ten ekran jeszcze nie zmienia gry.",
-        "Sample data – this screen does not change the game yet.";
     LibLoading => "Wczytywanie…", "Loading…";
     LibNoMods => "Ta gra nie ma modów.", "This game has no mods.";
     LibNoHits => "Nic nie znaleziono.", "Nothing found.";
-    LibNoServers => "Lista serwerów jest pusta.", "The server list is empty.";
     LibNoGame => "Nie masz żadnej gry – wybierz ją w\u{a0}Bibliotece.",
         "You have no game – choose one in the Library.";
-    LibNoWorlds => "Ta gra nie ma jeszcze zapisanych światów.", "This game has no saved worlds yet.";
-    LibNoAccounts => "Zaloguj się, aby zmienić skórkę.", "Sign in to change your skin.";
     LibInstalled => "Zainstalowane", "Installed";
     LibBrowse => "Przeglądaj", "Browse";
     LibReleases => "Wydania", "Releases";
@@ -855,8 +867,8 @@ strings! {
     LibRemove => "Usuń", "Remove";
     LibEdit => "Edytuj", "Edit";
     // The Library: Polecamy on top, the player's other games below, each tile with
-    // Ustaw (it becomes the game Graj starts) and Edytuj (its menu).
-    LibSet => "Ustaw", "Set";
+    // Wybierz (it becomes the game Graj starts) and Edytuj (its menu).
+    LibSet => "Wybierz", "Choose";
     LibRecommended => "Polecamy", "Recommended";
     LibYourGames => "Twoje gry", "Your games";
     LibInPlay => "wybrana", "chosen";
@@ -869,7 +881,6 @@ strings! {
     LibJoinStarts => "Dołącz uruchamia grę: {}", "Join starts: {}";
     LibJoinInGame => "„{}” nie dołączy do serwera z\u{a0}launchera: wejdź w\u{a0}grze w\u{a0}Multiplayer.",
         "“{}” cannot join a server from the launcher: use Multiplayer in the game.";
-    LibBackUp => "Zrób kopię zapasową", "Back up";
     LibSend => "Kopiuj/przenieś", "Copy/move";
     LibSendTitle => "Kopiuj lub przenieś świat", "Copy or move a world";
     LibSendHelp => "{} kopiuje świat do wybranej gry, „Przenieś” go tam przenosi.",
@@ -903,7 +914,6 @@ strings! {
     LibSearchShaders => "Szukaj shaderów", "Search shaders";
     LibSearchResourcePacks => "Szukaj paczek zasobów", "Search resource packs";
     LibSearchHelp => "Bez wpisu pokażą się najpopularniejsze.", "With nothing typed, the most popular show.";
-    LibSearchFor => "Wyniki dla", "Results for";
     LibEditServer => "Edytuj serwer", "Edit the server";
     // Biblioteka's „Edytuj” menu: its title names the game.
     LibEditTitle => "Edytuj: {}", "Edit: {}";
@@ -937,7 +947,6 @@ strings! {
     LibPreview => "Podgląd", "Preview";
     LibLoadFile => "Wczytaj z\u{a0}pliku", "Load from file";
     LibApply => "Zastosuj", "Apply";
-    LibStart => "Uruchom", "Start";
     LibLoader => "Loader modów", "Mod loader";
     LibLoaderHelp => "Fabric, Quilt, NeoForge, Forge, a\u{a0}na starszych wersjach Legacy Fabric i\u{a0}Babric uruchamiają mody; Vanilla to czysta gra.", "Fabric, Quilt, NeoForge, Forge and, on older versions, Legacy Fabric and Babric run mods; Vanilla is the plain game.";
     LibCurrent => "obecna", "current";
@@ -961,16 +970,6 @@ strings! {
     LibPlayersHelp => "Każdy gracz ma własne konto, pad i\u{a0}okno gry.",
         "Every player has their own account, pad and game window.";
     LibPlayer => "Gracz", "Player";
-    LibNoPad => "podłącz pad", "connect a pad";
-    LibInput => "Sterowanie", "Controls";
-    LibInputHelp => "Pad albo klawiatura i\u{a0}mysz – te tylko dla jednego gracza.",
-        "A pad, or the keyboard and mouse – those for one player only.";
-    LibKeyboardMouse => "Klawiatura i\u{a0}mysz", "Keyboard and mouse";
-    LibSlotNoInput => "Każdy gracz potrzebuje pada albo klawiatury i\u{a0}myszy.",
-        "Every player needs a pad or the keyboard and mouse.";
-    LibSplitNote =>
-        "Podzielony ekran potrzebuje jeszcze naszego modu i\u{a0}osobnej gry dla każdego gracza – przyjdzie w\u{a0}etapie 6.",
-        "Split screen still needs our mod and a separate game for every player – it arrives in stage 6.";
     LibModel => "Model postaci", "Character model";
     LibModelHelp => "Smukły ma ręce o\u{a0}piksel węższe.", "Slim has arms one pixel narrower.";
     LibClassic => "Klasyczny (Steve)", "Classic (Steve)";
@@ -978,9 +977,6 @@ strings! {
     LibTurnPad => "Prawa gałka obraca postać", "The right stick turns the model";
     SplitNoKeyboard => "Klawiatura dołącza tylko osobna, nie z\u{a0}odbiornika pada – dołącz padem", "Only a keyboard of its own can join, not a pad’s receiver – join with a pad";
     LibTurnMouse => "Przeciągnij myszą albo naciśnij ← →, by obrócić", "Drag with the mouse or press ← → to turn";
-    LibBuiltin => "wbudowana", "built-in";
-    LibSaved => "zapisana", "saved";
-    LibWorn => "założona", "worn";
     LibNeverPlayed => "jeszcze nie grano", "never played";
     LibNoAnswer => "brak odpowiedzi", "no answer";
     ModeSurvival => "Przetrwanie", "Survival";
@@ -1005,7 +1001,6 @@ strings! {
     LibWorldNameHelp => "Nazwa na liście światów; folder świata zostaje bez zmian.", "The name in the worlds list; the world’s folder stays as it is.";
     LibWorldNeedsName => "Podaj nazwę świata.", "Enter the world’s name.";
     LibVersionSet => "Wersja zmieniona. Graj pobierze, co trzeba. Mody dla innej wersji sprawdź w\u{a0}Mody (Aktualizuj).", "Version changed. Play downloads what it needs. Check mods made for another version in Mods (Update).";
-    LibNoInstance => "Gra nie jest jeszcze zainstalowana: wybierz Graj, a\u{a0}potem wróć tutaj.", "The game is not installed yet: choose Play, then come back here.";
     LibUpdate => "Aktualizuj", "Update";
     LibUpdateAll => "Aktualizuj wszystko", "Update all";
     LibModsUpdated => "Zaktualizowano.", "Updated.";
@@ -1046,12 +1041,10 @@ strings! {
     LibPackText => "„{}” zostanie zainstalowana jako nowa, osobna gra – z\u{a0}własnymi modami i\u{a0}światami. Twoje ustawienia i\u{a0}lista serwerów zostaną do niej skopiowane, obecna gra się nie zmieni. Paczka zawiera:",
         "“{}” is installed as a new, separate game – with its own mods and worlds. Your settings and server list are copied into it; your current game stays as it is. The pack has:";
     LibPackAdd => "Zainstaluj", "Install";
-    LibPackIsInstalled => "Zainstalowana", "Installed";
     LibPackSyncFailed => "Nie udało się zaktualizować paczki – gra rusza z\u{a0}tym, co ma.", "The pack could not be updated – the game starts with what it has.";
     LibPackInstalled => "Paczka zainstalowana jako nowa gra – wybrana w\u{a0}Bibliotece.",
         "The pack is installed as a new game – chosen in the Library.";
     LibInstances => "Moje gry", "My games";
-    LibInstancesHelp => "Twoje gry: graj, ulubiona, usuwanie", "Your games: play, favourite, remove";
     LibInstance => "Gra", "Game";
     LibNoInstances => "Nie ma jeszcze żadnej gry.", "There is no game yet.";
     LibFavourite => "Ustaw jako ulubioną", "Set as favourite";
@@ -1094,7 +1087,7 @@ strings! {
         "Modpacks, or a game from a file or another launcher – as a new, separate game. Our ready packs are on Home.";
     LibAddModrinth => "Paczki z\u{a0}Modrinth", "Modrinth packs";
     // Which packs of a source install: the test `pack_help_names_the_loaders_that_install` holds each to core.
-    LibAddModrinthHelp => "Tysiące paczek modów – działają te z\u{a0}Fabric, Quilt, NeoForge i\u{a0}Forge", "Thousands of modpacks – the Fabric, Quilt, NeoForge and Forge ones run";
+    LibAddModrinthHelp => "Tysiące paczek modów – działają te z\u{a0}Fabric, Quilt, NeoForge i\u{a0}Forge", "Thousands of modpacks – those for Fabric, Quilt, NeoForge and Forge work";
     LibAddFile => "Importuj plik", "Import a file";
     LibAddFileHelp => ".mrpack, paczka CurseForge albo .zip z\u{a0}grą", ".mrpack, a CurseForge pack or a .zip of a game";
     LibAddFolder => "Importuj folder", "Import a folder";
@@ -1109,7 +1102,7 @@ strings! {
     LibModpackTitle => "Paczka z\u{a0}Modrinth", "Modrinth pack";
     LibAddCurseForge => "Paczki z\u{a0}CurseForge", "CurseForge packs";
     LibAddCurseForgeHelp => "Największy zbiór paczek – działają te z\u{a0}Fabric, Quilt, NeoForge i\u{a0}Forge",
-        "The largest collection of packs – the Fabric, Quilt, NeoForge and Forge ones run";
+        "The largest collection of packs – those for Fabric, Quilt, NeoForge and Forge work";
     LibAddAtLauncher => "Paczki z\u{a0}ATLaunchera", "ATLauncher packs";
     LibAddAtLauncherHelp => "Paczki zespołu ATLauncher, sprawdzane plik po pliku", "Packs by the ATLauncher team, checked file by file";
     LibModpacksCf => "Paczki z\u{a0}CurseForge", "CurseForge packs";
@@ -1123,7 +1116,6 @@ strings! {
         "The authors of these files allow no app downloads. Download each from its page (scan the code with a phone or open the link on a computer) into the Downloads folder – the launcher finds it and checks it is the same file.";
     LibManualFound => "jest w\u{a0}Pobranych", "in Downloads";
     LibManualMissing => "do pobrania", "to download";
-    LibManualOpen => "Otwórz stronę", "Open the page";
     LibManualRetry => "Sprawdź Pobrane i\u{a0}zainstaluj", "Check Downloads and install";
     LibManualRetryHelp => "{} z\u{a0}{} plików jest już w\u{a0}Pobranych", "{} of {} files are in Downloads already";
     LibSearchPacks => "Szukaj paczek", "Search packs";
@@ -1155,6 +1147,15 @@ strings! {
     LibUpdatePackTitle => "Zaktualizować paczkę?", "Update the pack?";
     LibUpdatePackText => "„{}” przejdzie na wersję {}. Światy, Twoje ustawienia i\u{a0}pliki, które zmieniłeś, zostaną; mody paczki zostaną wymienione (stan sprzed aktualizacji da się przywrócić w\u{a0}Mody).",
         "“{}” moves to version {}. Worlds, your options and the files you changed stay; the pack’s mods are replaced (the state before the update can be restored in Mods).";
+    LibUpdatePackTo => "Aktualizuj paczkę do {}", "Update the pack to {}";
+    LibUpdatePackToMoving => "Aktualizuj paczkę do {} (Minecraft {} → {})", "Update the pack to {} (Minecraft {} → {})";
+    LibPackUpdateMark => "Aktualizacja", "Update";
+    LibUpdatePackMoveTitle => "Zaktualizować paczkę i\u{a0}Minecrafta?", "Update the pack and Minecraft?";
+    LibUpdatePackMoveText => "„{}” przejdzie na wersję {}, a\u{a0}gra z\u{a0}Minecraft {} na {}. Światy zostaną przekonwertowane i\u{a0}nie otworzą się już w\u{a0}Minecraft {}, dlatego launcher najpierw zapisze kopię każdego świata. Powrót: w\u{a0}Mody „Przywróć stan sprzed aktualizacji” (gra wraca na {}), potem Światy → Kopie → Przywróć. Twoje ustawienia i\u{a0}zmienione pliki zostaną.",
+        "“{}” moves to version {}, and the game from Minecraft {} to {}. The worlds are converted and will not open in Minecraft {} again, so the launcher first saves a copy of every world. The way back: “Restore the state before the update” in Mods (the game returns to {}), then Worlds → Backups → Restore. Your options and the files you changed stay.";
+    LibUpdatePackStayText => "Jest też wersja {} dla Minecraft {}: „Bez zmiany Minecrafta” zainstaluje tylko ją.",
+        "There is also version {} for Minecraft {}: “Keep this Minecraft” installs only that one.";
+    LibUpdatePackStay => "Bez zmiany Minecrafta", "Keep this Minecraft";
     LibModpackUpdated => "Paczka zaktualizowana.", "The pack is updated.";
     LibExport => "Eksportuj (.mrpack)", "Export (.mrpack)";
     LibIcon => "Ikona", "Icon";
@@ -1215,8 +1216,6 @@ strings! {
     LibPadOff => "Playergency Pad wyłączony w\u{a0}tej grze.", "Playergency Pad is off in this game.";
     PadControls => "Sterowanie padem", "Pad controls";
     PadControlsOpen => "Sterowanie", "Controls";
-    PadControlsHelp => "Co robi każdy przycisk pada: w\u{a0}grze, w\u{a0}menu, w\u{a0}ekwipunku i\u{a0}na klawiaturze.",
-        "What every pad button does: in game, in menus, in inventories and on the keyboard.";
     LibSplitSlotHelp => "Kilku graczy na jednym ekranie, każdy na swoim padzie: ta gra w\u{a0}sesji podzielonego ekranu.",
         "Several players on one screen, each on their own pad: this game in a split-screen session.";
     LibPadSupport => "Wsparcie pada", "Pad support";
@@ -1255,6 +1254,30 @@ strings! {
     LibSkinUploaded => "Skórka ustawiona na Twoim koncie.", "The skin is set on your account.";
     LibSkinResetDone => "Przywrócono domyślną skórkę.", "The default skin is back.";
     LibSkinReset => "Przywróć domyślną", "Restore default";
+    // Skórka's second tab: the account's capes, in the skin list's words (a state in lower case, as „wybrana”).
+    CapeTab => "Peleryna", "Cape";
+    CapeNone => "Brak peleryny", "No cape";
+    CapeWorn => "założona", "worn";
+    CapeOwned => "na koncie", "on your account";
+    CapeNoneOwned => "Na tym koncie nie ma żadnej peleryny.", "This account has no capes.";
+    CapeLoading => "Wczytywanie peleryn z\u{a0}Twojego konta…", "Reading the capes of your account…";
+    CapeAlreadyWorn => "Tę pelerynę masz już założoną.", "You already wear this cape.";
+    CapeAlreadyNone => "Nie masz założonej peleryny.", "You wear no cape.";
+    CapeSending => "Zmiana peleryny na Twoim koncie…", "Changing the cape on your account…";
+    CapeSetDone => "Peleryna ustawiona. Gra pokaże ją po restarcie lub ponownym wejściu na serwer.",
+        "The cape is set. The game shows it after a restart or when you rejoin a server.";
+    CapeHideDone => "Peleryna zdjęta. Gra pokaże to po restarcie lub ponownym wejściu na serwer.",
+        "The cape is off. The game shows it after a restart or when you rejoin a server.";
+    CapeTryLater => "Mojang przyjmuje zmiany peleryny co jakiś czas. Spróbuj za chwilę.",
+        "Mojang takes cape changes only so often. Try again in a moment.";
+    CapeSignIn => "Zaloguj się ponownie, by zmienić pelerynę.", "Sign in again to change the cape.";
+    CapeNotOwned => "Tej peleryny nie ma już na Twoim koncie – lista została odświeżona.",
+        "That cape is no longer on your account – the list was read again.";
+    // Only the demo and the dev build answer so: they have no account to change.
+    CapeNoAccount => "Wersja demo i\u{a0}deweloperska nie zmieniają peleryny na koncie.",
+        "The demo and dev builds do not change the cape on an account.";
+    CapeFailed => "Nie udało się zmienić peleryny. Sprawdź połączenie i\u{a0}spróbuj ponownie.",
+        "The cape could not be changed. Check the connection and try again.";
     LibAccountSkin => "Na koncie", "On your account";
     LibSkinTryLater => "Mojang przyjmuje zmiany skórki co jakiś czas. Spróbuj za chwilę.",
         "Mojang takes skin changes only so often. Try again in a moment.";
@@ -1271,8 +1294,9 @@ strings! {
         "Skin PNG files (64×64 or 64×32) from these folders:";
     LibNoSkinFiles => "Nie ma tu jeszcze plików skórek. Zapisz plik PNG w\u{a0}jednym z\u{a0}tych folderów, a\u{a0}pojawi się tutaj.",
         "No skin files here yet. Save a PNG file in one of these folders and it shows here.";
-    LibSkinUpload => "„Zastosuj” wysyła skórkę na Twoje konto Microsoft – gra pokaże ją wszędzie, także na serwerach.",
-        "“Apply” uploads the skin to your Microsoft account – the game shows it everywhere, servers too.";
+    // One sentence for Skórka's both lists (the skins and the capes): the line stays as it is when the list changes.
+    LibSkinUpload => "„Zastosuj” zapisuje wybór na Twoim koncie Microsoft – gra pokaże go wszędzie, także na serwerach.",
+        "“Apply” saves the choice to your Microsoft account – the game shows it everywhere, servers too.";
     LibSkinNoGame => "Gra nie jest jeszcze zainstalowana: głowy i\u{a0}podgląd jej domyślnych skórek pojawią się po instalacji. Na razie możesz wczytać plik.",
         "The game is not installed yet: the heads and preview of its default skins show after the install. For now you can load a file.";
     LibGameSkin => "z\u{a0}gry", "from the game";
@@ -1281,7 +1305,6 @@ strings! {
     LibChosen => "wybrana", "chosen";
     LibBackupSaved => "Kopia zapasowa zapisana: {}", "Backup saved: {}";
     LibPinging => "sprawdzanie…", "checking…";
-    LibSplitPreparing => "Podzielony ekran jest w\u{a0}przygotowaniu.", "Split screen is in preparation.";
     SplitLayout => "Układ", "Layout";
     SplitLayoutHelp => "Dla dwóch graczy; zapamiętany na tym urządzeniu.", "For two players; kept on this device.";
     SplitTopBottom => "Góra i\u{a0}dół", "Top and bottom";
@@ -1384,9 +1407,6 @@ strings! {
     // The delete question's second way: the world kept first, then deleted here (a copy that fails deletes nothing).
     LibKeepAndDelete => "Zachowaj i\u{a0}usuń", "Keep and delete";
     LibWorldKeptDeleted => "Świat usunięty z\u{a0}gry – jest w\u{a0}Zachowanych światach.", "The world is deleted from the game – it is in Kept worlds.";
-    LibInstallPackTitle => "Zainstalować paczkę?", "Install the pack?";
-    LibInstallPackText => "„{}” utworzy nową grę: Minecraft {} z\u{a0}modami ({}).",
-        "“{}” creates a new game: Minecraft {} with mods ({}).";
     // The Windows installer and uninstaller (`setup`); `{}` filled in order.
     SetupWindowTitle => "Instalator Playergency Launcher", "Playergency Launcher Setup";
     UninstWindowTitle => "Odinstalowywanie Playergency Launcher", "Uninstall Playergency Launcher";
@@ -1464,6 +1484,9 @@ strings! {
     SetupFailOther =>
         "Coś przerwało pracę. Spróbuj ponownie, a\u{a0}jeśli to się powtórzy, uruchom ponownie komputer.",
         "Something stopped the work. Try again; if it happens again, restart the computer.";
+    SetupFailOldTest =>
+        "Na tym komputerze jest starsza wersja testowa w\u{a0}miejscu Playergency Launcher. Uruchom ją raz: zaktualizuje się i\u{a0}przeniesie do własnego folderu. Potem uruchom instalator ponownie.",
+        "An older test version sits in Playergency Launcher’s place on this computer. Start it once: it updates and moves to its own folder. Then run setup again.";
     SetupOtherFolder => "Inny folder", "Another folder";
     UninstTitle => "Odinstalować Playergency Launcher?", "Uninstall Playergency Launcher?";
     UninstText =>
@@ -1515,16 +1538,6 @@ pub fn heap_value(lang: Lang, stored: Option<u32>, recommended: u32) -> String {
             megabytes(recommended)
         ),
     }
-}
-
-/// A screen size as gamescope takes it: `1920 × 1080`, never broken across lines.
-pub fn resolution(width: u32, height: u32) -> String {
-    format!("{width}{NBSP}×{NBSP}{height}")
-}
-
-/// A refresh rate: `60 Hz`.
-pub fn hertz(rate: u32) -> String {
-    format!("{rate}{NBSP}Hz")
 }
 
 /// The Java runtime in use, under "Sprawdź aktualizację Javy": Mojang's name for it and the
@@ -1985,20 +1998,12 @@ fn kind_text(kind: ErrorKind) -> (Str, NextStep) {
 
 /// What to tell the user and which button to offer. A sign-in reason wins over the kind.
 pub fn failure_text(lang: Lang, f: &Failure) -> (String, NextStep) {
-    failure_text_as(lang, f, false)
-}
-
-/// [`failure_text`], said for Play's failure that offers „Graj offline” (`offline`): no "the game needs the internet"
-/// above a button that plays without it.
-pub fn failure_text_as(lang: Lang, f: &Failure, offline: bool) -> (String, NextStep) {
     if f.kind == ErrorKind::Network && f.auth.is_none() {
         use pgl_core::Service;
-        let text = match (f.service, offline) {
-            (Some(Service::SignIn), false) => t(lang, Str::ErrNetworkSignIn).to_string(),
-            (Some(Service::SignIn) | None, true) => t(lang, Str::ErrOfflineSignIn).to_string(),
-            (Some(s), false) => fill(t(lang, Str::ErrNetworkService), &[s.name()]),
-            (Some(s), true) => fill(t(lang, Str::ErrOfflineService), &[s.name()]),
-            (None, false) => t(lang, Str::ErrNetwork).to_string(),
+        let text = match f.service {
+            Some(Service::SignIn) => t(lang, Str::ErrNetworkSignIn).to_string(),
+            Some(s) => fill(t(lang, Str::ErrNetworkService), &[s.name()]),
+            None => t(lang, Str::ErrNetwork).to_string(),
         };
         return (text, NextStep::Retry);
     }
@@ -2137,17 +2142,15 @@ pub fn progress_fraction(p: &Progress) -> Option<f32> {
     }
 }
 
-/// What the launch left out of the instance's settings.
-pub fn warning_text(lang: Lang, w: LaunchWarning) -> &'static str {
-    t(
-        lang,
-        match w {
-            LaunchWarning::NestedGamescopeSkipped => Str::WarnNestedGamescope,
-            LaunchWarning::GamescopeMissing => Str::WarnGamescopeMissing,
-            LaunchWarning::OptionLeftOut => Str::WarnOptionLeftOut,
-            LaunchWarning::WrapperMissing => Str::WarnWrapperMissing,
-        },
-    )
+/// What the launch left out of the instance's settings. `None` for core's two gamescope warnings: the launcher
+/// starts no game under gamescope (`PlanOpts::no_gamescope`), so its starts never give them and nothing is said.
+pub fn warning_text(lang: Lang, w: LaunchWarning) -> Option<&'static str> {
+    let text = match w {
+        LaunchWarning::NestedGamescopeSkipped | LaunchWarning::GamescopeMissing => return None,
+        LaunchWarning::OptionLeftOut => Str::WarnOptionLeftOut,
+        LaunchWarning::WrapperMissing => Str::WarnWrapperMissing,
+    };
+    Some(t(lang, text))
 }
 
 /// Why a launch option was refused: a text with one `{}` for the refused item.
@@ -2334,6 +2337,24 @@ pub fn steam_headline(lang: Lang, outcome: &SteamOutcome) -> String {
         SteamOutcome::DesktopOnly => title(Str::SteamDesktopTitle),
         SteamOutcome::NoSteam => title(Str::SteamNotFoundTitle),
         SteamOutcome::ShutdownTimedOut => title(Str::SteamTimeoutTitle),
+        SteamOutcome::AccountUnknown => title(Str::SteamAccountUnknownTitle),
+    }
+}
+
+/// The first start's Steam offer: the account it adds to named when this device has several (`steam_target`, the
+/// name Steam shows; for the screen only).
+pub fn steam_offer_text(lang: Lang, account: Option<&str>) -> String {
+    match account {
+        Some(name) => fill(t(lang, Str::SteamOfferTextNamed), &[name]),
+        None => t(lang, Str::SteamOfferText).to_string(),
+    }
+}
+
+/// The Steam screen's first line, as [`steam_offer_text`].
+pub fn steam_intro(lang: Lang, account: Option<&str>) -> String {
+    match account {
+        Some(name) => fill(t(lang, Str::SteamIntroNamed), &[name]),
+        None => t(lang, Str::SteamIntro).to_string(),
     }
 }
 
@@ -2354,6 +2375,42 @@ pub fn added_to_steam(lang: Lang, accounts: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// An update's notes become one line a change: a paragraph is cut at its sentences' ends and nowhere else (not
+    /// inside `./install.sh`, a version, a path, after an abbreviation or a one-letter word), a list keeps its lines
+    /// and loses its marks, and no character of the text is lost.
+    #[test]
+    fn update_notes_are_cut_into_one_line_a_change() {
+        for notes in [
+            crate::ui::screens::settings::LONG_NOTES_PL,
+            crate::ui::screens::settings::LONG_NOTES_EN,
+        ] {
+            let lines = note_lines(notes);
+            assert_eq!(lines.len(), 13, "{lines:#?}");
+            assert_eq!(lines.join(" "), notes, "nothing lost");
+            assert!(lines[1].starts_with("Linux: ./install.sh"), "{}", lines[1]);
+            assert!(lines[12].contains("~/.local/share/playergency-launcher-test, Windows"));
+            assert!(lines.iter().all(|l| l.ends_with('.')), "{lines:#?}");
+        }
+        assert_eq!(note_lines("Nowe."), ["Nowe."]);
+        assert_eq!(note_lines(""), Vec::<String>::new());
+        assert_eq!(
+            note_lines(
+                "Wersja 1.0.0 jest gotowa. Np. Steam Deck działa, m.in. Pad A działa. 3 nowe paczki! „Graj” jest szybsze? Tak."
+            ),
+            [
+                "Wersja 1.0.0 jest gotowa.",
+                "Np. Steam Deck działa, m.in. Pad A działa.",
+                "3 nowe paczki!",
+                "„Graj” jest szybsze?",
+                "Tak.",
+            ]
+        );
+        assert_eq!(
+            note_lines("- First thing. Second thing.\n\n* Third\n• Fourth\nplain"),
+            ["First thing.", "Second thing.", "Third", "Fourth", "plain"]
+        );
+    }
+
     use super::*;
 
     const KINDS: [ErrorKind; 10] = [
@@ -2681,36 +2738,28 @@ mod tests {
 
     #[test]
     fn warnings_and_toasts() {
-        assert_eq!(
-            warning_text(Lang::Pl, LaunchWarning::GamescopeMissing),
-            "Bez programu gamescope ustawienia obrazu nie działają. Więcej: Ustawienia, Zaawansowane."
-        );
-        assert_eq!(
-            warning_text(Lang::En, LaunchWarning::GamescopeMissing),
-            "Without the gamescope program the screen settings do not work. More: Settings, Advanced."
-        );
-        assert_eq!(
-            warning_text(Lang::En, LaunchWarning::NestedGamescopeSkipped),
-            "In gaming mode Steam sets up the screen, so the screen settings from Advanced do not work."
-        );
-        // Plain words: nothing that says the game has started (the warning stands beside a
-        // tile that may say "Gra jest gotowa"). The program is named only where it is what
-        // is missing: "a program" told nobody what to install. In gaming mode Steam is the
-        // reason, and no program's name helps.
+        // Core's two gamescope warnings are never said: the launcher starts no game under gamescope.
         for lang in LANGS {
-            for warning in [
-                LaunchWarning::GamescopeMissing,
-                LaunchWarning::NestedGamescopeSkipped,
-            ] {
-                let text = warning_text(lang, warning).to_lowercase();
-                for word in ["uruchomiła", "started", "pominięto", "were skipped"] {
+            assert_eq!(warning_text(lang, LaunchWarning::GamescopeMissing), None);
+            assert_eq!(
+                warning_text(lang, LaunchWarning::NestedGamescopeSkipped),
+                None
+            );
+        }
+        // Plain words: nothing that says the game has started (the warning stands beside a
+        // tile that may say "Gra jest gotowa").
+        for lang in LANGS {
+            for warning in [LaunchWarning::OptionLeftOut, LaunchWarning::WrapperMissing] {
+                let text = warning_text(lang, warning).unwrap().to_lowercase();
+                for word in [
+                    "uruchomiła",
+                    "started",
+                    "pominięto",
+                    "were skipped",
+                    "gamescope",
+                ] {
                     assert!(!text.contains(word), "{word:?} in {text:?}");
                 }
-                assert_eq!(
-                    text.contains("gamescope"),
-                    warning == LaunchWarning::GamescopeMissing,
-                    "{text:?}"
-                );
             }
         }
         assert_eq!(logged_in_as(Lang::Pl, "Steve"), "Zalogowano jako Steve");
@@ -2765,6 +2814,39 @@ mod tests {
             "Added the launcher to Steam for 2\u{a0}accounts."
         );
         assert!(added_to_steam(Lang::Pl, 0).starts_with("Nie dodano"));
+    }
+
+    /// The Steam offer and the Steam screen name the account they add to when one is given (several accounts on the
+    /// device), and never speak of every account.
+    #[test]
+    fn the_steam_offer_names_the_account_it_adds_to() {
+        assert!(
+            steam_offer_text(Lang::Pl, Some("Blokowy Kuba"))
+                .contains("na koncie Steam „Blokowy Kuba” (zalogowanym ostatnio)")
+        );
+        assert!(
+            steam_offer_text(Lang::En, Some("Blokowy Kuba"))
+                .contains("on the Steam account “Blokowy Kuba” (signed in last)")
+        );
+        assert!(
+            steam_intro(Lang::Pl, Some("Ania_MC"))
+                .contains("na koncie Steam „Ania_MC” (zalogowanym ostatnio)")
+        );
+        assert!(
+            steam_intro(Lang::En, Some("Ania_MC"))
+                .contains("for the Steam account “Ania_MC” (signed in last)")
+        );
+        for lang in LANGS {
+            assert_eq!(steam_offer_text(lang, None), t(lang, Str::SteamOfferText));
+            assert_eq!(steam_intro(lang, None), t(lang, Str::SteamIntro));
+            for text in [steam_offer_text(lang, None), steam_intro(lang, None)] {
+                assert!(!text.contains("{}"), "{text}");
+                assert!(
+                    !text.contains("każdym") && !text.contains("every"),
+                    "{text}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -2914,15 +2996,6 @@ mod tests {
         ] {
             assert_eq!((t(Lang::Pl, s), t(Lang::En, s)), (pl, en));
         }
-        // The headings of the section that stands in place of the screen rows.
-        assert_eq!(
-            t(Lang::Pl, Str::GamescopeNotInstalled),
-            "Brakuje programu gamescope"
-        );
-        assert_eq!(
-            t(Lang::Pl, Str::GamescopeInGamingMode),
-            "W\u{a0}trybie gry obraz ustawia Steam"
-        );
         assert_eq!(
             heap_value(Lang::Pl, None, 8192),
             "Domyślnie\u{a0}(8192\u{a0}MB)"
@@ -2932,8 +3005,6 @@ mod tests {
             "Default\u{a0}(4096\u{a0}MB)"
         );
         assert_eq!(heap_value(Lang::Pl, Some(6144), 8192), "6144\u{a0}MB");
-        assert_eq!(resolution(1920, 1080), "1920\u{a0}×\u{a0}1080");
-        assert_eq!(hertz(60), "60\u{a0}Hz");
         assert_eq!(AUTHOR, "Bogusław Witek · bwitek.dev");
         assert_eq!(AUTHOR_URL, "https://bwitek.dev");
         // The author's line is the same in both languages, and the QR code's address has
@@ -3140,8 +3211,6 @@ mod tests {
         }
         texts.push(heap_value(lang, None, 8192));
         texts.push(heap_value(lang, Some(6144), 8192));
-        texts.push(resolution(1280, 800));
-        texts.push(hertz(144));
         texts.push(java_in_use(lang, "java-runtime-delta", 21));
         texts.push(AUTHOR.to_string());
         texts.push(game_summary("26.3", Some("0.20.1")));

@@ -27,6 +27,17 @@ pub const MUTED: u32 = 0xb9bccb;
 /// it is 3.34:1), never the focus colour (that is `BRAND_HI` with the `FOCUS` fill) and never
 /// a progress bar (that is `PROGRESS`).
 pub const BRAND: u32 = 0xef4444;
+/// The test build's logo mark (the ONLY visual difference between the two builds is the colour of
+/// the Playergency mark): a violet of the brand red's lightness (CIE L* 54.9 against the red's 55.0, hue 258°; 5.0:1
+/// on `BG` against the red's 5.1:1), so the mark keeps its weight and contrast. `scripts/make-test-art.sh` paints the
+/// test build's icons and Steam pictures in it.
+pub const TEST_MARK: u32 = 0x9368f8;
+/// The logo mark's colour in this build: `BRAND`, the test build's `TEST_MARK`.
+pub const LOGO_MARK: u32 = if crate::IDENTITY.is_test() {
+    TEST_MARK
+} else {
+    BRAND
+};
 /// Lighter brand red: the focus ring, and nothing that is not the focus.
 pub const BRAND_HI: u32 = 0xf36a6a;
 /// Something failed: the error mark. A hot vermilion, plainly not the pink coral of the
@@ -261,6 +272,17 @@ pub struct TextStyle {
     pub size: f32,
     pub line: f32,
     pub weight: FontWeight,
+}
+
+impl TextStyle {
+    /// The same step drawn `k` times its size (a picture or a keyboard shrunk to a window narrower than it is
+    /// drawn for: its words shrink with it, so nothing in it moves against anything else).
+    pub fn scaled(self, k: f32) -> TextStyle {
+        TextStyle {
+            size: self.size * k,
+            ..self
+        }
+    }
 }
 
 /// Hints, the footer, explanations under a setting. The smallest text there is.

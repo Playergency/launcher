@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "bettergrass",
+  "version": "1.8.8+fabric.26.3",
+  "name": "BetterGrassify",
+  "description": "First line of the description
+and a second one after a raw new line"
+}

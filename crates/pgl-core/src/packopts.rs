@@ -247,6 +247,14 @@ fn unreadable(what: &str) -> Error {
 }
 
 fn list(text: &[u8], key: &str) -> Result<Option<Vec<String>>> {
+    // A name in a legacy code page (an old game on Windows) would come back as U+FFFD and be written so, switching
+    // that pack off in the game: such a list is left as it is, as one that does not parse.
+    if (lines(text).into_iter().rev())
+        .find(|l| key_of(l, Style::Options) == Some(key.as_bytes()))
+        .is_some_and(|l| std::str::from_utf8(content(l)).is_err())
+    {
+        return Err(unreadable(key));
+    }
     match get(text, key, Style::Options) {
         None => Ok(None),
         Some(v) => serde_json::from_str(v.trim())
@@ -473,7 +481,23 @@ pub fn renamed(
             && let Some(i) = files.iter().position(|f| f == old)
         {
             files[i] = new.to_string();
-            write(&path, &text, &with_resource_packs(&text, era, &files)?)?;
+            // The new name first takes the old one's entry where it stands, so the reorder keeps it there, also
+            // where a built-in pack stands between it and the other files.
+            let entry = |f: &str| match era {
+                Era::Prefixed => format!("file/{f}"),
+                _ => f.to_string(),
+            };
+            let in_place = match (era, list(&text, "resourcePacks")) {
+                (Era::List | Era::Prefixed, Ok(Some(mut packs))) => {
+                    for p in packs.iter_mut().filter(|p| **p == entry(old)) {
+                        *p = entry(new);
+                    }
+                    let line = serde_json::to_string(&packs).unwrap_or_default();
+                    set(&text, &[("resourcePacks", &line)], Style::Options)
+                }
+                _ => text.clone(),
+            };
+            write(&path, &text, &with_resource_packs(&in_place, era, &files)?)?;
             wrote = true;
         }
     }

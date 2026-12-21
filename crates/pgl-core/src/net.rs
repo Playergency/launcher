@@ -231,11 +231,6 @@ impl Endpoints {
             ))
     }
 
-    /// CurseForge's API host: the API client follows no redirect anywhere else (it sends the key).
-    pub fn curseforge_api_hosts(&self) -> AllowedHosts {
-        AllowedHosts(host_key(&self.curseforge_api).into_iter().collect())
-    }
-
     /// The hosts a CurseForge file may be downloaded from (its `downloadUrl`), never a game-file host.
     pub fn curseforge_file_hosts(&self) -> AllowedHosts {
         AllowedHosts(host_key(&self.curseforge_files).into_iter().collect())

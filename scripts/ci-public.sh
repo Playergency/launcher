@@ -19,7 +19,9 @@ for s in "${steps[@]}"; do
     jars) mod/build.sh --check >/dev/null ;;
     fmt) cargo fmt --all --check ;;
     clippy) cargo clippy --workspace --all-targets --locked -- -D warnings ;;
-    test) cargo test --workspace --locked ;;
+    # One process per test (cargo-nextest, as scripts/check.sh): the GUI tests in one process climb past 20 GB
+    # (a stock GitHub runner has 16), each on its own stays small. nextest runs no doctests: cargo test --doc does.
+    test) cargo nextest run --workspace --locked --no-fail-fast --hide-progress-bar && cargo test --workspace --locked --doc ;;
     deny) cargo deny check ;;
     audit) cargo audit ;;
     notices) python3 -I scripts/third-party-notices --check ;;

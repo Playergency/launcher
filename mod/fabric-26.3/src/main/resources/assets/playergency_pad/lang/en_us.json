@@ -102,6 +102,8 @@
 	"playergency_pad.menu.hint.waypoint": "new waypoint",
 	"playergency_pad.menu.hint.waypoints": "waypoints",
 	"playergency_pad.menu.hint.close": "close",
+	"playergency_pad.menu.hint.cursor": "cursor",
+	"playergency_pad.menu.hint.tab": "tab",
 	"playergency_pad.menu.hint.teleport_edit": "teleport / edit",
 	"playergency_pad.menu.hint.play": "play",
 	"playergency_pad.menu.hint.join": "join",

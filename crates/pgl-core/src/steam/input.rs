@@ -18,7 +18,6 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::install::{InstallKind, SteamInstall, user_dirs};
 use super::shortcut::APP_NAME;
 
 /// Steam's "Gamepad with Gyro" template for the Deck's controller (the Deck's
@@ -51,9 +50,9 @@ enum Kv {
 }
 
 /// A token: quoted or not, its text, and its byte offset in the file.
-type Token = (bool, String, usize);
+pub(super) type Token = (bool, String, usize);
 
-fn tokens(text: &str) -> Result<Vec<Token>, String> {
+pub(super) fn tokens(text: &str) -> Result<Vec<Token>, String> {
     // Braces come as unquoted "{" / "}". `//` comments are skipped: the file is never re-serialised, only an
     // insertion is made, so comments and escapes stay byte for byte. A BOM is refused (not whitespace).
     let mut out = Vec::new();
@@ -272,18 +271,14 @@ pub fn apply_user(user_dir: &Path) -> Result<Outcome, String> {
     Ok(Outcome::Written(path))
 }
 
-/// Every account of every native install (Flatpak skipped, as for the shortcut), only on a Steam Deck: the file is
-/// the Deck controller's (`controller_neptune`), so a desktop Steam is left alone.
-pub fn apply(installs: &[SteamInstall], steam_deck: bool) -> Vec<Result<Outcome, String>> {
+/// The account folders `accounts` (the account „Dodaj do Steam” wrote our entry to, `loginusers::targets`, and any
+/// whose old entry of ours was just renamed – never every account: the others may be other people's), only on a
+/// Steam Deck: the file is the Deck controller's (`controller_neptune`), so a desktop Steam is left alone.
+pub fn apply(accounts: &[PathBuf], steam_deck: bool) -> Vec<Result<Outcome, String>> {
     if !steam_deck {
         return Vec::new();
     }
-    installs
-        .iter()
-        .filter(|i| i.kind == InstallKind::Native)
-        .flat_map(user_dirs)
-        .map(|u| apply_user(&u))
-        .collect()
+    accounts.iter().map(|u| apply_user(u)).collect()
 }
 
 #[cfg(test)]
@@ -307,7 +302,8 @@ mod tests {
 
     #[test]
     fn our_old_gamepad_entry_moves_to_the_gyro_template_and_a_players_choice_stays() {
-        let old = "\"controller_config\"\n{\n\t\"moonlight\"\n\t{\n\t\t\"template\"\t\t\"controller_neptune_gamepad_fps.vdf\"\n\t}\n\t\"playergency launcher\"\n\t{\n\t\t\"template\"\t\t\"controller_neptune_gamepad_joystick.vdf\"\n\t}\n}\n";
+        let old = "\"controller_config\"\n{\n\t\"moonlight\"\n\t{\n\t\t\"template\"\t\t\"controller_neptune_gamepad_fps.vdf\"\n\t}\n\t\"playergency launcher\"\n\t{\n\t\t\"template\"\t\t\"controller_neptune_gamepad_joystick.vdf\"\n\t}\n}\n".replace("playergency launcher", &APP_NAME.to_lowercase());
+        let old = old.as_str();
         let out = with_gamepad_layout(Some(old), APP_NAME)
             .unwrap()
             .expect("moved");
@@ -340,7 +336,7 @@ mod tests {
         let c = entries(&out);
         assert_eq!(
             c.iter().map(key).collect::<Vec<_>>(),
-            ["12120", "moonlight", "playergency launcher"],
+            ["12120", "moonlight", APP_NAME.to_lowercase().as_str()],
             "the other entries stay, ours last"
         );
         let Kv::Block(_, ours, _) = &c[2] else {
@@ -351,7 +347,10 @@ mod tests {
         let at = DECK.rfind('}').unwrap();
         assert_eq!(&out[..at], &DECK[..at]);
         assert!(
-            out.contains("\n\t\"playergency launcher\"\n\t{\n\t\t\"template\"\t\t\""),
+            out.contains(&format!(
+                "\n\t\"{}\"\n\t{{\n\t\t\"template\"\t\t\"",
+                APP_NAME.to_lowercase()
+            )),
             "{out}"
         );
         // The same file again: our entry is there, nothing to write.
@@ -379,11 +378,17 @@ mod tests {
 
     #[test]
     fn a_players_own_choice_is_kept_and_a_missing_file_is_created() {
-        let mine = "\"controller_config\" { \"Playergency Launcher\" { \"template\" \"controller_neptune_gamepad+mouse.vdf\" } }";
+        let mine = format!(
+            "\"controller_config\" {{ \"{APP_NAME}\" {{ \"template\" \"controller_neptune_gamepad+mouse.vdf\" }} }}"
+        );
+        let mine = mine.as_str();
         assert_eq!(with_gamepad_layout(Some(mine), APP_NAME).unwrap(), None);
         let new = with_gamepad_layout(None, APP_NAME).unwrap().unwrap();
         assert!(
-            new.starts_with("\"controller_config\"\n{\n\t\"playergency launcher\"\n"),
+            new.starts_with(&format!(
+                "\"controller_config\"\n{{\n\t\"{}\"\n",
+                APP_NAME.to_lowercase()
+            )),
             "{new}"
         );
         assert_eq!(entries(&new).len(), 1);
@@ -423,13 +428,19 @@ mod tests {
     }
 
     #[test]
-    fn a_desktop_steam_is_left_alone() {
+    fn a_desktop_steam_is_left_alone_and_a_deck_writes_only_the_accounts_given() {
         let d = tempfile::tempdir().unwrap();
-        let installs = [SteamInstall {
-            root: d.path().to_path_buf(),
-            kind: InstallKind::Native,
-        }];
-        assert!(apply(&installs, false).is_empty());
+        let user = d.path().join("userdata/124053084");
+        fs::create_dir_all(&user).unwrap();
+        assert!(apply(std::slice::from_ref(&user), false).is_empty());
+        assert!(!configset_path(&user).unwrap().exists());
+        // On a Deck only the accounts given get the layout.
+        let other = d.path().join("userdata/26732771");
+        fs::create_dir_all(&other).unwrap();
+        let done = apply(std::slice::from_ref(&user), true);
+        assert!(matches!(done.as_slice(), [Ok(Outcome::Written(_))]));
+        assert!(configset_path(&user).unwrap().exists());
+        assert!(!configset_path(&other).unwrap().parent().unwrap().exists());
     }
 
     #[cfg(unix)]

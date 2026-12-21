@@ -318,11 +318,6 @@ impl Downloader {
         self
     }
 
-    pub fn with_concurrency(mut self, n: usize) -> Self {
-        self.concurrency = n.max(1);
-        self
-    }
-
     /// Downloads one file unless a valid copy is already in place.
     pub async fn fetch(&self, d: &Download) -> Result<()> {
         self.fetch_inner(d).await.map(|_| ())

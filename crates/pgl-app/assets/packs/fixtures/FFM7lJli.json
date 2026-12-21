@@ -5,9 +5,9 @@
       "shedaniel"
     ],
     "contact": {
-      "homepage": "https://minecraft.curseforge.com/projects/cloth-config",
-      "issues": "https://github.com/shedaniel/ClothConfig/issues",
-      "sources": "https://github.com/shedaniel/ClothConfig"
+      "homepage": "https://modrinth.com/mod/cloth-config",
+      "issues": "https://github.com/shedaniel/cloth-config/issues",
+      "sources": "https://github.com/shedaniel/cloth-config"
     },
     "custom": {
       "catalogue": {
@@ -45,7 +45,7 @@
       "cloth-config2"
     ],
     "schemaVersion": 1,
-    "version": "26.4.162"
+    "version": "26.4.173"
   },
   "nested": {
     "META-INF/jars/basic-math-0.6.1.jar": {

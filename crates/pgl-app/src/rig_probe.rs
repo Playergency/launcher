@@ -477,6 +477,7 @@ pub fn modal_name(modal: &Modal) -> &'static str {
         Modal::Mods(_) => "Mods",
         Modal::ConfirmStopGame => "ConfirmStopGame",
         Modal::Info(_) => "Info",
+        Modal::Qr(_) => "Qr",
         Modal::Library(_) => "Library",
         Modal::Card(_) => "Card",
         Modal::VersionPick => "VersionPick",
@@ -505,6 +506,7 @@ pub fn steam_name(view: &SteamView) -> &'static str {
             SteamOutcome::DesktopOnly => "desktop-only",
             SteamOutcome::NoSteam => "no-steam",
             SteamOutcome::ShutdownTimedOut => "timed-out",
+            SteamOutcome::AccountUnknown => "account-unknown",
         },
     }
 }
@@ -576,7 +578,8 @@ pub struct Walked {
 
 #[cfg(test)]
 mod tests {
-    /// A pad path from Home ends where the launcher took it: nowhere (Home, the tile), Ustawienia, a wrong word.
+    /// A pad path from Home ends where the launcher took it: nowhere (Home, the tile), Konto, Ustawienia, a wrong
+    /// word.
     #[test]
     fn walk_follows_a_pad_path_from_home() {
         let home = walk("ready", &[]).unwrap();
@@ -585,7 +588,9 @@ mod tests {
             ("Home", "java#0")
         );
         assert_eq!((home.modal, home.hero), (None, Some("play")));
-        let settings = walk("ready", &["down", "accept"]).unwrap();
+        let account = walk("ready", &["down", "accept"]).unwrap();
+        assert_eq!(account.screen, "Account");
+        let settings = walk("ready", &["down", "right", "accept"]).unwrap();
         assert_eq!(settings.screen, "Settings");
         assert_eq!(settings.focus, "open-account#0");
         assert!(walk("ready", &["jump"]).is_err());

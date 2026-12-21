@@ -4,10 +4,11 @@
       "FabricMC"
     ],
     "contact": {
+      "discord": "https://discord.fabricmc.net",
       "homepage": "https://fabricmc.net",
       "irc": "irc://irc.esper.net:6667/fabric",
-      "issues": "https://github.com/FabricMC/fabric/issues",
-      "sources": "https://github.com/FabricMC/fabric"
+      "issues": "https://github.com/FabricMC/fabric-api/issues",
+      "sources": "https://github.com/FabricMC/fabric-api"
     },
     "depends": {
       "fabricloader": ">=0.20.0",
@@ -20,158 +21,159 @@
     "id": "fabric-api",
     "jars": [
       {
-        "file": "META-INF/jars/fabric-advancement-api-v1-1.0.11+766e951b72.jar"
+        "file": "META-INF/jars/fabric-advancement-api-v1-1.0.12+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-api-base-2.1.2+59cb0b3b72.jar"
+        "file": "META-INF/jars/fabric-api-base-2.2.0+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-api-lookup-api-v1-2.0.31+24b2efa972.jar"
+        "file": "META-INF/jars/fabric-api-lookup-api-v1-2.0.32+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-biome-api-v1-20.2.8+2519ef3672.jar"
+        "file": "META-INF/jars/fabric-biome-api-v1-20.2.11+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-block-api-v1-3.2.0+766e951b72.jar"
+        "file": "META-INF/jars/fabric-block-api-v1-3.2.1+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-block-getter-api-v2-2.0.15+42ae23a172.jar"
+        "file": "META-INF/jars/fabric-block-getter-api-v2-2.0.16+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-command-api-v2-4.0.4+0d7d78ed72.jar"
+        "file": "META-INF/jars/fabric-command-api-v2-4.0.6+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-content-registries-v0-16.0.1+10acde1b72.jar"
+        "file": "META-INF/jars/fabric-content-registries-v0-16.0.3+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-convention-tags-v2-4.12.4+f30078ad72.jar"
+        "file": "META-INF/jars/fabric-convention-tags-v2-4.12.6+a5185b5eed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-crash-report-info-v1-1.0.11+24b2efa972.jar"
+        "file": "META-INF/jars/fabric-crash-report-info-v1-1.0.12+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-creative-tab-api-v1-5.0.32+766e951b72.jar"
+        "file": "META-INF/jars/fabric-creative-tab-api-v1-5.0.33+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-data-attachment-api-v1-2.2.52+69b0445972.jar"
+        "file": "META-INF/jars/fabric-data-attachment-api-v1-2.2.55+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-data-generation-api-v1-28.0.14+a287670172.jar"
+        "file": "META-INF/jars/fabric-data-generation-api-v1-28.0.17+a5185b5eed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-debug-api-v1-1.0.12+dc58e40672.jar"
+        "file": "META-INF/jars/fabric-debug-api-v1-1.0.13+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-dimensions-v1-5.1.29+766e951b72.jar"
+        "file": "META-INF/jars/fabric-dimensions-v1-5.1.30+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-entity-events-v1-6.0.11+766e951b72.jar"
+        "file": "META-INF/jars/fabric-entity-events-v1-6.0.12+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-events-interaction-v0-5.3.22+766e951b72.jar"
+        "file": "META-INF/jars/fabric-events-interaction-v0-5.3.24+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-game-rule-api-v1-5.0.4+a287670172.jar"
+        "file": "META-INF/jars/fabric-game-rule-api-v1-5.0.5+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-item-api-v1-15.0.6+766e951b72.jar"
+        "file": "META-INF/jars/fabric-item-api-v1-15.0.7+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-key-mapping-api-v1-2.1.4+4382210272.jar"
+        "file": "META-INF/jars/fabric-key-mapping-api-v1-2.1.5+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-lifecycle-events-v1-4.1.15+766e951b72.jar"
+        "file": "META-INF/jars/fabric-lifecycle-events-v1-4.1.16+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-loot-api-v3-4.0.19+766e951b72.jar"
+        "file": "META-INF/jars/fabric-loot-api-v3-4.0.20+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-menu-api-v1-2.0.47+a287670172.jar"
+        "file": "META-INF/jars/fabric-menu-api-v1-2.0.50+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-message-api-v1-7.1.4+766e951b72.jar"
+        "file": "META-INF/jars/fabric-message-api-v1-7.1.5+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-mod-protocol-api-v1-1.0.5+7459749272.jar"
+        "file": "META-INF/jars/fabric-mod-protocol-api-v1-1.0.7+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-model-loading-api-v1-8.1.3+676b821d72.jar"
+        "file": "META-INF/jars/fabric-model-loading-api-v1-8.1.6+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-networking-api-v1-6.4.9+baf6b6fc72.jar"
+        "file": "META-INF/jars/fabric-networking-api-v1-6.4.11+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-object-builder-api-v1-25.0.17+766e951b72.jar"
+        "file": "META-INF/jars/fabric-object-builder-api-v1-25.0.20+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-particles-v1-5.0.41+766e951b72.jar"
+        "file": "META-INF/jars/fabric-particles-v1-5.0.43+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-permission-api-v1-2.0.6+25a25de172.jar"
+        "file": "META-INF/jars/fabric-permission-api-v1-2.0.7+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-recipe-api-v1-10.0.24+766e951b72.jar"
+        "file": "META-INF/jars/fabric-recipe-api-v1-10.0.26+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-registry-sync-v0-8.1.13+e21f894972.jar"
+        "file": "META-INF/jars/fabric-registry-sync-v0-8.1.16+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-renderer-api-v1-18.0.2+8eb8180072.jar"
+        "file": "META-INF/jars/fabric-renderer-api-v1-18.0.5+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-renderer-indigo-10.0.2+7677376772.jar"
+        "file": "META-INF/jars/fabric-renderer-indigo-10.0.5+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-rendering-fluids-v1-7.0.2+9745379772.jar"
+        "file": "META-INF/jars/fabric-rendering-fluids-v1-7.0.3+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-rendering-v1-30.0.3+766e951b72.jar"
+        "file": "META-INF/jars/fabric-rendering-v1-30.0.4+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-resource-conditions-api-v1-7.0.3+a287670172.jar"
+        "file": "META-INF/jars/fabric-resource-conditions-api-v1-7.0.4+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-resource-loader-v0-3.3.36+4fc5413f72.jar"
+        "file": "META-INF/jars/fabric-resource-loader-v0-3.3.37+4fc5413fed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-resource-loader-v1-3.1.8+3a27814372.jar"
+        "file": "META-INF/jars/fabric-resource-loader-v1-3.1.9+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-screen-api-v1-6.0.8+766e951b72.jar"
+        "file": "META-INF/jars/fabric-screen-api-v1-6.0.9+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-serialization-api-v1-2.0.13+c31dc04672.jar"
+        "file": "META-INF/jars/fabric-serialization-api-v1-2.0.14+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-sound-api-v1-2.0.11+24b2efa972.jar"
+        "file": "META-INF/jars/fabric-sound-api-v1-2.0.12+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-tag-api-v1-2.1.20+24b2efa972.jar"
+        "file": "META-INF/jars/fabric-tag-api-v1-2.1.21+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-transfer-api-v1-8.0.40+e9f5732772.jar"
+        "file": "META-INF/jars/fabric-transfer-api-v1-8.0.41+d014d2f6ed.jar"
       },
       {
-        "file": "META-INF/jars/fabric-transitive-access-wideners-v1-9.0.8+fae1020b72.jar"
+        "file": "META-INF/jars/fabric-transitive-access-wideners-v1-9.0.9+d014d2f6ed.jar"
       }
     ],
     "license": "Apache-2.0",
     "name": "Fabric API",
     "schemaVersion": 1,
-    "version": "0.169.3+26.4"
+    "version": "0.170.0+26.4.1"
   },
   "nested": {
-    "META-INF/jars/fabric-advancement-api-v1-1.0.11+766e951b72.jar": {
+    "META-INF/jars/fabric-advancement-api-v1-1.0.12+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-advancement-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -191,19 +193,20 @@
         ],
         "name": "Fabric Advancement API (v1)",
         "schemaVersion": 1,
-        "version": "1.0.11+766e951b72"
+        "version": "1.0.12+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-api-base-2.1.2+59cb0b3b72.jar": {
+    "META-INF/jars/fabric-api-base-2.2.0+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -218,19 +221,20 @@
         "license": "Apache-2.0",
         "name": "Fabric API Base",
         "schemaVersion": 1,
-        "version": "2.1.2+59cb0b3b72"
+        "version": "2.2.0+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-api-lookup-api-v1-2.0.31+24b2efa972.jar": {
+    "META-INF/jars/fabric-api-lookup-api-v1-2.0.32+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -255,20 +259,21 @@
         ],
         "name": "Fabric API Lookup API (v1)",
         "schemaVersion": 1,
-        "version": "2.0.31+24b2efa972"
+        "version": "2.0.32+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-biome-api-v1-20.2.8+2519ef3672.jar": {
+    "META-INF/jars/fabric-biome-api-v1-20.2.11+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-biome-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -293,20 +298,21 @@
         ],
         "name": "Fabric Biome API (v1)",
         "schemaVersion": 1,
-        "version": "20.2.8+2519ef3672"
+        "version": "20.2.11+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-block-api-v1-3.2.0+766e951b72.jar": {
+    "META-INF/jars/fabric-block-api-v1-3.2.1+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-block-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -329,20 +335,21 @@
         ],
         "name": "Fabric Block API (v1)",
         "schemaVersion": 1,
-        "version": "3.2.0+766e951b72"
+        "version": "3.2.1+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-block-getter-api-v2-2.0.15+42ae23a172.jar": {
+    "META-INF/jars/fabric-block-getter-api-v2-2.0.16+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-block-getter-api-v2.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -364,20 +371,21 @@
         ],
         "name": "Fabric BlockGetter API (v2)",
         "schemaVersion": 1,
-        "version": "2.0.15+42ae23a172"
+        "version": "2.0.16+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-command-api-v2-4.0.4+0d7d78ed72.jar": {
+    "META-INF/jars/fabric-command-api-v2-4.0.6+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-command-api-v2.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -401,19 +409,20 @@
         ],
         "name": "Fabric Command API (v2)",
         "schemaVersion": 1,
-        "version": "4.0.4+0d7d78ed72"
+        "version": "4.0.6+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-content-registries-v0-16.0.1+10acde1b72.jar": {
+    "META-INF/jars/fabric-content-registries-v0-16.0.3+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable",
@@ -436,20 +445,21 @@
         ],
         "name": "Fabric Content Registries (v0)",
         "schemaVersion": 1,
-        "version": "16.0.1+10acde1b72"
+        "version": "16.0.3+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-convention-tags-v2-4.12.4+f30078ad72.jar": {
+    "META-INF/jars/fabric-convention-tags-v2-4.12.6+a5185b5eed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-convention-tags-v2.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -474,19 +484,20 @@
         ],
         "name": "Fabric Convention Tags (v2)",
         "schemaVersion": 1,
-        "version": "4.12.4+f30078ad72"
+        "version": "4.12.6+a5185b5eed"
       }
     },
-    "META-INF/jars/fabric-crash-report-info-v1-1.0.11+24b2efa972.jar": {
+    "META-INF/jars/fabric-crash-report-info-v1-1.0.12+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -504,20 +515,21 @@
         ],
         "name": "Fabric Crash Report Info (v1)",
         "schemaVersion": 1,
-        "version": "1.0.11+24b2efa972"
+        "version": "1.0.12+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-creative-tab-api-v1-5.0.32+766e951b72.jar": {
+    "META-INF/jars/fabric-creative-tab-api-v1-5.0.33+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-creative-tab-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -541,20 +553,21 @@
         ],
         "name": "Fabric Creative Tab API (v1)",
         "schemaVersion": 1,
-        "version": "5.0.32+766e951b72"
+        "version": "5.0.33+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-data-attachment-api-v1-2.2.52+69b0445972.jar": {
+    "META-INF/jars/fabric-data-attachment-api-v1-2.2.55+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-data-attachment-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -588,20 +601,21 @@
         ],
         "name": "Fabric Data Attachment API (v1)",
         "schemaVersion": 1,
-        "version": "2.2.52+69b0445972"
+        "version": "2.2.55+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-data-generation-api-v1-28.0.14+a287670172.jar": {
+    "META-INF/jars/fabric-data-generation-api-v1-28.0.17+a5185b5eed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-data-generation-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -628,20 +642,21 @@
         ],
         "name": "Fabric Data Generation API (v1)",
         "schemaVersion": 1,
-        "version": "28.0.14+a287670172"
+        "version": "28.0.17+a5185b5eed"
       }
     },
-    "META-INF/jars/fabric-debug-api-v1-1.0.12+dc58e40672.jar": {
+    "META-INF/jars/fabric-debug-api-v1-1.0.13+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-debug-api-v1.accesswidener",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -665,19 +680,20 @@
         ],
         "name": "Fabric Debug API (v1)",
         "schemaVersion": 1,
-        "version": "1.0.12+dc58e40672"
+        "version": "1.0.13+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-dimensions-v1-5.1.29+766e951b72.jar": {
+    "META-INF/jars/fabric-dimensions-v1-5.1.30+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -701,20 +717,21 @@
         ],
         "name": "Fabric Dimensions API (v1)",
         "schemaVersion": 1,
-        "version": "5.1.29+766e951b72"
+        "version": "5.1.30+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-entity-events-v1-6.0.11+766e951b72.jar": {
+    "META-INF/jars/fabric-entity-events-v1-6.0.12+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-entity-events-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -732,19 +749,20 @@
         ],
         "name": "Fabric Entity Events (v1)",
         "schemaVersion": 1,
-        "version": "6.0.11+766e951b72"
+        "version": "6.0.12+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-events-interaction-v0-5.3.22+766e951b72.jar": {
+    "META-INF/jars/fabric-events-interaction-v0-5.3.24+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -774,20 +792,21 @@
         ],
         "name": "Fabric Events Interaction (v0)",
         "schemaVersion": 1,
-        "version": "5.3.22+766e951b72"
+        "version": "5.3.24+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-game-rule-api-v1-5.0.4+a287670172.jar": {
+    "META-INF/jars/fabric-game-rule-api-v1-5.0.5+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-game-rule-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -809,20 +828,21 @@
         ],
         "name": "Fabric Game Rule API (v1)",
         "schemaVersion": 1,
-        "version": "5.0.4+a287670172"
+        "version": "5.0.5+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-item-api-v1-15.0.6+766e951b72.jar": {
+    "META-INF/jars/fabric-item-api-v1-15.0.7+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-item-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -846,20 +866,21 @@
         ],
         "name": "Fabric Item API (v1)",
         "schemaVersion": 1,
-        "version": "15.0.6+766e951b72"
+        "version": "15.0.7+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-key-mapping-api-v1-2.1.4+4382210272.jar": {
+    "META-INF/jars/fabric-key-mapping-api-v1-2.1.5+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-key-mapping-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -884,20 +905,21 @@
         ],
         "name": "Fabric Key Mapping API (v1)",
         "schemaVersion": 1,
-        "version": "2.1.4+4382210272"
+        "version": "2.1.5+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-lifecycle-events-v1-4.1.15+766e951b72.jar": {
+    "META-INF/jars/fabric-lifecycle-events-v1-4.1.16+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-lifecycle-events-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -928,20 +950,21 @@
         ],
         "name": "Fabric Lifecycle Events (v1)",
         "schemaVersion": 1,
-        "version": "4.1.15+766e951b72"
+        "version": "4.1.16+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-loot-api-v3-4.0.19+766e951b72.jar": {
+    "META-INF/jars/fabric-loot-api-v3-4.0.20+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-loot-api-v3.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -961,20 +984,21 @@
         ],
         "name": "Fabric Loot API (v3)",
         "schemaVersion": 1,
-        "version": "4.0.19+766e951b72"
+        "version": "4.0.20+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-menu-api-v1-2.0.47+a287670172.jar": {
+    "META-INF/jars/fabric-menu-api-v1-2.0.50+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-menu-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1002,19 +1026,20 @@
         ],
         "name": "Fabric Menu API (v1)",
         "schemaVersion": 1,
-        "version": "2.0.47+a287670172"
+        "version": "2.0.50+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-message-api-v1-7.1.4+766e951b72.jar": {
+    "META-INF/jars/fabric-message-api-v1-7.1.5+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1037,15 +1062,16 @@
         ],
         "name": "Fabric Message API (v1)",
         "schemaVersion": 1,
-        "version": "7.1.4+766e951b72"
+        "version": "7.1.5+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-mod-protocol-api-v1-1.0.5+7459749272.jar": {
+    "META-INF/jars/fabric-mod-protocol-api-v1-1.0.7+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
           "issues": "https://github.com/FabricMC/fabric-api/issues",
@@ -1081,20 +1107,21 @@
         ],
         "name": "Fabric Mod Protocol API (v1)",
         "schemaVersion": 1,
-        "version": "1.0.5+7459749272"
+        "version": "1.0.7+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-model-loading-api-v1-8.1.3+676b821d72.jar": {
+    "META-INF/jars/fabric-model-loading-api-v1-8.1.6+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-model-loading-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1122,20 +1149,21 @@
         ],
         "name": "Fabric Model Loading API (v1)",
         "schemaVersion": 1,
-        "version": "8.1.3+676b821d72"
+        "version": "8.1.6+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-networking-api-v1-6.4.9+baf6b6fc72.jar": {
+    "META-INF/jars/fabric-networking-api-v1-6.4.11+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-networking-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1167,20 +1195,21 @@
         ],
         "name": "Fabric Networking API (v1)",
         "schemaVersion": 1,
-        "version": "6.4.9+baf6b6fc72"
+        "version": "6.4.11+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-object-builder-api-v1-25.0.17+766e951b72.jar": {
+    "META-INF/jars/fabric-object-builder-api-v1-25.0.20+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-object-builder-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1205,20 +1234,21 @@
         ],
         "name": "Fabric Object Builder API (v1)",
         "schemaVersion": 1,
-        "version": "25.0.17+766e951b72"
+        "version": "25.0.20+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-particles-v1-5.0.41+766e951b72.jar": {
+    "META-INF/jars/fabric-particles-v1-5.0.43+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-particles-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1249,20 +1279,21 @@
         ],
         "name": "Fabric Particles (v1)",
         "schemaVersion": 1,
-        "version": "5.0.41+766e951b72"
+        "version": "5.0.43+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-permission-api-v1-2.0.6+25a25de172.jar": {
+    "META-INF/jars/fabric-permission-api-v1-2.0.7+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-permission-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1285,20 +1316,21 @@
         ],
         "name": "Fabric Permission API (v1)",
         "schemaVersion": 1,
-        "version": "2.0.6+25a25de172"
+        "version": "2.0.7+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-recipe-api-v1-10.0.24+766e951b72.jar": {
+    "META-INF/jars/fabric-recipe-api-v1-10.0.26+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-recipe-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1333,20 +1365,21 @@
         ],
         "name": "Fabric Recipe API (v1)",
         "schemaVersion": 1,
-        "version": "10.0.24+766e951b72"
+        "version": "10.0.26+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-registry-sync-v0-8.1.13+e21f894972.jar": {
+    "META-INF/jars/fabric-registry-sync-v0-8.1.16+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-registry-sync-v0.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1378,20 +1411,21 @@
         ],
         "name": "Fabric Registry Sync (v0)",
         "schemaVersion": 1,
-        "version": "8.1.13+e21f894972"
+        "version": "8.1.16+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-renderer-api-v1-18.0.2+8eb8180072.jar": {
+    "META-INF/jars/fabric-renderer-api-v1-18.0.5+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-renderer-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1422,20 +1456,21 @@
         "suggests": {
           "fabric-particles-v1": "*"
         },
-        "version": "18.0.2+8eb8180072"
+        "version": "18.0.5+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-renderer-indigo-10.0.2+7677376772.jar": {
+    "META-INF/jars/fabric-renderer-indigo-10.0.5+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-renderer-indigo.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1461,20 +1496,21 @@
         ],
         "name": "Fabric Renderer - Indigo",
         "schemaVersion": 1,
-        "version": "10.0.2+7677376772"
+        "version": "10.0.5+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-rendering-fluids-v1-7.0.2+9745379772.jar": {
+    "META-INF/jars/fabric-rendering-fluids-v1-7.0.3+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-rendering-fluids-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1495,20 +1531,21 @@
         ],
         "name": "Fabric Rendering Fluids (v1)",
         "schemaVersion": 1,
-        "version": "7.0.2+9745379772"
+        "version": "7.0.3+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-rendering-v1-30.0.3+766e951b72.jar": {
+    "META-INF/jars/fabric-rendering-v1-30.0.4+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-rendering-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1533,20 +1570,21 @@
         ],
         "name": "Fabric Rendering (v1)",
         "schemaVersion": 1,
-        "version": "30.0.3+766e951b72"
+        "version": "30.0.4+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-resource-conditions-api-v1-7.0.3+a287670172.jar": {
+    "META-INF/jars/fabric-resource-conditions-api-v1-7.0.4+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-resource-conditions-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1569,19 +1607,20 @@
         ],
         "name": "Fabric Resource Conditions API (v1)",
         "schemaVersion": 1,
-        "version": "7.0.3+a287670172"
+        "version": "7.0.4+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-resource-loader-v0-3.3.36+4fc5413f72.jar": {
+    "META-INF/jars/fabric-resource-loader-v0-3.3.37+4fc5413fed.jar": {
       "fabric.mod.json": {
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "deprecated"
@@ -1597,20 +1636,21 @@
         "license": "Apache-2.0",
         "name": "Fabric Resource Loader (v0)",
         "schemaVersion": 1,
-        "version": "3.3.36+4fc5413f72"
+        "version": "3.3.37+4fc5413fed"
       }
     },
-    "META-INF/jars/fabric-resource-loader-v1-3.1.8+3a27814372.jar": {
+    "META-INF/jars/fabric-resource-loader-v1-3.1.9+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-resource-loader-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1632,19 +1672,20 @@
         ],
         "name": "Fabric Resource Loader (v1)",
         "schemaVersion": 1,
-        "version": "3.1.8+3a27814372"
+        "version": "3.1.9+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-screen-api-v1-6.0.8+766e951b72.jar": {
+    "META-INF/jars/fabric-screen-api-v1-6.0.9+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1663,20 +1704,21 @@
         ],
         "name": "Fabric Screen API (v1)",
         "schemaVersion": 1,
-        "version": "6.0.8+766e951b72"
+        "version": "6.0.9+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-serialization-api-v1-2.0.13+c31dc04672.jar": {
+    "META-INF/jars/fabric-serialization-api-v1-2.0.14+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-serialization-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1694,20 +1736,21 @@
         ],
         "name": "Fabric Serialization API (v1)",
         "schemaVersion": 1,
-        "version": "2.0.13+c31dc04672"
+        "version": "2.0.14+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-sound-api-v1-2.0.11+24b2efa972.jar": {
+    "META-INF/jars/fabric-sound-api-v1-2.0.12+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-sound-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1729,20 +1772,21 @@
         ],
         "name": "Fabric Sound API (v1)",
         "schemaVersion": 1,
-        "version": "2.0.11+24b2efa972"
+        "version": "2.0.12+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-tag-api-v1-2.1.20+24b2efa972.jar": {
+    "META-INF/jars/fabric-tag-api-v1-2.1.21+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-tag-api-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1770,19 +1814,20 @@
           "fabric-client-tags-api-v1"
         ],
         "schemaVersion": 1,
-        "version": "2.1.20+24b2efa972"
+        "version": "2.1.21+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-transfer-api-v1-8.0.40+e9f5732772.jar": {
+    "META-INF/jars/fabric-transfer-api-v1-8.0.41+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1807,20 +1852,21 @@
         ],
         "name": "Fabric Transfer API (v1)",
         "schemaVersion": 1,
-        "version": "8.0.40+e9f5732772"
+        "version": "8.0.41+d014d2f6ed"
       }
     },
-    "META-INF/jars/fabric-transitive-access-wideners-v1-9.0.8+fae1020b72.jar": {
+    "META-INF/jars/fabric-transitive-access-wideners-v1-9.0.9+d014d2f6ed.jar": {
       "fabric.mod.json": {
         "accessWidener": "fabric-transitive-access-wideners-v1.classtweaker",
         "authors": [
           "FabricMC"
         ],
         "contact": {
+          "discord": "https://discord.fabricmc.net",
           "homepage": "https://fabricmc.net",
           "irc": "irc://irc.esper.net:6667/fabric",
-          "issues": "https://github.com/FabricMC/fabric/issues",
-          "sources": "https://github.com/FabricMC/fabric"
+          "issues": "https://github.com/FabricMC/fabric-api/issues",
+          "sources": "https://github.com/FabricMC/fabric-api"
         },
         "custom": {
           "fabric-api:module-lifecycle": "stable"
@@ -1835,7 +1881,7 @@
         "license": "Apache-2.0",
         "name": "Fabric Transitive Access Wideners (v1)",
         "schemaVersion": 1,
-        "version": "9.0.8+fae1020b72"
+        "version": "9.0.9+d014d2f6ed"
       }
     }
   }

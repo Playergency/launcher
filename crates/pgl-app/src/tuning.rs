@@ -1,15 +1,15 @@
 //! The tuning options of Zaawansowane as plain rules, free of GPUI: which values each option
 //! offers on this machine, what one step left or right does, what its default is.
 //!
-//! The screen edits a [`Tuning`]: the four parts of the instance's settings a player may tune
-//! here (memory, JVM arguments, GameMode, gamescope). The name and the versions are not in it:
+//! The screen edits a [`Tuning`]: the parts of the instance's settings a player may tune
+//! here (memory, JVM arguments, GameMode). The name and the versions are not in it:
 //! they come from what the backend last reported. (That report can be older than the file,
 //! while the versions' reset runs; the backend therefore writes the stored versions on every
 //! save, never the ones a save brings.) A stored value that is not on an option's list (set by hand or with the CLI)
 //! is shown as it is and is not "changed" by opening the screen; a step from it goes to the
 //! nearest value of the list in that direction.
 
-use pgl_core::instance::{HEAP_MB, UPSCALE_FILTERS};
+use pgl_core::instance::HEAP_MB;
 use pgl_core::{GameModePref, GamescopeOpts, HostInfo, InstanceConfig};
 
 /// The memory stepper moves in steps of this many MB.
@@ -18,19 +18,11 @@ pub const HEAP_STEP_MB: u32 = 512;
 pub const HEAP_MIN_MB: u32 = 2048;
 /// What is left for the system when the game takes the most the stepper offers.
 pub const HEAP_RESERVE_MB: u64 = 2048;
-/// gamescope's output sizes on offer.
-pub const RESOLUTIONS: [(u32, u32); 4] = [(1280, 800), (1920, 1080), (2560, 1440), (3840, 2160)];
-/// gamescope's refresh rates on offer, in Hz; 0 (the default, "Auto"): the display's own.
-pub const REFRESH_RATES: [u32; 5] = [0, 60, 90, 120, 144];
 
 /// One tuning option of Zaawansowane: a row with its own "Przywróć domyślne".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Opt {
     Heap,
-    Gamescope,
-    GamescopeSize,
-    GamescopeRefresh,
-    GamescopeFilter,
     GameMode,
     JvmArgs,
     /// „Język gry”: the pack's language, or the launcher's (`pgl_core::gamelang`).
@@ -46,12 +38,8 @@ pub enum Opt {
 }
 
 impl Opt {
-    pub const ALL: [Opt; 12] = [
+    pub const ALL: [Opt; 8] = [
         Opt::Heap,
-        Opt::Gamescope,
-        Opt::GamescopeSize,
-        Opt::GamescopeRefresh,
-        Opt::GamescopeFilter,
         Opt::GameMode,
         Opt::MangoHud,
         Opt::JvmArgs,
@@ -64,14 +52,6 @@ impl Opt {
     /// Whether the option is typed on „Opcje uruchamiania” (A there opens it) rather than stepped.
     pub fn is_typed(self) -> bool {
         matches!(self, Opt::JvmArgs | Opt::Env | Opt::Wrapper)
-    }
-
-    /// Whether the option is one of gamescope's (they are for the desktop only).
-    pub fn is_gamescope(self) -> bool {
-        matches!(
-            self,
-            Opt::Gamescope | Opt::GamescopeSize | Opt::GamescopeRefresh | Opt::GamescopeFilter
-        )
     }
 }
 
@@ -86,13 +66,6 @@ pub fn heap_max_mb(host: &HostInfo) -> u32 {
         .min(u64::from(*HEAP_MB.end()));
     let room = u32::try_from(room).unwrap_or(*HEAP_MB.end());
     (room / HEAP_STEP_MB * HEAP_STEP_MB).max(HEAP_MIN_MB)
-}
-
-/// The upscale filters on offer: none, then every filter core passes on to gamescope.
-pub fn filter_choices() -> Vec<Option<&'static str>> {
-    std::iter::once(None)
-        .chain(UPSCALE_FILTERS.into_iter().map(Some))
-        .collect()
 }
 
 /// „Język gry”'s choices: „Jak w launcherze” (`None`), then the launcher's two languages, then a language the
@@ -118,6 +91,9 @@ pub struct Tuning {
     pub java_heap_mb: Option<u32>,
     pub extra_jvm_args: Vec<String>,
     pub gamemode: GameModePref,
+    /// The game's own gamescope options as its file holds them. No row shows them any more and no start of the
+    /// launcher's uses them (the backend starts every game without); kept only so that saving the other rows
+    /// writes the file's table back as it was.
     pub gamescope: GamescopeOpts,
     /// `None`: „Jak w launcherze”.
     pub game_lang: Option<String>,
@@ -182,14 +158,8 @@ impl Tuning {
 
     /// Whether `opt` stands at its default.
     pub fn is_default(&self, opt: Opt) -> bool {
-        let default = GamescopeOpts::default();
-        let g = &self.gamescope;
         match opt {
             Opt::Heap => self.java_heap_mb.is_none(),
-            Opt::Gamescope => g.enabled == default.enabled,
-            Opt::GamescopeSize => (g.width, g.height) == (default.width, default.height),
-            Opt::GamescopeRefresh => g.refresh == default.refresh,
-            Opt::GamescopeFilter => g.upscale == default.upscale,
             Opt::GameMode => self.gamemode == GameModePref::default(),
             Opt::JvmArgs => self.extra_jvm_args.is_empty(),
             Opt::GameLang => self.game_lang.is_none(),
@@ -202,14 +172,8 @@ impl Tuning {
 
     /// Puts `opt`, and nothing else, back to its default.
     pub fn restore(&mut self, opt: Opt) {
-        let default = GamescopeOpts::default();
-        let g = &mut self.gamescope;
         match opt {
             Opt::Heap => self.java_heap_mb = None,
-            Opt::Gamescope => g.enabled = default.enabled,
-            Opt::GamescopeSize => (g.width, g.height) = (default.width, default.height),
-            Opt::GamescopeRefresh => g.refresh = default.refresh,
-            Opt::GamescopeFilter => g.upscale = default.upscale,
             Opt::GameMode => self.gamemode = GameModePref::default(),
             Opt::JvmArgs => self.extra_jvm_args.clear(),
             Opt::GameLang => self.game_lang = None,
@@ -240,7 +204,6 @@ impl Tuning {
     /// This tuning one step on, when the step leads anywhere.
     fn stepped(&self, opt: Opt, host: &HostInfo, more: bool) -> Option<Tuning> {
         let mut next = self.clone();
-        let g = &mut next.gamescope;
         match opt {
             Opt::Heap => {
                 // "Default" stands where the launcher's own pick is.
@@ -248,20 +211,6 @@ impl Tuning {
                     .java_heap_mb
                     .unwrap_or_else(|| host.recommended_heap_mb());
                 next.java_heap_mb = Some(heap_step(from, heap_max_mb(host), more)?);
-            }
-            Opt::Gamescope => g.enabled = !g.enabled,
-            Opt::GamescopeSize => {
-                (g.width, g.height) = neighbour(&RESOLUTIONS, (g.width, g.height), more)?;
-            }
-            Opt::GamescopeRefresh => g.refresh = neighbour(&REFRESH_RATES, g.refresh, more)?,
-            Opt::GamescopeFilter => {
-                let choices = filter_choices();
-                let at = choices
-                    .iter()
-                    .position(|choice| *choice == g.upscale.as_deref())
-                    .unwrap_or(0);
-                let to = if more { at + 1 } else { at + choices.len() - 1 } % choices.len();
-                g.upscale = choices[to].map(str::to_string);
             }
             Opt::GameMode => {
                 next.gamemode = match self.gamemode {
@@ -314,15 +263,6 @@ fn heap_step(from: u32, max: u32, more: bool) -> Option<u32> {
     } else {
         let down = (from.checked_sub(1)? / HEAP_STEP_MB * HEAP_STEP_MB).min(max);
         (down >= HEAP_MIN_MB).then_some(down)
-    }
-}
-
-/// The value of a rising list next to `from` in one direction; `None` past its ends.
-fn neighbour<T: Copy + PartialOrd>(list: &[T], from: T, more: bool) -> Option<T> {
-    if more {
-        list.iter().copied().find(|value| *value > from)
-    } else {
-        list.iter().rev().copied().find(|value| *value < from)
     }
 }
 
@@ -416,85 +356,13 @@ mod tests {
         assert!(!t.can_step(Opt::Heap, &host, true));
         assert!(t.step(Opt::Heap, &host, false));
         assert_eq!(t.java_heap_mb, Some(14336));
-
-        // A size and a rate the lists do not have.
-        t.gamescope.width = 1600;
-        t.gamescope.height = 900;
-        assert!(t.step(Opt::GamescopeSize, &host, true));
-        assert_eq!((t.gamescope.width, t.gamescope.height), (1920, 1080));
-        t.gamescope.width = 1600;
-        t.gamescope.height = 900;
-        assert!(t.step(Opt::GamescopeSize, &host, false));
-        assert_eq!((t.gamescope.width, t.gamescope.height), (1280, 800));
-        t.gamescope.refresh = 75;
-        assert!(t.step(Opt::GamescopeRefresh, &host, true));
-        assert_eq!(t.gamescope.refresh, 90);
-        t.gamescope.refresh = 165;
-        assert!(!t.can_step(Opt::GamescopeRefresh, &host, true));
-        assert!(t.step(Opt::GamescopeRefresh, &host, false));
-        assert_eq!(t.gamescope.refresh, 144);
     }
 
     #[test]
-    fn sizes_and_rates_stop_at_their_ends() {
-        let host = host(16384);
-        let mut t = defaults();
-        assert!(!t.can_step(Opt::GamescopeSize, &host, false));
-        let mut sizes = vec![(t.gamescope.width, t.gamescope.height)];
-        while t.step(Opt::GamescopeSize, &host, true) {
-            sizes.push((t.gamescope.width, t.gamescope.height));
-        }
-        assert_eq!(sizes, RESOLUTIONS);
-        assert!(!t.can_step(Opt::GamescopeRefresh, &host, false));
-        let mut rates = vec![t.gamescope.refresh];
-        while t.step(Opt::GamescopeRefresh, &host, true) {
-            rates.push(t.gamescope.refresh);
-        }
-        assert_eq!(rates, REFRESH_RATES);
-    }
-
-    #[test]
-    fn filter_choices_come_from_core() {
-        let expected: Vec<Option<&str>> = std::iter::once(None)
-            .chain(UPSCALE_FILTERS.into_iter().map(Some))
-            .collect();
-        assert_eq!(filter_choices(), expected);
-        assert!(filter_choices().contains(&Some("pixel")));
-
-        // Stepping goes through exactly these, in order, and round again.
-        let host = host(16384);
-        let mut t = defaults();
-        let mut seen = vec![t.gamescope.upscale.clone()];
-        for _ in 0..UPSCALE_FILTERS.len() {
-            assert!(t.step(Opt::GamescopeFilter, &host, true));
-            seen.push(t.gamescope.upscale.clone());
-        }
-        let expected: Vec<Option<String>> = filter_choices()
-            .into_iter()
-            .map(|f| f.map(str::to_string))
-            .collect();
-        assert_eq!(seen, expected);
-        assert!(t.step(Opt::GamescopeFilter, &host, true));
-        assert_eq!(t.gamescope.upscale, None);
-        assert!(t.step(Opt::GamescopeFilter, &host, false));
-        assert_eq!(t.gamescope.upscale.as_deref(), Some("pixel"));
-        // Whatever it offers, core accepts.
-        for filter in filter_choices() {
-            let mut config = InstanceConfig::new("main", "26.3");
-            config.gamescope.upscale = filter.map(str::to_string);
-            assert!(config.validate().is_ok(), "{filter:?}");
-        }
-    }
-
-    #[test]
-    fn the_two_switches_flip_either_way() {
+    fn the_switch_flips_either_way() {
         let host = host(16384);
         let mut t = defaults();
         for more in [true, false] {
-            assert!(t.step(Opt::Gamescope, &host, more));
-            assert!(t.gamescope.enabled);
-            assert!(t.step(Opt::Gamescope, &host, more));
-            assert!(!t.gamescope.enabled);
             assert!(t.step(Opt::GameMode, &host, more));
             assert_eq!(t.gamemode, GameModePref::Off);
             assert!(t.step(Opt::GameMode, &host, more));
@@ -560,37 +428,26 @@ mod tests {
             }
         );
 
-        // Each gamescope row restores its own part of `GamescopeOpts::default`.
-        let default = GamescopeOpts::default();
-        let mut t = changed.clone();
-        t.restore(Opt::Gamescope);
-        assert!(!t.gamescope.enabled);
-        t.restore(Opt::GamescopeSize);
-        assert_eq!(
-            (t.gamescope.width, t.gamescope.height),
-            (default.width, default.height)
-        );
-        t.restore(Opt::GamescopeRefresh);
-        assert_eq!(t.gamescope.refresh, default.refresh);
-        assert_eq!(t.gamescope.upscale.as_deref(), Some("fsr"));
-        t.restore(Opt::GamescopeFilter);
-        assert_eq!(t.gamescope, default);
-        // Nothing but gamescope was touched on the way.
-        assert_eq!(
-            t,
-            Tuning {
-                gamescope: default,
-                ..changed.clone()
-            }
-        );
-
-        // All of them restored is a fresh instance's tuning.
+        // All of them restored is a fresh instance's tuning, but for the file's gamescope table: no row shows it,
+        // so none puts it back, and a save writes it as it was (an older file's `enabled = true` stays in the file;
+        // the launcher's starts leave it out, `PlanOpts::no_gamescope`).
+        let kept = changed.gamescope.clone();
         let mut t = changed;
         for opt in Opt::ALL {
             t.restore(opt);
             assert!(t.is_default(opt), "{opt:?}");
         }
-        assert_eq!(t, defaults());
+        assert_eq!(
+            t,
+            Tuning {
+                gamescope: kept.clone(),
+                ..defaults()
+            }
+        );
+        let mut config = InstanceConfig::new("main", "26.3");
+        config.gamescope = kept.clone();
+        assert_eq!(Tuning::of(&config).gamescope, kept);
+        assert_eq!(t.apply(&config).gamescope, kept);
     }
 
     #[test]

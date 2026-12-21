@@ -108,7 +108,7 @@
     ],
     "name": "Iris",
     "schemaVersion": 1,
-    "version": "1.12.4+mc26.4"
+    "version": "1.12.5+mc26.4.1"
   },
   "nested": {
     "META-INF/jars/antlr4-runtime-4.13.1.jar": {

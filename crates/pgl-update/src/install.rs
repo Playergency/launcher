@@ -391,6 +391,14 @@ pub fn finish_staging(
     })
 }
 
+/// Whether `staged` (a version readied before) is a regular file of exactly `size` bytes whose sha256 is `sha256`:
+/// then it is that program and need not be downloaded again. Anything else (missing, other size, other bytes, a
+/// read error) is false.
+pub fn staged_matches(staged: &Path, size: u64, sha256: &[u8; 32]) -> bool {
+    fs::symlink_metadata(staged).is_ok_and(|m| m.is_file() && m.len() == size)
+        && sha256_file(staged).is_ok_and(|h| h == *sha256)
+}
+
 /// `<path>.part`.
 pub fn part_path(staged: &Path) -> PathBuf {
     let mut s = staged.as_os_str().to_owned();

@@ -18,7 +18,7 @@ use crate::input::pad;
 use crate::settings::AppSettings;
 use crate::shell::{self, Shell, ShellInit};
 use crate::signals::{self, Shutdown};
-use crate::state::{AppState, Banner, Screen, SteamStart};
+use crate::state::{AppState, Banner, Screen, SteamStart, SteamTargetName};
 use crate::{Launch, NeedsLock, theme};
 
 /// A desktop window's first size, in logical px: the 80×45 grid at a rem of 16.
@@ -414,6 +414,14 @@ fn open(
         state.lacks = lacks;
     }
     state.gaming_mode = host.gaming_mode;
+    // The Flatpak in Gaming Mode (also after its „Uruchom ponownie”): gamescope learns our window's game from it.
+    #[cfg(target_os = "linux")]
+    if host.gaming_mode {
+        let log_layout = layout.clone();
+        crate::flatpak_portal::tag_window_for_gamescope(move |line: &str| {
+            crate::diag::launcher_log_line(&log_layout, line);
+        });
+    }
     state.machine = host.clone();
     // Steam started us (our shortcut): its pictures are refreshed. Otherwise this is a start
     // from the desktop, whose first one offers to add the launcher to Steam.
@@ -426,7 +434,25 @@ fn open(
     } else {
         SteamStart::Desktop
     };
-    // The first start's setup shows the steps this start has (Steam's where its offer would be made).
+    // install.sh (or SteamOS's "Add to Steam", an earlier add) put the launcher into Steam already: no Steam step and
+    // no offer. Read only, and only while the offer is still open; never in a demo or a scenario.
+    if !launch.demo
+        && launch.scenario.is_none()
+        && state.offers_steam()
+        && crate::backend::steam_entry_exists(layout)
+    {
+        state.steam_entry_found();
+        crate::diag::launcher_log_line(layout, "steam: our entry is there already, no Steam offer");
+    }
+    // The account the offer and the Steam screen name (several accounts here; read only, never logged).
+    if !launch.demo && launch.scenario.is_none() && state.steam_start == SteamStart::Desktop {
+        state.steam_target = crate::backend::steam_target_name(layout).map(SteamTargetName);
+    }
+    // VR can run here (SteamVR's OpenVR runtime, as the Library's VR pack needs): looked for only for a first start,
+    // whose VR step shows only with it.
+    state.vr_possible = state.setup().is_some() && pgl_core::vr::detect().is_some();
+    // The first start's setup shows the steps this start has (Steam's where its offer would be made, VR's where VR
+    // can run).
     state.settle_first_start();
     // How it was started, for a check from outside (the Windows Big Picture run, W6): one word, no path.
     crate::diag::launcher_log_line(layout, &format!("start: {:?}", state.steam_start));
@@ -485,7 +511,7 @@ fn open(
     // The launcher's own updates: only the real launcher (a demo, the dev build's variant and a launcher that
     // could not start get no worker; an unmanaged copy gets one that only says so).
     let (updates, update_events) = if !launch.demo && banner.is_none() && working {
-        let (handle, events) = crate::update::spawn(layout, &settings, host.gaming_mode);
+        let (handle, events) = crate::update::spawn(layout, &settings);
         (Some(handle), Some(events))
     } else {
         (None, None)

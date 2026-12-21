@@ -2,7 +2,7 @@
 //! `SemanticVersionImpl` and `VersionPredicateParser`, read):
 //!
 //! - a version is semantic when it is `N(.N)*` with an optional `-pre.release` and `+build` (the build is ignored
-//!   when comparing); anything else is a plain string, only ever equal to the same string;
+//!   when comparing, and whatever it holds is allowed); anything else is a plain string, only ever equal to the same string;
 //! - a predicate is terms split by spaces, all of which must hold (`*` or nothing: any version); a term is an
 //!   operator (`>=`, `<=`, `>`, `<`, `=`, `~` same minor, `^` same major; none means `=`) and a version, where
 //!   `1.2.x` (with `=` or no operator) means `~1.2` and `1.x` means `^1`;
@@ -39,16 +39,15 @@ fn dot_separated_id(s: &str) -> bool {
 impl SemVer {
     /// Fabric's parse; `wild` allows `x` components (predicates only).
     fn parse(s: &str, wild: bool) -> Option<SemVer> {
-        let (s, build) = match s.split_once('+') {
-            Some((v, b)) => (v, Some(b)),
-            None => (s, None),
-        };
+        // Everything from the first `+` is the build: Fabric cuts it off unread (no check of what it holds, unlike
+        // the pre-release), so `0.7.7+fix3+26.3` is the semantic 0.7.7 (Fzzy Config in Adrenaline's 26.3 pack: read
+        // as a plain string, `>=0.7.6` failed and the pre-flight stopped a set the game starts).
+        let s = s.split_once('+').map_or(s, |(v, _)| v);
         let (s, pre) = match s.split_once('-') {
             Some((v, p)) => (v, Some(p)),
             None => (s, None),
         };
-        if pre.is_some_and(|p| !dot_separated_id(p)) || build.is_some_and(|b| !dot_separated_id(b))
-        {
+        if pre.is_some_and(|p| !dot_separated_id(p)) {
             return None;
         }
         if s.is_empty() || s.starts_with('.') || s.ends_with('.') {
@@ -393,6 +392,10 @@ mod tests {
         assert!(holds(">=1.0 <2.0", "1.5"));
         assert!(!holds(">=1.0 <2.0", "2.0"));
         assert!(holds("=1.2.3", "1.2.3+build"));
+        // The build is never read: a second `+` or any other sign in it changes nothing (Fabric Loader 0.20.1).
+        assert!(holds(">=0.7.6", "0.7.7+fix3+26.3"));
+        assert!(!holds(">=0.7.8", "0.7.7+fix3+26.3"));
+        assert!(holds("1.2.3", "1.2.3+a_b+c"));
         assert!(holds("1.2.3", "1.2.3"));
         assert!(holds(">1.0.0-beta.1", "1.0.0-beta.2"));
         assert!(!holds(">=1.0.0", "1.0.0-rc.1"));

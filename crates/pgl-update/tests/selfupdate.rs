@@ -451,6 +451,71 @@ async fn a_tampered_binary_is_refused_and_never_installed() {
     assert!(!up.paths.staged(&offer.version).exists());
 }
 
+/// Review 1.0 F2: a version readied already („Automatycznie”'s next scheduled check offers it again until the restart)
+/// is not deleted and downloaded again: the staged file is used when its size and sha256 are the manifest's. A staged
+/// file with other bytes is downloaded again.
+#[tokio::test]
+async fn a_readied_version_is_not_downloaded_again() {
+    let server = MockServer::start().await;
+    let key = Key::new(7);
+    let body = fake_launcher("0.2.0");
+    let url = format!("{}/bin/0.2.0", server.uri());
+    let env = key.envelope(&manifest("test", "0.2.0", "0.1.0", &url, &body));
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/channel/{}",
+            pgl_update::channel_file("test", pgl_update::TARGET)
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(env))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/bin/0.2.0"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(body.clone()))
+        .mount(&server)
+        .await;
+    let fetched = || async {
+        (server.received_requests().await.unwrap().iter())
+            .filter(|r| r.url.path() == "/bin/0.2.0")
+            .count()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let up = updater(&server, dir.path(), &key, None);
+    std::fs::write(up.paths.target(), fake_launcher("0.1.0")).unwrap();
+    let Found::Available(offer) = up.check(Channel::Test).await.unwrap() else {
+        panic!()
+    };
+    let pause = AtomicBool::new(false);
+    let first = up.download(&offer, &pause, &|_, _| {}).await.unwrap();
+    up.install(&first).unwrap();
+    assert_eq!(fetched().await, 1);
+    // The next scheduled check: the same offer, the readied file used as it is.
+    let seen = std::sync::Mutex::new(Vec::new());
+    let progress = |done: u64, all: u64| seen.lock().unwrap().push((done, all));
+    let again = up.download(&offer, &pause, &progress).await.unwrap();
+    assert_eq!(fetched().await, 1, "downloaded again");
+    assert_eq!(again.path, first.path);
+    assert_eq!(std::fs::read(&again.path).unwrap(), body);
+    assert_eq!(
+        seen.lock().unwrap().last(),
+        Some(&(body.len() as u64, body.len() as u64))
+    );
+    up.install(&again).unwrap();
+    // A staged file that is not the manifest's program (same size, one byte changed) is never used: downloaded again.
+    let mut changed = body.clone();
+    changed[12] ^= 1;
+    std::fs::write(&again.path, &changed).unwrap();
+    let fresh = up.download(&offer, &pause, &|_, _| {}).await.unwrap();
+    assert_eq!(fetched().await, 2);
+    assert_eq!(std::fs::read(&fresh.path).unwrap(), body);
+    up.install(&fresh).unwrap();
+    assert_eq!(
+        install::apply_pending(&up.paths, &v("0.1.0")).unwrap(),
+        install::Applied::Swapped(up.paths.target())
+    );
+    assert_eq!(std::fs::read(up.paths.target()).unwrap(), body);
+}
+
 #[tokio::test]
 async fn a_paused_download_resumes_with_a_range_request() {
     let server = MockServer::start().await;

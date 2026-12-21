@@ -128,6 +128,40 @@ pub fn refresh_entry(dir: &Path, version: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The folder an "Installed apps" entry (`key` under HKCU) names, whether or not its program is there.
+pub fn entry_dir(key: &str) -> Option<PathBuf> {
+    CURRENT_USER
+        .open(key)
+        .and_then(|k| k.get_string("InstallLocation"))
+        .ok()
+        .map(PathBuf::from)
+}
+
+/// Writes `values` into the entry `key` under HKCU.
+pub fn write_entry_at(key: &str, values: &[(&'static str, Value)]) -> Result<(), String> {
+    let k = CURRENT_USER
+        .create(key)
+        .map_err(|e| format!("registry {key}: {e}"))?;
+    for (name, value) in values {
+        match value {
+            Value::Str(s) => k.set_string(name, s),
+            Value::Dword(d) => k.set_u32(name, *d),
+        }
+        .map_err(|e| format!("registry {name}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Removes the entry `key` under HKCU (none there: done).
+pub fn remove_entry_at(key: &str) -> Result<(), String> {
+    match CURRENT_USER.open(key) {
+        Err(_) => Ok(()),
+        Ok(_) => CURRENT_USER
+            .remove_tree(key)
+            .map_err(|e| format!("registry: {e}")),
+    }
+}
+
 /// The real system.
 pub struct Windows;
 
@@ -137,26 +171,11 @@ impl System for Windows {
     }
 
     fn write_entry(&self, values: &[(&'static str, Value)]) -> Result<(), String> {
-        let key = CURRENT_USER
-            .create(plan::UNINSTALL_KEY)
-            .map_err(|e| format!("registry {}: {e}", plan::UNINSTALL_KEY))?;
-        for (name, value) in values {
-            match value {
-                Value::Str(s) => key.set_string(name, s),
-                Value::Dword(d) => key.set_u32(name, *d),
-            }
-            .map_err(|e| format!("registry {name}: {e}"))?;
-        }
-        Ok(())
+        write_entry_at(plan::UNINSTALL_KEY, values)
     }
 
     fn remove_entry(&self) -> Result<(), String> {
-        match CURRENT_USER.open(plan::UNINSTALL_KEY) {
-            Err(_) => Ok(()),
-            Ok(_) => CURRENT_USER
-                .remove_tree(plan::UNINSTALL_KEY)
-                .map_err(|e| format!("registry: {e}")),
-        }
+        remove_entry_at(plan::UNINSTALL_KEY)
     }
 }
 

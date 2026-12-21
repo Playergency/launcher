@@ -24,6 +24,12 @@ loaders = ["fabric", "quilt"]
 version = "26.4"
 released = true
 
+# 26.4.1: the 26.4 jar serves it on Fabric (its own lock lists 26.4.1); on NeoForge its own jar,
+# built on a 26.4.1 NeoForge (mod/neoforge-26.4.1).
+[[module]]
+version = "26.4.1"
+released = true
+
 # The first candidates of a later update (release-1.0-plan.md scope item 2), oldest first.
 [[module]]
 version = "b1.7.3"
@@ -60,8 +66,8 @@ pl = "Podzielony ekran na kilku monitorach"
 
 [[planned]]
 status = "planned"
-en = "Cape picker, datapacks, interface sounds, more languages"
-pl = "Wybór peleryny, paczki danych, dźwięki interfejsu, więcej języków"
+en = "Datapacks, interface sounds, more languages"
+pl = "Paczki danych, dźwięki interfejsu, więcej języków"
 
 [[planned]]
 status = "considered"

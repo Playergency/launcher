@@ -7,15 +7,16 @@
 //! with an account the shell then has the backend upload it (`Cmd::SkinUpload`). The profile's
 //! active skin, as the backend last read it, is cached in `skin/profile.png` + `skin/profile.toml`
 //! ([`save_profile`]) and listed first as „Twoja skórka”, worn: the server's word wins over the
-//! local choice. No network call is made here.
+//! local choice. The profile's owned capes are cached beside it (`capes.toml` + `capes/<id>.png`,
+//! [`save_capes`]) for Skórka's cape list, Profil's figure and the preview. No network call is made here.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::{
-    LangCell, Outcome, Skin, SkinFile, SkinModel, SkinService, SkinSource, SkinTexture, SkinsInfo,
-    Text,
+    CapeTexture, LangCell, Outcome, Skin, SkinFile, SkinModel, SkinService, SkinSource,
+    SkinTexture, SkinsInfo, Text,
 };
 use crate::i18n::Lang;
 
@@ -206,6 +207,160 @@ pub fn save_profile(dir: &Path, meta: &ProfileMeta, png: Option<&[u8]>) -> Resul
 pub fn clear_profile(dir: &Path) {
     let _ = std::fs::remove_file(dir.join("profile.toml"));
     let _ = std::fs::remove_file(dir.join("profile.png"));
+}
+
+/// One owned cape as `capes.toml` describes it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CapeMeta {
+    pub id: String,
+    #[serde(default)]
+    pub alias: String,
+    /// Where its picture came from (a changed URL is downloaded again).
+    pub url: String,
+    #[serde(default)]
+    pub active: bool,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct CapesFile {
+    #[serde(default)]
+    cape: Vec<CapeMeta>,
+}
+
+/// One owned cape as Skórka's list shows it: its picture when it is cached.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnedCape {
+    pub id: String,
+    /// Mojang's name for it (`Migrator`, …); may be empty.
+    pub alias: String,
+    pub active: bool,
+    pub texture: Option<CapeTexture>,
+}
+
+/// The owned capes as last read, in `dir` (`skin/profiles/<uuid>/capes.toml`); `None` when they
+/// were never read for this account.
+pub fn capes_meta(dir: &Path) -> Option<Vec<CapeMeta>> {
+    let text = std::fs::read_to_string(dir.join("capes.toml")).ok()?;
+    let file: CapesFile = toml::from_str(&text).ok()?;
+    Some(
+        (file.cape.into_iter())
+            .filter(|c| pgl_core::skin::valid_cape_id(&c.id))
+            .take(pgl_core::skin::MAX_CAPES)
+            .collect(),
+    )
+}
+
+/// Where the picture of cape `id` is cached in `dir`; `None` for an id that could not be a file name.
+pub fn cape_png(dir: &Path, id: &str) -> Option<PathBuf> {
+    pgl_core::skin::valid_cape_id(id).then(|| dir.join("capes").join(format!("{id}.png")))
+}
+
+/// Caches the owned capes in `dir`: the new pictures (`pngs`, by id) first, then the list. A
+/// picture of a cape no longer listed is removed.
+pub fn save_capes(
+    dir: &Path,
+    capes: &[CapeMeta],
+    pngs: &[(String, Vec<u8>)],
+) -> Result<(), String> {
+    std::fs::create_dir_all(dir.join("capes")).map_err(|e| e.to_string())?;
+    for (id, png) in pngs {
+        let path = cape_png(dir, id).ok_or_else(|| format!("bad cape id {id:?}"))?;
+        pgl_core::write_atomic(&path, png, 0o644).map_err(|e| e.to_string())?;
+    }
+    let file = CapesFile {
+        cape: capes.to_vec(),
+    };
+    let text = toml::to_string(&file).map_err(|e| e.to_string())?;
+    pgl_core::write_atomic(&dir.join("capes.toml"), text.as_bytes(), 0o644)
+        .map_err(|e| e.to_string())?;
+    if let Ok(entries) = std::fs::read_dir(dir.join("capes")) {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let listed =
+                (name.strip_suffix(".png")).is_some_and(|id| capes.iter().any(|c| c.id == id));
+            if !listed {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The owned capes cached in `dir`, each with its picture when that is there and decodes.
+pub fn owned_capes(dir: &Path) -> Option<Vec<OwnedCape>> {
+    let read = |id: &str| -> Option<CapeTexture> {
+        let mut bytes = Vec::new();
+        std::fs::File::open(cape_png(dir, id)?)
+            .ok()?
+            .take(MAX_PNG + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        if bytes.len() as u64 > MAX_PNG {
+            return None;
+        }
+        decode_cape(&bytes).ok()
+    };
+    Some(
+        (capes_meta(dir)?.into_iter())
+            .map(|c| OwnedCape {
+                texture: read(&c.id),
+                id: c.id,
+                alias: c.alias,
+                active: c.active,
+            })
+            .collect(),
+    )
+}
+
+/// A cape PNG: exactly 64×32 (never unfolded as an old skin is).
+pub fn decode_cape(bytes: &[u8]) -> Result<CapeTexture, String> {
+    let mut reader =
+        image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(CapeTexture::WIDTH as u32);
+    limits.max_image_height = Some(CapeTexture::HEIGHT as u32);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|e| e.to_string())?.to_rgba8();
+    let (w, h) = img.dimensions();
+    if (w as usize, h as usize) != (CapeTexture::WIDTH, CapeTexture::HEIGHT) {
+        return Err(format!("{w}×{h}"));
+    }
+    let mut tex = CapeTexture::blank();
+    for (x, y, p) in img.enumerate_pixels() {
+        let [r, g, b, a] = p.0;
+        tex.0[y as usize * CapeTexture::WIDTH + x as usize] = u32::from_be_bytes([a, r, g, b]);
+    }
+    Ok(tex)
+}
+
+/// A cape texture as a 64×32 PNG (the demo's and the tests' capes).
+pub fn encode_cape(tex: &CapeTexture) -> Result<Vec<u8>, String> {
+    let mut rgba = Vec::with_capacity(tex.0.len() * 4);
+    for p in &tex.0 {
+        let [a, r, g, b] = p.to_be_bytes();
+        rgba.extend_from_slice(&[r, g, b, a]);
+    }
+    let img =
+        image::RgbaImage::from_raw(CapeTexture::WIDTH as u32, CapeTexture::HEIGHT as u32, rgba)
+            .ok_or("bad size")?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
+}
+
+/// A made-up cape for demos and tests, nothing of Mojang's: a `base` field with a `mark` stripe
+/// across the outer side and a border in `mark`.
+pub fn demo_cape(base: u32, mark: u32) -> CapeTexture {
+    let mut tex = CapeTexture::blank();
+    tex.fill(0, 0, 22, 17, 0xff00_0000 | base);
+    let (x, y, w, h) = CapeTexture::OUTER;
+    tex.fill(x, y, w, 1, 0xff00_0000 | mark);
+    tex.fill(x, y + h - 1, w, 1, 0xff00_0000 | mark);
+    tex.fill(x, y, 1, h, 0xff00_0000 | mark);
+    tex.fill(x + w - 1, y, 1, h, 0xff00_0000 | mark);
+    tex.fill(x + 2, y + 6, w - 4, 3, 0xff00_0000 | mark);
+    tex
 }
 
 /// The cached profile skin as the list's „Twoja skórka”.
@@ -910,5 +1065,47 @@ mod tests {
             dirs.iter().filter(|d| **d == home.join("Pobrane")).count(),
             1
         );
+    }
+
+    #[test]
+    fn capes_are_cached_by_id_and_a_dropped_cape_loses_its_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        assert_eq!(owned_capes(d), None, "never read");
+        let meta = |id: &str, active| CapeMeta {
+            id: id.into(),
+            alias: format!("Cape {id}"),
+            url: format!("http://textures.minecraft.net/texture/{id}"),
+            active,
+        };
+        let png = encode_cape(&demo_cape(0x203060, 0xe0c040)).unwrap();
+        let list = [meta("a-1", false), meta("b-2", true)];
+        save_capes(
+            d,
+            &list,
+            &[("a-1".into(), png.clone()), ("b-2".into(), png.clone())],
+        )
+        .unwrap();
+        assert_eq!(capes_meta(d).unwrap(), list);
+        let owned = owned_capes(d).unwrap();
+        assert_eq!(owned.len(), 2);
+        assert!(owned[1].active && owned[0].texture.is_some());
+        assert_eq!(owned[0].texture.as_ref().unwrap().outer().len(), 10 * 16);
+        // The list shrinks: the picture of the cape gone goes with it; a listed cape without a picture is listed.
+        save_capes(d, &[meta("b-2", false), meta("c-3", false)], &[]).unwrap();
+        assert!(!d.join("capes/a-1.png").exists());
+        let owned = owned_capes(d).unwrap();
+        assert_eq!(
+            owned.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            ["b-2", "c-3"]
+        );
+        assert!(owned[0].texture.is_some() && owned[1].texture.is_none());
+        // An id that is no file name is never written.
+        assert!(cape_png(d, "../x").is_none());
+        assert!(save_capes(d, &[], &[("../x".into(), png)]).is_err());
+        // A cape is 64×32 and is not unfolded like an old skin.
+        let tex = demo_cape(0x112233, 0x445566);
+        assert_eq!(decode_cape(&encode_cape(&tex).unwrap()).unwrap(), tex);
+        assert!(decode_cape(&encode(&SkinTexture::blank()).unwrap()).is_err());
     }
 }

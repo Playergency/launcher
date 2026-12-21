@@ -31,7 +31,7 @@ use super::addgame::{
     ManualInfo, PackHit, PackHits, PackPage, PackSource, PackUpdate, PackVersion, RealGames, lock,
     plain_text, shorten,
 };
-use super::{Loader, ModProgress, Outcome, PackItem};
+use super::{Loader, ModProgress, Outcome, PackItem, packupd};
 
 /// The ATLauncher list is read again after this long (seconds): it changes a few times a year.
 const ATL_LIST_TTL: u64 = 3600;
@@ -51,7 +51,21 @@ pub struct Sources {
     picture_logged: AtomicBool,
     /// Pack zips (CurseForge) downloaded for a preview or an install that waits for the player's files, by file id.
     cf_zips: Mutex<HashMap<String, PathBuf>>,
+    /// What each CurseForge or ATLauncher game was last offered, by game.
+    offers: Mutex<HashMap<String, KeptOffer>>,
 }
+
+/// A game's last answer from its pack's source: for version `have` on Minecraft `minecraft`, read at `at`.
+#[derive(Debug, Clone)]
+struct KeptOffer {
+    at: u64,
+    have: String,
+    minecraft: String,
+    offer: Option<PackUpdate>,
+}
+
+/// How long a CurseForge or ATLauncher game's answer is shown again before its source is asked anew.
+pub const OFFERS_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 impl Sources {
     pub fn new(cf: Option<CurseForge>, atl: AtLauncher) -> Self {
@@ -62,6 +76,7 @@ impl Sources {
             atl_pictures: Mutex::new(None),
             picture_logged: AtomicBool::new(false),
             cf_zips: Mutex::new(HashMap::new()),
+            offers: Mutex::new(HashMap::new()),
         }
     }
 
@@ -636,8 +651,12 @@ impl RealGames {
         self.install_planned(PackSource::CurseForge, "", "", Some(path), progress)
     }
 
-    /// Newer versions of the games' CurseForge and ATLauncher packs.
+    /// Newer versions of the games' CurseForge and ATLauncher packs ([`packupd::pick`]: the game's Minecraft or a
+    /// newer one). Each game's answer is kept for [`OFFERS_TTL`] (Biblioteka asks every time it opens); a source that
+    /// cannot be reached keeps the answer it gave before.
     pub(crate) fn src_updates(&self, out: &mut Vec<PackUpdate>) {
+        let now = (self.clock)();
+        let mut seen = Vec::new();
         for id in instance::list(&self.layout).unwrap_or_default() {
             let Ok(t) = self.target(&id) else { continue };
             let Some(old) = Installed::load(&t.dir) else {
@@ -647,55 +666,122 @@ impl RealGames {
             else {
                 continue;
             };
-            let newer = match old.source {
-                Source::Modrinth => continue,
-                Source::CurseForge => {
-                    let Ok(cf) = self.cf() else { continue };
-                    let Ok(n) = self.cf_id(&project) else {
-                        continue;
-                    };
-                    let loader = match self.loader_of(&id) {
-                        Some(l) => l,
-                        None => continue,
-                    };
-                    let files = self
-                        .rt
-                        .block_on(cf.project_files(n, Some(&t.minecraft), Some(loader), 10))
-                        .unwrap_or_default();
-                    let have_date = (files.iter().find(|f| f.id.to_string() == have))
-                        .map(|f| f.file_date.clone());
-                    (files.iter())
-                        .filter(|f| f.release_type == 1 && f.is_available)
-                        .find(|f| {
-                            f.id.to_string() != have
-                                && have_date.as_ref().is_none_or(|d| f.file_date > *d)
-                        })
-                        .map(cf_version)
-                }
-                Source::AtLauncher => {
-                    let Ok(Some(p)) = self.rt.block_on(self.sources.atl.pack(&project)) else {
-                        continue;
-                    };
-                    (p.versions.first())
-                        .filter(|v| v.version != have && v.minecraft == t.minecraft)
-                        .map(|v| PackVersion {
-                            id: v.version.clone(),
-                            number: v.version.clone(),
-                            minecraft: vec![v.minecraft.clone()],
-                            installable: true,
-                            loaders: Vec::new(),
-                            date: day(v.published),
-                            beta: false,
-                        })
-                }
-            };
-            if let Some(version) = newer {
-                out.push(PackUpdate {
-                    instance: id.clone(),
-                    version,
-                });
+            if old.source == Source::Modrinth {
+                continue;
             }
+            let Ok(cfg) = instance::load(&self.layout, &id) else {
+                continue;
+            };
+            if self.follows_ready_pack(&id, &cfg) {
+                continue;
+            }
+            seen.push(id.clone());
+            let kept = (lock(&self.sources.offers).get(&id))
+                .filter(|k| k.have == have && k.minecraft == t.minecraft)
+                .cloned();
+            let offer = match &kept {
+                Some(k) if !super::upstream::stale(k.at, now, OFFERS_TTL) => k.offer.clone(),
+                _ => match self.src_offer(&id, old.source, &project, &have, &t) {
+                    Ok(offer) => {
+                        lock(&self.sources.offers).insert(
+                            id.clone(),
+                            KeptOffer {
+                                at: now,
+                                have: have.clone(),
+                                minecraft: t.minecraft.clone(),
+                                offer: offer.clone(),
+                            },
+                        );
+                        offer
+                    }
+                    Err(()) => kept.and_then(|k| k.offer),
+                },
+            };
+            out.extend(offer);
         }
+        lock(&self.sources.offers).retain(|id, _| seen.contains(id));
+    }
+
+    /// What game `id` (version `have` of `project`) is offered, asked of its source now; `Err`: no answer.
+    fn src_offer(
+        &self,
+        id: &str,
+        source: Source,
+        project: &str,
+        have: &str,
+        t: &Target,
+    ) -> Result<Option<PackUpdate>, ()> {
+        let (candidates, versions): (Vec<packupd::Candidate>, Vec<PackVersion>) = match source {
+            Source::Modrinth => return Ok(None),
+            Source::CurseForge => {
+                let cf = self.cf().map_err(|_| ())?;
+                let n = self.cf_id(project).map_err(|_| ())?;
+                let loader = self.loader_of(id).ok_or(())?;
+                // The game's own Minecraft first (the installed file is among those), then the loader's newest on
+                // any Minecraft: the list is capped, and a pack with many lines would hide the game's own.
+                let mut files = (self.rt)
+                    .block_on(cf.project_files(n, Some(&t.minecraft), Some(loader), 10))
+                    .map_err(|_| ())?;
+                let any = (self.rt)
+                    .block_on(cf.project_files(n, None, Some(loader), 50))
+                    .map_err(|_| ())?;
+                for f in any {
+                    if !files.iter().any(|x| x.id == f.id) {
+                        files.push(f);
+                    }
+                }
+                (files.iter())
+                    .map(|f| {
+                        (
+                            packupd::Candidate {
+                                id: f.id.to_string(),
+                                minecraft: f.minecraft(),
+                                date: f.file_date.clone(),
+                                release: f.release_type == 1 && f.is_available,
+                                loader: true,
+                            },
+                            cf_version(f),
+                        )
+                    })
+                    .unzip()
+            }
+            Source::AtLauncher => {
+                let p = (self.rt.block_on(self.sources.atl.pack(project)))
+                    .map_err(|_| ())?
+                    .ok_or(())?;
+                // ATLauncher lists a version's Minecraft, not its loader: the update itself refuses another one.
+                (p.versions.iter())
+                    .map(|v| {
+                        (
+                            packupd::Candidate {
+                                id: v.version.clone(),
+                                minecraft: vec![v.minecraft.clone()],
+                                date: format!("{:020}", v.published),
+                                release: true,
+                                loader: true,
+                            },
+                            PackVersion {
+                                id: v.version.clone(),
+                                number: v.version.clone(),
+                                minecraft: vec![v.minecraft.clone()],
+                                installable: true,
+                                loaders: Vec::new(),
+                                date: day(v.published),
+                                beta: false,
+                            },
+                        )
+                    })
+                    .unzip()
+            }
+        };
+        Ok(
+            packupd::pick(have, &t.minecraft, &candidates).map(|o| PackUpdate {
+                instance: id.to_string(),
+                version: versions[o.best].clone(),
+                minecraft: o.moves,
+                stay: o.stay.map(|i| versions[i].clone()),
+            }),
+        )
     }
 
     fn loader_of(&self, id: &str) -> Option<LoaderType> {
@@ -714,12 +800,14 @@ impl RealGames {
     }
 
     /// Game `instance` (a CurseForge or ATLauncher pack) to pack version `version`: the content snapshot first, the
-    /// same Minecraft and loader only, [`Outcome::NeedFiles`] while the player's files are missing.
+    /// same loader only, the same Minecraft or (`moves`: the player was told) a newer one, with the worlds copied
+    /// first; [`Outcome::NeedFiles`] while the player's files are missing (nothing is copied or changed till then).
     pub(crate) fn src_update(
         &self,
         instance: &str,
         old: Installed,
         version: &str,
+        moves: bool,
         progress: &dyn Fn(ModProgress),
     ) -> Outcome {
         let source = match old.source {
@@ -737,13 +825,16 @@ impl RealGames {
             Ok(p) => p,
             Err(why) => return Outcome::Failed(why),
         };
-        if let Err(why) = self.same_game(instance, &t, &planned) {
-            return Outcome::Failed(why);
-        }
-        // The game's loader version follows the pack's (installed at the next Play): checked now, saved only once
-        // the update is in (waiting for the player's files or a failed update keep the old loader).
+        let to = match self.same_game(instance, &t, &planned, moves) {
+            Ok(to) => to,
+            Err(why) => return Outcome::Failed(why),
+        };
+        let minecraft = to.clone().unwrap_or_else(|| t.minecraft.clone());
+        // The game's loader version follows the pack's (installed at the next Play): checked now, for the Minecraft
+        // the game will be on, saved only once the update is in (waiting for the player's files or a failed update
+        // keep the old loader).
         let follow = match pack_loader(&planned.loader) {
-            (loader, Some(want)) => match self.pack_loader_of(instance, loader, want) {
+            (loader, Some(want)) => match self.versions.pack_loader(&minecraft, loader, want) {
                 Ok(v) => Some((loader, v)),
                 Err(why) => return Outcome::Failed(why),
             },
@@ -754,8 +845,19 @@ impl RealGames {
             return Outcome::NeedFiles(infos);
         }
         let found: Vec<PathBuf> = found.into_iter().flatten().collect();
+        // A move converts the worlds: their copies first, or nothing changes.
+        let copies = match &to {
+            Some(_) => match self.copy_worlds_first(instance, &t) {
+                Ok(c) => Some(c),
+                Err(why) => return Outcome::Failed(why),
+            },
+            None => None,
+        };
         // The content as it was, for „Przywróć stan sprzed aktualizacji” and a failure.
         let _ = pgl_core::modrinth::snapshot::take(&t, "modpack update");
+        if to.is_some() {
+            self.note_versions(instance, &t);
+        }
         let done = (|| -> Result<Option<String>, String> {
             let mut installed = match self.run(&kind, &found, &t, Some(&old), progress) {
                 Ok(i) => i,
@@ -767,11 +869,22 @@ impl RealGames {
             installed.project_id = Some(project.clone());
             installed.version_id = Some(version.to_string());
             installed.save(&t.dir).map_err(|e| e.to_string())?;
-            if let Some((l, v)) = &follow {
-                self.save_pack_loader(instance, *l, v)?;
+            match (&to, &copies) {
+                (Some(to), Some(copies)) => {
+                    self.save_move(instance, to, follow.as_ref())?;
+                    // The pad and the records for the Minecraft the game is on now.
+                    let t = self.target(instance)?;
+                    Ok(Some(self.moved_note(to, copies, self.finish(instance, &t))))
+                }
+                _ => {
+                    if let Some((l, v)) = &follow {
+                        self.save_pack_loader(instance, *l, v)?;
+                    }
+                    Ok(self.finish(instance, &t))
+                }
             }
-            Ok(self.finish(instance, &t))
         })();
+        lock(&self.sources.offers).remove(instance);
         if let PlanKind::Cf(_, _, file) = &kind {
             lock(&self.sources.cf_zips).remove(version);
             let _ = std::fs::remove_file(file);
@@ -782,14 +895,16 @@ impl RealGames {
         }
     }
 
-    /// An update keeps the game's Minecraft and loader: another one is a new game.
-    fn same_game(&self, instance: &str, t: &Target, planned: &Planned) -> Result<(), String> {
-        if planned.minecraft != t.minecraft {
-            return Err(self.say(
-                "Ta wersja paczki jest dla innego Minecrafta – dodaj ją jako nową grę.",
-                "That pack version is for another Minecraft – add it as a new game.",
-            ));
-        }
+    /// An update keeps the game's loader, and its Minecraft unless the player was told of the move to a newer one
+    /// (`moves`; the answer is that Minecraft): anything else is a new game.
+    fn same_game(
+        &self,
+        instance: &str,
+        t: &Target,
+        planned: &Planned,
+        moves: bool,
+    ) -> Result<Option<String>, String> {
+        let to = self.move_for(t, Some(&planned.minecraft), moves)?;
         let cfg = instance::load(&self.layout, instance).map_err(|e| e.to_string())?;
         let quilt = cfg.loader == instance::LoaderKind::Quilt;
         let same = match &planned.loader {
@@ -807,7 +922,7 @@ impl RealGames {
                 "That pack version is for another loader – add it as a new game.",
             ));
         }
-        Ok(())
+        Ok(to)
     }
 
     /// A CurseForge picture (logo, screenshot) for a hit or a pack's page.
@@ -1255,6 +1370,400 @@ mod tests {
             "{outcome:?}"
         );
         assert_eq!(loader().as_deref(), Some("0.16.8"));
+    }
+
+    /// A game service on `server` for the cross-version update tests: CurseForge's key when `cf`, a clock and a
+    /// free-space probe the test moves.
+    fn moving_games(
+        server: &MockServer,
+        layout: &Layout,
+        cf: bool,
+        clock: Arc<std::sync::atomic::AtomicU64>,
+        room: Arc<std::sync::atomic::AtomicU64>,
+    ) -> RealGames {
+        use std::sync::atomic::Ordering;
+        let ep = Endpoints::all(&server.uri());
+        let opts = ClientOpts { allow_http: true };
+        let lang = Arc::new(LangCell::new(Lang::En));
+        let cf = cf.then(|| {
+            pgl_core::curseforge::CurseForge::new(&ep, opts, pgl_core::Secret::new("key")).unwrap()
+        });
+        RealGames::with_api(
+            GameDirs::core(layout.clone()),
+            Arc::new(GameInstances::new(
+                GameDirs::core(layout.clone()),
+                lang.clone(),
+            )),
+            Arc::new(FakeVersions::default()),
+            lang,
+            None,
+            pgl_core::modrinth::Modrinth::new(&ep, opts).unwrap(),
+        )
+        .unwrap()
+        .with_sources(Sources::new(cf, AtLauncher::new(&ep, opts).unwrap()))
+        .with_clock(Arc::new(move || clock.load(Ordering::SeqCst)))
+        .with_free(Arc::new(move |_| Some(room.load(Ordering::SeqCst))))
+    }
+
+    /// The GETs of `at` the server has had.
+    fn gets(rt: &tokio::runtime::Runtime, server: &MockServer, at: &str) -> usize {
+        (rt.block_on(server.received_requests()).unwrap().iter())
+            .filter(|r| r.method == wiremock::http::Method::GET && r.url.path() == at)
+            .count()
+    }
+
+    /// What the move tests check after an update across versions: the game on `mc` with Fabric `loader`, the pack's
+    /// `content` in file `file` of the game folder, one copy of world Alfa (its bytes as before), the world untouched.
+    fn moved(layout: &Layout, game: &str, mc: &str, loader: &str, (file, content): (&str, &str)) {
+        let cfg = instance::load(layout, game).unwrap();
+        assert_eq!(
+            (cfg.minecraft.as_str(), cfg.fabric_loader.as_deref()),
+            (mc, Some(loader))
+        );
+        let game_dir = GameDirs::core(layout.clone()).game(game).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(game_dir.join(file)).unwrap(),
+            content
+        );
+        let copies = layout.root().join("backups").join(game);
+        let zips: Vec<PathBuf> = (std::fs::read_dir(&copies).unwrap())
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(zips.len(), 1, "{zips:?}");
+        let name = zips[0].file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            name.starts_with("Alfa-") && name.ends_with("-pack-update.zip"),
+            "{name}"
+        );
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&zips[0]).unwrap()).unwrap();
+        let mut body = String::new();
+        std::io::Read::read_to_string(&mut z.by_name("Alfa/level.dat").unwrap(), &mut body)
+            .unwrap();
+        assert_eq!(body, "alfa before");
+        assert_eq!(
+            std::fs::read(game_dir.join("saves/Alfa/level.dat")).unwrap(),
+            b"alfa before"
+        );
+    }
+
+    /// The world the move tests copy.
+    fn a_world(layout: &Layout, game: &str) {
+        let game_dir = GameDirs::core(layout.clone()).game(game).unwrap();
+        let level = game_dir.join("saves/Alfa/level.dat");
+        std::fs::create_dir_all(level.parent().unwrap()).unwrap();
+        std::fs::write(&level, b"alfa before").unwrap();
+    }
+
+    /// A CurseForge pack with a file for a newer Minecraft (the selection, the copy and the save are Modrinth's, tested
+    /// there; this covers CurseForge's own reads): the game's own Minecraft's files and the loader's newest on
+    /// any Minecraft are both read, the offer is the newer Minecraft's file with the own one's update beside it (an
+    /// older Minecraft's later file never); the answer is kept 30 minutes (one read per game, then again), and a
+    /// failed read keeps the last answer. The update is refused without the player's word, and with no room for the
+    /// worlds' copy; with both it copies the worlds and moves the game to the pack's Minecraft and loader.
+    #[test]
+    fn a_curseforge_packs_update_to_a_newer_minecraft_reads_keeps_and_moves() {
+        use std::io::Write as _;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use wiremock::matchers::{query_param, query_param_is_missing};
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().join("data"));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let server = rt.block_on(MockServer::start());
+        let base = server.uri();
+        let sha1 = |b: &[u8]| Hash::Sha1(String::new()).digest(b);
+        // (file id, Minecraft, Fabric Loader, date), newest first as CurseForge lists them.
+        let versions = [
+            (90u64, "26.2", "0.18.0", "2026-12-12"),
+            (201, "26.4", "0.19.0", "2026-12-10"),
+            (102, "26.3", "0.18.2", "2026-12-08"),
+            (101, "26.3", "0.18.1", "2026-12-01"),
+        ];
+        let mut files = Vec::new();
+        for (id, mc, at, date) in versions {
+            let manifest = serde_json::json!({
+                "manifestType": "minecraftModpack", "manifestVersion": 1, "name": "Moving Pack",
+                "version": id.to_string(), "author": "Someone", "overrides": "overrides",
+                "minecraft": {"version": mc, "modLoaders": [{"id": format!("fabric-{at}"), "primary": true}]},
+                "files": [],
+            });
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let o = zip::write::SimpleFileOptions::default();
+            z.start_file("manifest.json", o).unwrap();
+            z.write_all(manifest.to_string().as_bytes()).unwrap();
+            z.start_file("overrides/config/pack.txt", o).unwrap();
+            z.write_all(id.to_string().as_bytes()).unwrap();
+            let body = z.finish().unwrap().into_inner();
+            files.push(serde_json::json!({
+                "id": id, "modId": 4242, "displayName": format!("Moving Pack {id}"),
+                "fileName": format!("pack-{id}.zip"), "releaseType": 1,
+                "hashes": [{"value": sha1(&body), "algo": 1}],
+                "fileDate": format!("{date}T00:00:00Z"), "fileLength": body.len(),
+                "downloadUrl": format!("{base}/files/pack-{id}.zip"),
+                "gameVersions": ["Fabric", mc], "isAvailable": true,
+            }));
+            rt.block_on(serve(&server, &format!("/files/pack-{id}.zip"), body));
+        }
+        let own: Vec<_> = (files.iter())
+            .filter(|f| f["gameVersions"][1] == "26.3")
+            .cloned()
+            .collect();
+        rt.block_on(async {
+            // The bulk call answers every file; the service takes the one it asked for.
+            Mock::given(method("POST"))
+                .and(path("/v1/mods/files"))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": files})),
+                )
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/v1/mods/4242/files"))
+                .and(query_param("gameVersion", "26.3"))
+                .and(query_param("modLoaderType", "4"))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": own})),
+                )
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/v1/mods/4242/files"))
+                .and(query_param_is_missing("gameVersion"))
+                .and(query_param("modLoaderType", "4"))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": files})),
+                )
+                .mount(&server)
+                .await;
+        });
+        let now = Arc::new(AtomicU64::new(1_800_000_000));
+        let room = Arc::new(AtomicU64::new(u64::MAX));
+        let games = moving_games(&server, &layout, true, now.clone(), room.clone());
+        let (game, outcome) = games.install("cf:4242", "101", &|_| {});
+        let game = game.unwrap_or_else(|| panic!("{outcome:?}"));
+        a_world(&layout, &game);
+        let reads = || gets(&rt, &server, "/v1/mods/4242/files");
+        assert_eq!(reads(), 0, "the install asks for its file only");
+
+        // The offer: both reads, the newest overall (26.4) with the own Minecraft's update beside it.
+        let offer = |games: &RealGames| {
+            let o = games.updates().unwrap();
+            assert_eq!(o.len(), 1, "{o:?}");
+            (
+                o[0].version.id.clone(),
+                o[0].minecraft.clone(),
+                o[0].stay.as_ref().map(|v| v.id.clone()),
+            )
+        };
+        let want = (
+            "201".to_string(),
+            Some("26.4".to_string()),
+            Some("102".to_string()),
+        );
+        assert_eq!(offer(&games), want);
+        assert_eq!(
+            reads(),
+            2,
+            "its own Minecraft's files, then the loader's on any"
+        );
+        // Kept: Biblioteka opened again within the whole answer's 2-minute floor (`UPDATES_FLOOR`), then after it,
+        // then 27 minutes on – no read; at 30 minutes (past the floor of the look at 27) the game is asked again.
+        for (later, more) in [(60, 0), (5 * 60, 0), (27 * 60, 0), (30 * 60, 2)] {
+            now.store(1_800_000_000 + later, Ordering::SeqCst);
+            assert_eq!(offer(&games), want, "at +{later} s");
+            assert_eq!(reads(), 2 + more, "at +{later} s");
+        }
+        // CurseForge cannot be read (two hours on, past the keep that began at +30 min): the last answer stays, the
+        // mark with it.
+        rt.block_on(
+            Mock::given(method("GET"))
+                .and(path("/v1/mods/4242/files"))
+                .respond_with(ResponseTemplate::new(500))
+                .with_priority(1)
+                .mount(&server),
+        );
+        now.store(1_800_000_000 + 2 * 3600, Ordering::SeqCst);
+        assert_eq!(offer(&games), want);
+        assert!(reads() > 4, "asked again and failed");
+
+        // Without the player's word the newer Minecraft is a new game; the older one always.
+        for (version, moving) in [("201", false), ("90", true)] {
+            let outcome = match moving {
+                true => games.update_moving(&game, version, &|_| {}),
+                false => games.update(&game, version, &|_| {}),
+            };
+            let Outcome::Failed(why) = outcome else {
+                panic!("{version} (moving {moving}) updated the game");
+            };
+            assert!(why.contains("another Minecraft"), "{why}");
+        }
+        // No room for the worlds' copy: refused, nothing changed.
+        room.store(1000, Ordering::SeqCst);
+        let Outcome::Failed(why) = games.update_moving(&game, "201", &|_| {}) else {
+            panic!("updated without a copy");
+        };
+        assert!(why.contains("Not enough room"), "{why}");
+        let cfg = instance::load(&layout, &game).unwrap();
+        assert_eq!(
+            (cfg.minecraft.as_str(), cfg.fabric_loader.as_deref()),
+            ("26.3", Some("0.18.1"))
+        );
+        assert!(!layout.root().join("backups").join(&game).exists());
+        // With room: copied, then moved, recorded as that file of the pack.
+        room.store(u64::MAX, Ordering::SeqCst);
+        let Outcome::Note(said) = games.update_moving(&game, "201", &|_| {}) else {
+            panic!("no note");
+        };
+        assert!(said.contains("Minecraft 26.4"), "{said}");
+        moved(&layout, &game, "26.4", "0.19.0", ("config/pack.txt", "201"));
+        let t = games.target(&game).unwrap();
+        let rec = Installed::load(&t.dir).unwrap();
+        assert_eq!(
+            (rec.source, rec.version_id.as_deref()),
+            (Source::CurseForge, Some("201"))
+        );
+    }
+
+    /// The same for an ATLauncher pack: the pack's own version list is the one read, kept 30 minutes; the
+    /// offer, the refusals, the copy and the move as above, the loader version from the new version's Configs.json.
+    #[test]
+    fn an_atlauncher_packs_update_to_a_newer_minecraft_reads_keeps_and_moves() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().join("data"));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let server = rt.block_on(MockServer::start());
+        let env = |data: serde_json::Value| {
+            serde_json::to_vec(
+                &serde_json::json!({"error": false, "code": 200, "message": null, "data": data}),
+            )
+            .unwrap()
+        };
+        // (version, Minecraft, Fabric Loader, published).
+        let versions = [
+            ("0.9.0", "26.2", "0.18.0", 1_797_000_000u64),
+            ("2.0.0", "26.4", "0.19.0", 1_796_000_000),
+            ("1.1.0", "26.3", "0.18.2", 1_795_000_000),
+            ("1.0.0", "26.3", "0.18.1", 1_794_000_000),
+        ];
+        let listed: Vec<_> = (versions.iter())
+            .map(|(v, mc, _, at)| serde_json::json!({"version": v, "minecraft": mc, "published": at}))
+            .collect();
+        rt.block_on(async {
+            serve(
+                &server,
+                "/packs/simple",
+                env(serde_json::json!([{"id": 1, "name": "Tiny Pack", "safeName": "Tiny", "type": "public"}])),
+            )
+            .await;
+            serve(
+                &server,
+                "/pack/Tiny",
+                env(serde_json::json!({"id": 1, "name": "Tiny Pack", "safeName": "Tiny", "type": "public",
+                    "description": "Small.", "versions": listed})),
+            )
+            .await;
+            for (v, mc, at, _) in versions {
+                let configs = serde_json::json!({
+                    "version": v, "minecraft": mc, "noConfigs": true,
+                    "loader": {"type": "fabric", "metadata": {"minecraft": mc, "loader": at}},
+                    "mods": [{"name": "Marker", "version": v, "url": format!("packs/Tiny/files/{v}.txt"),
+                        "file": "marker.jar", "download": "server", "md5": md5(v.as_bytes()),
+                        "filesize": v.len(), "type": "mods", "client": true, "optional": false}],
+                });
+                serve(
+                    &server,
+                    &format!("/packs/Tiny/versions/{v}/Configs.json"),
+                    serde_json::to_vec(&configs).unwrap(),
+                )
+                .await;
+                serve(&server, &format!("/packs/Tiny/files/{v}.txt"), v.as_bytes().to_vec()).await;
+            }
+        });
+        let now = Arc::new(AtomicU64::new(1_800_000_000));
+        let room = Arc::new(AtomicU64::new(u64::MAX));
+        let games = moving_games(&server, &layout, false, now.clone(), room.clone());
+        let (game, outcome) = games.install("atl:Tiny", "1.0.0", &|_| {});
+        let game = game.unwrap_or_else(|| panic!("{outcome:?}"));
+        a_world(&layout, &game);
+        let reads = || gets(&rt, &server, "/pack/Tiny");
+        let before = reads();
+        let offer = |games: &RealGames| {
+            let o = games.updates().unwrap();
+            assert_eq!(o.len(), 1, "{o:?}");
+            (
+                o[0].version.id.clone(),
+                o[0].minecraft.clone(),
+                o[0].stay.as_ref().map(|v| v.id.clone()),
+            )
+        };
+        let want = (
+            "2.0.0".to_string(),
+            Some("26.4".to_string()),
+            Some("1.1.0".to_string()),
+        );
+        assert_eq!(offer(&games), want);
+        assert_eq!(reads(), before + 1, "the pack's version list, once");
+        for (later, more) in [(60, 0), (5 * 60, 0), (27 * 60, 0), (30 * 60, 1)] {
+            now.store(1_800_000_000 + later, Ordering::SeqCst);
+            assert_eq!(offer(&games), want, "at +{later} s");
+            assert_eq!(reads(), before + 1 + more, "at +{later} s");
+        }
+        rt.block_on(
+            Mock::given(method("GET"))
+                .and(path("/pack/Tiny"))
+                .respond_with(ResponseTemplate::new(500))
+                .with_priority(1)
+                .mount(&server),
+        );
+        now.store(1_800_000_000 + 2 * 3600, Ordering::SeqCst);
+        assert_eq!(
+            offer(&games),
+            want,
+            "ATLauncher down: the last answer stays"
+        );
+        assert!(reads() > before + 2);
+
+        for (version, moving) in [("2.0.0", false), ("0.9.0", true)] {
+            let outcome = match moving {
+                true => games.update_moving(&game, version, &|_| {}),
+                false => games.update(&game, version, &|_| {}),
+            };
+            let Outcome::Failed(why) = outcome else {
+                panic!("{version} (moving {moving}) updated the game");
+            };
+            assert!(why.contains("another Minecraft"), "{why}");
+        }
+        room.store(1000, Ordering::SeqCst);
+        let Outcome::Failed(why) = games.update_moving(&game, "2.0.0", &|_| {}) else {
+            panic!("updated without a copy");
+        };
+        assert!(why.contains("Not enough room"), "{why}");
+        assert_eq!(instance::load(&layout, &game).unwrap().minecraft, "26.3");
+        assert!(!layout.root().join("backups").join(&game).exists());
+        room.store(u64::MAX, Ordering::SeqCst);
+        let Outcome::Note(said) = games.update_moving(&game, "2.0.0", &|_| {}) else {
+            panic!("no note");
+        };
+        assert!(said.contains("Minecraft 26.4"), "{said}");
+        moved(
+            &layout,
+            &game,
+            "26.4",
+            "0.19.0",
+            ("mods/marker.jar", "2.0.0"),
+        );
+        let t = games.target(&game).unwrap();
+        let rec = Installed::load(&t.dir).unwrap();
+        assert_eq!(
+            (rec.source, rec.version_id.as_deref()),
+            (Source::AtLauncher, Some("2.0.0"))
+        );
     }
 
     #[test]

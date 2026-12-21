@@ -275,9 +275,16 @@ fn options_merge_keeps_the_players_other_keys() {
     let player = "version:4000\nkey_key.jump:key.keyboard.space\nrenderDistance:12\n";
     let pack = "renderDistance:8\nmaxFps:260\n";
     assert_eq!(
-        mrpack::merge_options(player, pack),
-        "version:4000\nkey_key.jump:key.keyboard.space\nrenderDistance:8\nmaxFps:260\n"
+        mrpack::merge_options(player.as_bytes(), pack.as_bytes()),
+        b"version:4000\nkey_key.jump:key.keyboard.space\nrenderDistance:8\nmaxFps:260\n"
     );
+    // A line that is not UTF-8 (a legacy code page) stays byte for byte (review-1.0 N1); a pack's key over it too.
+    let player = b"lastServer:\xbfwiat\nresourcePacks:[\"file/\xbf.zip\"]\nrenderDistance:12\n";
+    assert_eq!(
+        mrpack::merge_options(player, b"renderDistance:8\n"),
+        b"lastServer:\xbfwiat\nresourcePacks:[\"file/\xbf.zip\"]\nrenderDistance:8\n"
+    );
+    assert_eq!(mrpack::merge_options(b"", b"lang:pl_pl\n"), b"lang:pl_pl\n");
 }
 
 #[tokio::test]

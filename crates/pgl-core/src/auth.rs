@@ -122,6 +122,9 @@ pub struct Session {
     offline: bool,
 }
 
+/// How long a sign-in waits for the gamertag's XSTS answer before it goes on without one (review 1.0 N5).
+const GAMERTAG_WAIT: Duration = Duration::from_secs(5);
+
 /// How long an offline session lasts (one evening's play; the launch checks it like any other).
 pub const OFFLINE_SESSION: Duration = Duration::from_secs(12 * 3600);
 
@@ -645,7 +648,11 @@ impl Auth {
             "Minecraft profile",
         )?;
 
-        let gamertag = self.gamertag(&xbl.token).await;
+        // At most GAMERTAG_WAIT: the gamertag is a nicety whose failures are silent, never a reason to hold Play.
+        let gamertag = tokio::time::timeout(GAMERTAG_WAIT, self.gamertag(&xbl.token))
+            .await
+            .ok()
+            .flatten();
         Ok(Session {
             skins: profile.skins(),
             gamertag,

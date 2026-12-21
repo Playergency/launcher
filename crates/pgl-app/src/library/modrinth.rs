@@ -111,6 +111,47 @@ impl ModrinthMods {
         }
     }
 
+    /// After „Przywróć stan sprzed aktualizacji”: when the change after the snapshot moved the game to another
+    /// Minecraft (a pack's update across versions), the game goes back to the versions the restored content ran on
+    /// (`snapshot::game_was`) and the answer says so, with the way to the worlds' copies.
+    fn restore_versions(&self, instance: &str, t: &modrinth::Target) -> Outcome {
+        let Some(was) = modrinth::snapshot::game_was(&t.dir) else {
+            return Outcome::Done;
+        };
+        let Ok(cfg) = instance::load(&self.layout, instance) else {
+            return Outcome::Done;
+        };
+        if cfg.minecraft == was.minecraft {
+            return Outcome::Done;
+        }
+        let now = cfg.minecraft.clone();
+        let back = instance::InstanceConfig {
+            minecraft: was.minecraft.clone(),
+            loader: was.loader,
+            fabric_loader: was.fabric_loader,
+            neoforge: was.neoforge,
+            forge: was.forge,
+            ..cfg
+        };
+        if let Err(e) = instance::save(&self.layout, &back) {
+            return Outcome::Failed(self.failed(&e));
+        }
+        // The game is that version of its pack again (the newer one is offered again).
+        if let Err(e) = modrinth::snapshot::restore_pack_record(&t.dir) {
+            return Outcome::Failed(self.failed(&e));
+        }
+        Outcome::Note(self.say(
+            &format!(
+                "Przywrócono stan sprzed aktualizacji: gra wróciła na Minecraft {}. Świat otwarty już w {now} przywrócisz z kopii: Światy → Kopie.",
+                was.minecraft
+            ),
+            &format!(
+                "The state from before the update is back: the game is on Minecraft {} again. A world already opened in {now} comes back from its copy: Worlds → Backups.",
+                was.minecraft
+            ),
+        ))
+    }
+
     fn failed(&self, e: &pgl_core::Error) -> String {
         if let pgl_core::Error::SolverBudget { mib, secs } = e {
             return match self.lang.get() {
@@ -651,13 +692,20 @@ impl ModSource for ModrinthMods {
             .map(|e| e.file_name.as_str())
             .collect();
         let jars: Vec<PathBuf> = enabled.iter().map(|f| mods.join(f)).collect();
+        let game = if target.neoforge {
+            loaded::Game::NeoForge
+        } else if target.quilt {
+            loaded::Game::Quilt
+        } else {
+            loaded::Game::Fabric
+        };
         // Forge's own mod list is not read (its jars are no Fabric or NeoForge mods): no marks there.
         let marks = (!jars.is_empty() && !target.forge)
-            .then(|| loaded::marks(&self.layout.logs(), instance, &jars, target.neoforge))
+            .then(|| loaded::marks(&self.layout.logs(), instance, &jars, game))
             .flatten()
             .unwrap_or_default();
         let mark = |file: &str| {
-            (enabled.iter().position(|f| *f == file)).and_then(|i| marks.get(i).cloned())
+            (enabled.iter().position(|f| *f == file)).and_then(|i| marks.get(i).cloned().flatten())
         };
         // What the game uses (its shader loader's pack, the game's resource pack list, top first), read in the game's
         // own era of `options.txt`; a file the launcher cannot read shows nothing in use.
@@ -1536,7 +1584,7 @@ impl ModSource for ModrinthMods {
         }
         match fix {
             ModFix::Restore => match modrinth::snapshot::restore(&target) {
-                Ok(()) => Outcome::Done,
+                Ok(()) => self.restore_versions(instance, &target),
                 Err(e) => Outcome::Failed(self.failed(&e)),
             },
             ModFix::StepBack(fix) => {
@@ -1571,7 +1619,7 @@ impl ModSource for ModrinthMods {
         let _one = lock(&self.write);
         match self.target(instance) {
             Ok(t) => match modrinth::snapshot::restore(&t) {
-                Ok(()) => Outcome::Done,
+                Ok(()) => self.restore_versions(instance, &t),
                 Err(e) => Outcome::Failed(self.failed(&e)),
             },
             Err(why) => Outcome::Failed(why),
@@ -2684,6 +2732,208 @@ mod tests {
             (instance::LoaderKind::Quilt, Some("0.30.2"))
         );
         assert!(games.updates().unwrap().is_empty());
+    }
+
+    /// A Modrinth pack with a release for a newer Minecraft: the game is offered it (its own Minecraft's update kept
+    /// beside, an older Minecraft's later patch never); without the player's word it is refused; with it the worlds
+    /// are copied first (no room: nothing changes), the game moves to the pack's Minecraft and loader, and „Przywróć
+    /// stan sprzed aktualizacji” brings the old versions back with the content.
+    #[test]
+    fn a_packs_update_moves_the_game_to_a_newer_minecraft_after_copying_its_worlds() {
+        use super::super::addgame::{GameSource, RealGames};
+        use super::super::fake::FakeVersions;
+        use super::super::instances::GameInstances;
+        use std::io::Write as _;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, ResponseTemplate};
+        let rig = SyncRig::new();
+        let layout = rig.mods.layout.clone();
+        let lang = Arc::new(LangCell::new(Lang::En));
+        let room = Arc::new(AtomicU64::new(u64::MAX));
+        let free = room.clone();
+        let games = RealGames::with_api(
+            GameDirs::core(layout.clone()),
+            Arc::new(GameInstances::new(
+                GameDirs::core(layout.clone()),
+                lang.clone(),
+            )),
+            Arc::new(FakeVersions::default()),
+            lang,
+            None,
+            Modrinth::new(
+                &Endpoints::all(&rig.server.uri()),
+                ClientOpts { allow_http: true },
+            )
+            .unwrap(),
+        )
+        .unwrap()
+        .with_free(Arc::new(move |_| Some(free.load(Ordering::SeqCst))));
+        let base = rig.server.uri();
+        // (id, Minecraft, Fabric Loader, published), newest first as Modrinth lists them.
+        let versions = [
+            ("old", "26.2", "0.18.0", "2026-12-12"),
+            ("n1", "26.4", "0.19.0", "2026-12-10"),
+            ("s2", "26.3", "0.18.2", "2026-12-08"),
+            ("s1", "26.3", "0.18.1", "2026-12-01"),
+        ];
+        let mut listed = Vec::new();
+        for (id, mc, at, date) in versions {
+            let index = serde_json::json!({
+                "formatVersion": 1, "game": "minecraft", "versionId": id, "name": "Moving Pack", "files": [],
+                "dependencies": {"minecraft": mc, "fabric-loader": at},
+            });
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let opts = zip::write::SimpleFileOptions::default();
+            zip.start_file("modrinth.index.json", opts).unwrap();
+            zip.write_all(index.to_string().as_bytes()).unwrap();
+            zip.start_file("overrides/config/pack.txt", opts).unwrap();
+            zip.write_all(id.as_bytes()).unwrap();
+            let body = zip.finish().unwrap().into_inner();
+            listed.push(serde_json::json!({
+                "id": id, "project_id": "MovingPack", "name": id, "version_number": id,
+                "version_type": "release", "date_published": format!("{date}T00:00:00Z"),
+                "game_versions": [mc], "loaders": ["fabric"],
+                "files": [{
+                    "hashes": {"sha512": sha512_of(&body), "sha1": "0".repeat(40)},
+                    "url": format!("{base}/files/{id}.mrpack"), "filename": format!("{id}.mrpack"),
+                    "primary": true, "size": body.len(),
+                }],
+            }));
+            rig.rt.block_on(
+                Mock::given(method("GET"))
+                    .and(path(format!("/files/{id}.mrpack")))
+                    .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+                    .mount(&rig.server),
+            );
+        }
+        rig.rt.block_on(
+            Mock::given(method("GET"))
+                .and(path("/project/MovingPack/version"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(&listed))
+                .mount(&rig.server),
+        );
+        let (game, outcome) = games.install("MovingPack", "s1", &|_| {});
+        let game = game.unwrap_or_else(|| panic!("{outcome:?}"));
+        let cfg = || instance::load(&layout, &game).unwrap();
+        let versions_of = || (cfg().minecraft, cfg().fabric_loader);
+        assert_eq!(versions_of(), ("26.3".into(), Some("0.18.1".into())));
+        let game_dir = GameDirs::core(layout.clone()).game(&game).unwrap();
+        let level = game_dir.join("saves/Alfa/level.dat");
+        std::fs::create_dir_all(level.parent().unwrap()).unwrap();
+        std::fs::write(&level, b"alfa on 26.3").unwrap();
+        let pack_file = || std::fs::read_to_string(game_dir.join("config/pack.txt")).unwrap();
+        assert_eq!(pack_file(), "s1");
+        // The offer: the newest overall, on the newer Minecraft, with the own Minecraft's update beside it; the
+        // ready pack's game and the plain own game of the rig get none.
+        let offered = games.updates().unwrap();
+        assert_eq!(offered.len(), 1, "{offered:?}");
+        assert_eq!(
+            (
+                offered[0].instance.as_str(),
+                offered[0].version.id.as_str(),
+                offered[0].minecraft.as_deref(),
+                offered[0].stay.as_ref().map(|v| v.id.as_str()),
+            ),
+            (game.as_str(), "n1", Some("26.4"), Some("s2"))
+        );
+        // Without the player's word a version for another Minecraft is a new game; an older one always.
+        for (version, moving) in [("n1", false), ("old", true), ("old", false)] {
+            let outcome = match moving {
+                true => games.update_moving(&game, version, &|_| {}),
+                false => games.update(&game, version, &|_| {}),
+            };
+            let Outcome::Failed(why) = outcome else {
+                panic!("{version} (moving {moving}) updated the game");
+            };
+            assert!(why.contains("another Minecraft"), "{why}");
+        }
+        let copies = layout.root().join("backups").join(&game);
+        assert!(!copies.exists());
+        // No room for the worlds' copy: refused, nothing changed.
+        room.store(1000, Ordering::SeqCst);
+        let Outcome::Failed(why) = games.update_moving(&game, "n1", &|_| {}) else {
+            panic!("updated without a copy");
+        };
+        assert!(
+            why.contains("Not enough room") && why.contains("not updated"),
+            "{why}"
+        );
+        assert_eq!(versions_of(), ("26.3".into(), Some("0.18.1".into())));
+        assert_eq!(pack_file(), "s1");
+        assert!(!copies.exists());
+        assert_eq!(games.updates().unwrap().len(), 1);
+        // With room: the worlds copied, then the pack's content, Minecraft and loader.
+        room.store(u64::MAX, Ordering::SeqCst);
+        let Outcome::Note(said) = games.update_moving(&game, "n1", &|_| {}) else {
+            panic!("no note");
+        };
+        assert!(
+            said.contains("Minecraft 26.4") && said.contains("Worlds → Backups"),
+            "{said}"
+        );
+        assert_eq!(versions_of(), ("26.4".into(), Some("0.19.0".into())));
+        assert_eq!(pack_file(), "n1");
+        let zips: Vec<std::path::PathBuf> = (std::fs::read_dir(&copies).unwrap())
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(zips.len(), 1, "{zips:?}");
+        let name = zips[0].file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            name.starts_with("Alfa-") && name.ends_with("-pack-update.zip"),
+            "{name}"
+        );
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&zips[0]).unwrap()).unwrap();
+        let mut body = String::new();
+        std::io::Read::read_to_string(&mut z.by_name("Alfa/level.dat").unwrap(), &mut body)
+            .unwrap();
+        assert_eq!(body, "alfa on 26.3");
+        assert_eq!(std::fs::read(&level).unwrap(), b"alfa on 26.3");
+        assert!(games.updates().unwrap().is_empty());
+        // „Przywróć stan sprzed aktualizacji”: the versions the restored content ran on come back with it.
+        let Outcome::Note(said) = rig.mods.restore_snapshot(&game) else {
+            panic!("no note");
+        };
+        assert!(
+            said.contains("Minecraft 26.3 again") && said.contains("Worlds → Backups"),
+            "{said}"
+        );
+        assert_eq!(versions_of(), ("26.3".into(), Some("0.18.1".into())));
+        // Restored once more: the game is on those versions already, nothing more to say.
+        assert_eq!(rig.mods.restore_snapshot(&game), Outcome::Done);
+        // It is version s1 of its pack again: the move is offered again at once (the answer kept for the floor's
+        // two minutes was for what the games had then), and a day later.
+        let offered = games.updates().unwrap();
+        assert_eq!(
+            (offered.len(), offered[0].version.id.as_str()),
+            (1, "n1"),
+            "{offered:?}"
+        );
+        let tomorrow = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 86_400;
+        let later = games.with_clock(Arc::new(move || tomorrow));
+        let offered = later.updates().unwrap();
+        assert_eq!(
+            (
+                offered.len(),
+                offered[0].version.id.as_str(),
+                offered[0].minecraft.as_deref()
+            ),
+            (1, "n1", Some("26.4"))
+        );
+        // The pre-flight's „Przywróć” after a failed first start on the new Minecraft goes the same way.
+        let Outcome::Note(_) = later.update_moving(&game, "n1", &|_| {}) else {
+            panic!("no note");
+        };
+        assert_eq!(versions_of(), ("26.4".into(), Some("0.19.0".into())));
+        let Outcome::Note(said) = rig.mods.fix(&game, &ModFix::Restore, &|_| {}) else {
+            panic!("no note");
+        };
+        assert!(said.contains("Minecraft 26.3 again"), "{said}");
+        assert_eq!(versions_of(), ("26.3".into(), Some("0.18.1".into())));
     }
 
     /// „Dodaj plik moda”: a Fabric mod goes into the own game's `mods/` and is listed as an own file (no updates);

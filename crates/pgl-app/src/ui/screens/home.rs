@@ -53,6 +53,8 @@ pub const ART: &str = "home-art";
 pub const ART_FRAME: &str = "home-art-frame";
 pub const ART_FADE: &str = "home-art-fade";
 pub const WHO: &str = "home-who";
+/// The debug selector of the face on Graj's account button.
+pub const ACCOUNT_FACE: &str = "home-account-face";
 pub const COLUMN: &str = "home-column";
 /// Where a short message stands on Home: under the column, as wide as it.
 pub const BELOW: &str = "home-below";
@@ -596,7 +598,7 @@ pub fn steam_hint(text: String, hide: Stateful<Div>) -> Div {
         .child(hide)
 }
 
-/// Home's body: the column over the picture. `tile`, `settings` and `quit` come
+/// Home's body: the column over the picture. `tile` and the `buttons` under it (Konto, Ustawienia, Wyjdź) come
 /// with their mouse handlers attached. `below` is a short message (a toast, or the offer of
 /// a report): it hangs under the column, as wide as the column whatever it says, so it stays
 /// on the solid page and moves nothing above it.
@@ -604,8 +606,7 @@ pub fn steam_hint(text: String, hide: Stateful<Div>) -> Div {
 pub fn body(
     art: Option<Art>,
     tile: Stateful<Div>,
-    settings: Stateful<Div>,
-    quit: Stateful<Div>,
+    buttons: [Stateful<Div>; 3],
     who: widgets::Rich,
     pad: Option<Stateful<Div>>,
     slider: Option<Div>,
@@ -631,14 +632,7 @@ pub fn body(
         .w(rems(HERO_REM))
         .max_w_full()
         .child(tile.w_full())
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(space(4))
-                .child(settings)
-                .child(quit),
-        )
+        .child(div().flex().items_center().gap(space(4)).children(buttons))
         // The signed-in line, and at its right end Graj's „Sterowanie padem” (as low as the line, so the
         // column keeps its height).
         .child(
@@ -849,12 +843,13 @@ pub fn card_column_spaced(
         )
 }
 
-/// Home signed in, installed and never played: what [`showcase`]'s steps start from.
+/// Home signed in, installed and never played: what [`showcase`]'s steps start from. Its game is on the Minecraft
+/// our server and packs are on, as the published Play-screen pictures show it (shots2641).
 pub fn showcase_base(settings: &AppSettings) -> AppState {
     let mut state = AppState::new(settings);
     let config = pgl_core::InstanceConfig {
         fabric_loader: Some("0.20.1".into()),
-        ..pgl_core::InstanceConfig::new("main", "26.3")
+        ..pgl_core::InstanceConfig::new("main", "26.4.1")
     };
     let host = pgl_core::HostInfo::from_sources(|_| None, |_| None, |_| None);
     for event in [
@@ -871,7 +866,7 @@ pub fn showcase_base(settings: &AppSettings) -> AppState {
         BackendEvent::AccountGamertags(vec![("0".into(), "GraczDemo".into())]),
         BackendEvent::AccountEditions(vec![("0".into(), true, true)]),
         BackendEvent::Home(JavaTile::Ready {
-            version: "26.3".into(),
+            version: "26.4.1".into(),
         }),
         BackendEvent::Instance(config, host, None),
     ] {
@@ -921,11 +916,20 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
             "ready-long-ago",
             vec![event(BackendEvent::LastPlayed(Some(124)))],
         ),
-        ("ready-settings", vec![Msg::Nav(NavInput::Move(Dir::Down))]),
+        // The row under the tile: Konto (the accounts), Ustawienia, Wyjdź.
+        ("ready-account", vec![Msg::Nav(NavInput::Move(Dir::Down))]),
+        (
+            "ready-settings",
+            vec![
+                Msg::Nav(NavInput::Move(Dir::Down)),
+                Msg::Nav(NavInput::Move(Dir::Right)),
+            ],
+        ),
         (
             "ready-quit",
             vec![
                 Msg::Nav(NavInput::Move(Dir::Down)),
+                Msg::Nav(NavInput::Move(Dir::Right)),
                 Msg::Nav(NavInput::Move(Dir::Right)),
             ],
         ),
@@ -995,6 +999,7 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
                 home(JavaTile::InstallNeeded),
                 installing(Phase::Assets),
                 Msg::Nav(NavInput::Move(Dir::Down)),
+                Msg::Nav(NavInput::Move(Dir::Right)),
             ],
         ),
         (
@@ -1009,15 +1014,6 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
             vec![home(JavaTile::RepairNeeded), installing(Phase::Runtime)],
         ),
         ("running", vec![event(BackendEvent::GameStarted)]),
-        (
-            // Narrow offline play: Play's network failure offers „Graj offline” (the primary signed in here).
-            "failure-offline",
-            vec![
-                accept(),
-                event(BackendEvent::OfflineOffer),
-                event(BackendEvent::Failed(Origin::Play, network)),
-            ],
-        ),
         (
             // A Play gone on offline, its game starting: the tile says so.
             "offline-launching",
@@ -1048,10 +1044,14 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
         (
             "warning",
             vec![event(BackendEvent::Warnings(vec![
-                LaunchWarning::GamescopeMissing,
+                LaunchWarning::OptionLeftOut,
             ]))],
         ),
     ]
+    .into_iter()
+    // Dialogs with long content over Home, opened by `settings::showcase_finish`.
+    .chain(super::settings::LONG_DIALOGS.map(|name| (name, Vec::new())))
+    .collect()
 }
 
 #[cfg(test)]

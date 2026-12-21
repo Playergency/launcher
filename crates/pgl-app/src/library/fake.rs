@@ -1,15 +1,15 @@
 //! Sample services for the shell screens: believable, deterministic, in memory. No file is
 //! read or written, nothing goes over the network, nobody is signed in. What a real backend
 //! would do and these cannot (back up, open a folder, apply a skin) answers as if done, with
-//! nothing written; split screen's „Uruchom” stays disabled.
+//! nothing written.
 
 use std::sync::{Mutex, PoisonError};
 
 use super::{
     ContentKind, GameMode, GameVersion, HitPage, Icon, InstalledMod, Instance, Loader, ModFix,
     ModHit, ModPlan, ModProgress, ModSource, ModUpdate, Modpack, Outcome, PackItem, PlanLine,
-    RemoveInfo, Server, ServerList, Skin, SkinFile, SkinModel, SkinService, SkinsInfo, SplitScreen,
-    SplitStatus, Text, VersionCatalog, VersionKind, World, WorldStore,
+    RemoveInfo, Server, ServerList, Skin, SkinFile, SkinModel, SkinService, SkinsInfo, Text,
+    VersionCatalog, VersionKind, World, WorldStore,
 };
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -1453,28 +1453,6 @@ impl VersionCatalog for FakeVersions {
                 .ok_or_else(|| "NeoForge is not offered for this game version.".to_string());
         }
         Ok((loader == Loader::Fabric).then(|| newest.to_string()))
-    }
-}
-
-// ---- split screen ----
-
-pub struct FakeSplit;
-
-/// The sample accounts (no real account is read).
-pub const ACCOUNTS: [&str; 2] = ["KrolBlokow", "Kuba_TV"];
-
-impl SplitScreen for FakeSplit {
-    fn pads(&self) -> Vec<String> {
-        vec![
-            "Steam Virtual Gamepad".into(),
-            "Xbox Wireless Controller".into(),
-        ]
-    }
-    fn accounts(&self) -> Vec<String> {
-        ACCOUNTS.iter().map(|a| (*a).into()).collect()
-    }
-    fn status(&self) -> SplitStatus {
-        SplitStatus::NeedsMod
     }
 }
 

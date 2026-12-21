@@ -33,7 +33,6 @@ pub mod libc {
     pub const ELOOP: c_int = -40;
     pub const ENOTDIR: c_int = -20;
     pub const ETXTBSY: c_int = -26;
-    pub const EEXIST: c_int = 80; // ERROR_FILE_EXISTS
     pub const ENXIO: c_int = -6;
     /// `ERROR_HANDLE_DISK_FULL`.
     pub const EDQUOT: c_int = 39;
@@ -362,9 +361,6 @@ pub mod rustix {
             pub fn from_raw(raw: i32) -> Option<Pid> {
                 u32::try_from(raw).ok().filter(|p| *p != 0).map(Pid)
             }
-            pub fn as_raw_nonzero(self) -> u32 {
-                self.0
-            }
         }
 
         /// The process tree rooted at `pid` (Windows has no process groups; the game was started with
@@ -500,18 +496,47 @@ pub mod rustix {
     }
 }
 
-/// The bytes an unprivileged user may still write on the file system that holds `path` (statvfs: free blocks for
-/// non-root times the fragment size); `None` when it cannot be asked. The nearest existing folder of `path` is asked,
-/// so a folder not made yet is answered for where it will be.
-#[cfg(unix)]
+/// The bytes an unprivileged user may still write on the file system that holds `path`; `None` when it cannot be
+/// asked. The nearest existing folder of `path` is asked (a file: its folder), so a folder not made yet is answered
+/// for where it will be.
+/// Unix: statvfs (free blocks for non-root times the fragment size). Windows: `GetDiskFreeSpaceExW`'s bytes available
+/// to the caller (quotas included), through winsafe's safe API.
 pub fn free_bytes(path: &std::path::Path) -> Option<u64> {
-    let at = path.ancestors().find(|p| p.exists())?;
+    let at = path
+        .ancestors()
+        .find(|p| !p.as_os_str().is_empty() && p.is_dir())?;
+    free_bytes_at(at)
+}
+
+#[cfg(unix)]
+fn free_bytes_at(at: &std::path::Path) -> Option<u64> {
     let s = rustix::fs::statvfs(at).ok()?;
     Some(s.f_bavail.saturating_mul(s.f_frsize))
 }
 
-/// Windows: not asked (no safe API in the tree; a copy that runs out of space fails by itself and is undone).
 #[cfg(windows)]
-pub fn free_bytes(_path: &std::path::Path) -> Option<u64> {
-    None
+fn free_bytes_at(at: &std::path::Path) -> Option<u64> {
+    // Any folder on the volume is accepted, not only its root; a path that is not Unicode cannot be passed.
+    let dir = at.to_str()?;
+    let mut avail = 0u64;
+    winsafe::GetDiskFreeSpaceEx(Some(dir), Some(&mut avail), None, None).ok()?;
+    Some(avail)
+}
+
+#[cfg(test)]
+mod tests {
+    /// The probe answers on every platform (Windows too): an existing folder and a folder not made
+    /// yet under it are answered for the same disk, and a file's folder is asked for a file.
+    #[test]
+    fn free_space_is_answered_for_a_folder_and_for_one_not_made_yet() {
+        let dir = tempfile::tempdir().unwrap();
+        let here = super::free_bytes(dir.path()).expect("the probe answers for an existing folder");
+        assert!(here > 0, "a test machine's temp disk has room");
+        let later = super::free_bytes(&dir.path().join("not").join("made").join("yet"))
+            .expect("the probe answers for a folder not made yet");
+        // Other writers share the disk: the two answers are close, not equal.
+        assert!(here.abs_diff(later) < 1 << 30, "{here} vs {later}");
+        std::fs::write(dir.path().join("f"), b"x").unwrap();
+        assert!(super::free_bytes(&dir.path().join("f")).is_some());
+    }
 }

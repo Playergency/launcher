@@ -39,19 +39,33 @@ pub mod split_seats;
 pub mod split_setup;
 pub mod state;
 pub mod steam_art;
+#[cfg(target_os = "linux")]
+pub mod steamfix;
 pub mod stop_guard;
 #[cfg(target_os = "linux")]
 pub mod sway_bundle;
+pub mod testsplit;
+// The Windows move of the test build: its logic tested on every system, its system calls Windows only.
+#[cfg(any(windows, test))]
+pub mod testsplit_win;
 pub mod theme;
 pub mod tuning;
 pub mod ui;
 pub mod update;
 pub mod video;
 
-/// Binary name, also the Wayland app id and the X11 class.
-pub const APP_ID: &str = "playergency-launcher";
-/// Window title.
-pub const APP_TITLE: &str = "Playergency Launcher";
+/// This build's identity: the production launcher or the side-by-side test build (`PGL_IDENTITY` at build
+/// time; `pgl_core::identity`).
+pub const IDENTITY: pgl_core::identity::Identity = pgl_core::identity::current();
+/// The program's file name (both identities: the updater's swap, install.sh and Steam's shortcut name it).
+pub const EXE_NAME: &str = "playergency-launcher";
+/// The Wayland app id and the X11 class: `playergency-launcher`, the test build's `playergency-launcher-test` (its own
+/// menu entry, so docks group the two apart).
+pub const APP_ID: &str = IDENTITY.app_id;
+/// The window title, as the OS lists it: „Playergency Launcher”, the test build's „Playergency Launcher Test”.
+pub const APP_TITLE: &str = IDENTITY.name;
+/// The product's name where the app itself speaks (Discord's presence): the same in both builds.
+pub const PRODUCT_NAME: &str = "Playergency Launcher";
 
 /// How the app itself is started.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -76,8 +90,21 @@ pub enum Mode {
     /// Print the licence notice and every third-party part's licence ([`LICENSES`]) and exit.
     Licenses,
     /// Write the library pictures of the launcher's existing Steam entry now (`backend::steam_artwork`), print a
-    /// line per account and exit (install.sh `--add-to-steam`).
+    /// line per account and exit (install.sh, after SteamOS's own "Add to Steam").
     SteamArtwork,
+    /// „Dodaj do Steam” without a window (install.sh on a Linux that is not SteamOS): the launcher's entry and
+    /// pictures on the Steam account signed in last while Steam is closed; Steam is never closed for it
+    /// (`backend::steam_add`; exit 7: several accounts and none known, nothing written).
+    AddToSteam,
+    /// Print this build's identity as `key=value` lines (`pgl_core::identity`; install.sh reads it: where the install
+    /// goes, its menu entry) and exit.
+    Identity,
+    /// The test build: move an old test install out of the production launcher's place (install.sh, before it
+    /// installs; `testsplit::move_old_install`) and exit.
+    MoveOldTestInstall,
+    /// The test build: Steam's entry of the old place renamed now, before Steam starts (the systemd user unit
+    /// `steamfix` arms where Steam never closes; `testsplit::finish_steam_rename`), then the unit removed.
+    FinishSteamRename,
 }
 
 /// What `--licenses` prints: the launcher's own licence line, then THIRD-PARTY-NOTICES.md (written by
@@ -104,6 +131,10 @@ pub fn needs_lock(mode: Mode) -> NeedsLock {
         Mode::Version
         | Mode::Licenses
         | Mode::SteamArtwork
+        | Mode::AddToSteam
+        | Mode::Identity
+        | Mode::MoveOldTestInstall
+        | Mode::FinishSteamRename
         | Mode::HandoverProbe
         | Mode::App(Launch { demo: true, .. }) => NeedsLock::No,
         Mode::App(Launch { demo: false, .. }) => NeedsLock::Yes,
@@ -125,6 +156,12 @@ where
         [one] if one.as_ref() == "--version" => return Ok(Mode::Version),
         [one] if one.as_ref() == "--licenses" => return Ok(Mode::Licenses),
         [one] if one.as_ref() == "--steam-artwork" => return Ok(Mode::SteamArtwork),
+        [one] if one.as_ref() == "--add-to-steam" => return Ok(Mode::AddToSteam),
+        [one] if one.as_ref() == "--identity" => return Ok(Mode::Identity),
+        [one] if one.as_ref() == "--move-old-test-install" => {
+            return Ok(Mode::MoveOldTestInstall);
+        }
+        [one] if one.as_ref() == "--finish-steam-rename" => return Ok(Mode::FinishSteamRename),
         _ => {}
     }
     let mut launch = Launch::default();
@@ -138,12 +175,19 @@ where
         let flag = match arg.as_ref() {
             "--demo" => &mut launch.demo,
             "--diagnostics" => &mut launch.diagnostics,
-            "--handover-probe" | "--version" | "--licenses" | "--steam-artwork" => {
+            "--handover-probe"
+            | "--version"
+            | "--licenses"
+            | "--steam-artwork"
+            | "--add-to-steam"
+            | "--identity"
+            | "--move-old-test-install"
+            | "--finish-steam-rename" => {
                 return Err(format!("{} takes no other argument", arg.as_ref()));
             }
             other => {
                 return Err(format!(
-                    "unknown argument: {other} (use --demo, --diagnostics, --handover-probe, --licenses, --steam-artwork or --version)"
+                    "unknown argument: {other} (use --demo, --diagnostics, --handover-probe, --licenses, --steam-artwork, --add-to-steam or --version)"
                 ));
             }
         };
@@ -158,6 +202,19 @@ where
 /// updater can order builds), else the crate's version.
 pub fn release_version() -> &'static str {
     pgl_core::release_version()
+}
+
+/// What `--identity` prints: `key=value` lines, one per field install.sh reads.
+pub fn identity_lines() -> String {
+    let i = IDENTITY;
+    format!(
+        "channel={}\nname={}\ndata_dir={}\napp_id={}\nmark={}\n",
+        i.channel,
+        i.name,
+        i.data_dir,
+        i.app_id,
+        pgl_core::identity::MARK
+    )
 }
 
 /// `playergency-launcher <release version> (<git sha>)`; the sha is `PGL_GIT_SHA` at build time,
@@ -215,6 +272,15 @@ mod tests {
         assert_eq!(parse_args(["--licenses"]), Ok(Mode::Licenses));
         assert_eq!(parse_args(["--steam-artwork"]), Ok(Mode::SteamArtwork));
         assert!(parse_args(["--steam-artwork", "--demo"]).is_err());
+        assert_eq!(parse_args(["--add-to-steam"]), Ok(Mode::AddToSteam));
+        assert_eq!(parse_args(["--identity"]), Ok(Mode::Identity));
+        assert_eq!(
+            parse_args(["--move-old-test-install"]),
+            Ok(Mode::MoveOldTestInstall)
+        );
+        assert!(identity_lines().starts_with(&format!("channel={}\n", IDENTITY.channel)));
+        assert!(parse_args(["--add-to-steam", "--steam-artwork"]).is_err());
+        assert!(parse_args(["--demo", "--add-to-steam"]).is_err());
         assert!(parse_args(["--licenses", "--demo"]).is_err());
         assert!(parse_args(["--versoin"]).is_err());
         assert!(parse_args(["--version", "--diagnostics"]).is_err());
@@ -261,6 +327,7 @@ mod tests {
         assert_eq!(needs_lock(Mode::Version), NeedsLock::No);
         assert_eq!(needs_lock(Mode::Licenses), NeedsLock::No);
         assert_eq!(needs_lock(Mode::SteamArtwork), NeedsLock::No);
+        assert_eq!(needs_lock(Mode::AddToSteam), NeedsLock::No);
         let app = |demo, diagnostics| {
             Mode::App(Launch {
                 demo,

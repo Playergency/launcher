@@ -59,8 +59,8 @@ pub const SPLIT_NEW_WORLD_PROPERTY: &str = "playergency.split.newworld";
 pub const SPLIT_TILE_PROPERTY: &str = "playergency.split.tile";
 
 /// Player 1's JVM argument for „Nowy świat” ([`SPLIT_NEW_WORLD_PROPERTY`]).
-pub fn new_world_prop() -> &'static str {
-    "-Dplayergency.split.newworld=true"
+pub fn new_world_prop() -> String {
+    format!("-D{SPLIT_NEW_WORLD_PROPERTY}=true")
 }
 /// The instance folders every non-primary player gets from the instance's own `.minecraft` ([`mirror_shared`]).
 pub const SHARED_RO: [&str; 3] = ["mods", "resourcepacks", "shaderpacks"];
@@ -1792,12 +1792,10 @@ pub fn write_state(state_dir: &Path, s: &PlayerState) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-// ---------------------------------------------------------------- which pad pressed A (for S6.6's join screen)
+// ---------------------------------------------------------------- the pad nodes
 
 /// Steam's virtual pads' vendor and product (sysfs `id/vendor`, `id/product`).
 pub const STEAM_VIRTUAL: (&str, &str) = ("28de", "11ff");
-const EV_KEY: u16 = 1;
-pub const BTN_SOUTH: u16 = 0x130;
 
 /// One pad node now: its node, name, `uniq` and whether it is Steam's virtual pad.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2219,83 +2217,6 @@ fn split_address(addr: &str) -> (String, Option<String>) {
 pub enum QuickPlay {
     World(String),
     Server(String),
-}
-
-/// One node's `(type, code, value)` events in one window.
-pub type NodeEvents = (PathBuf, Vec<(u16, u16, i32)>);
-
-/// The press-A judge: given each node's events in one window, the one node that saw A pressed. Two nodes at once
-/// is an error (one pad reaching two players: stop, S6.2a); none is `None` (try again: Steam feeds a new game's
-/// virtual pads only after a moment).
-pub fn pressed_of(events: &[NodeEvents]) -> Result<Option<PathBuf>, String> {
-    let hits: Vec<&PathBuf> = events
-        .iter()
-        .filter(|(_, ev)| {
-            ev.iter()
-                .any(|&(t, c, v)| t == EV_KEY && c == BTN_SOUTH && v == 1)
-        })
-        .map(|(n, _)| n)
-        .collect();
-    match hits.as_slice() {
-        [] => Ok(None),
-        [one] => Ok(Some((*one).clone())),
-        many => Err(format!("A came from {} pads at once", many.len())),
-    }
-}
-
-/// Which of `nodes` A is pressed on next, within `timeout` (raw `input_event` reads, non-blocking, 20 ms polls).
-/// The core function S6.6's „Naciśnij A” screen calls over [`pad_nodes_in`]'s set.
-pub fn which_pad_pressed(
-    nodes: &[PathBuf],
-    timeout: std::time::Duration,
-) -> Result<Option<PathBuf>, String> {
-    use crate::os::fs::OpenOptionsExt;
-    use std::io::Read;
-    let mut open: Vec<(PathBuf, std::fs::File)> = nodes
-        .iter()
-        .filter_map(|n| {
-            std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NONBLOCK)
-                .open(n)
-                .ok()
-                .map(|f| (n.clone(), f))
-        })
-        .collect();
-    let drain = |f: &mut std::fs::File| {
-        let mut out = Vec::new();
-        let mut buf = [0u8; 24 * 64];
-        while let Ok(n) = f.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            for c in buf[..n].as_chunks::<24>().0 {
-                out.push((
-                    u16::from_ne_bytes([c[16], c[17]]),
-                    u16::from_ne_bytes([c[18], c[19]]),
-                    i32::from_ne_bytes([c[20], c[21], c[22], c[23]]),
-                ));
-            }
-        }
-        out
-    };
-    for (_, f) in open.iter_mut() {
-        drain(f);
-    }
-    let start = std::time::Instant::now();
-    loop {
-        let events: Vec<NodeEvents> = open
-            .iter_mut()
-            .map(|(n, f)| (n.clone(), drain(f)))
-            .collect();
-        if let Some(n) = pressed_of(&events)? {
-            return Ok(Some(n));
-        }
-        if start.elapsed() >= timeout {
-            return Ok(None);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
 }
 
 pub mod direct;

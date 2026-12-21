@@ -34,6 +34,10 @@ pub mod ids {
     use crate::focus::FocusId;
 
     pub const JAVA: FocusId = FocusId::new("java");
+    /// Graj's way to Konto (the accounts: switch, add, remove), first in the row under the tile.
+    pub const ACCOUNT: FocusId = FocusId::new("account");
+    /// „Konta” on Profil's card: the same list.
+    pub const PROFILE_ACCOUNTS: FocusId = FocusId::new("profile-accounts");
     pub const SETTINGS: FocusId = FocusId::new("settings");
     /// The on-screen way back, for the mouse; the same as B.
     pub const BACK: FocusId = FocusId::new("back");
@@ -54,6 +58,10 @@ pub mod ids {
     /// „Otwórz w przeglądarce” (a desktop): the sign-in page in the system's browser, the code to the clipboard.
     pub const LOGIN_OPEN: FocusId = FocusId::new("login-open");
     pub const LOGIN_COPY_CODE: FocusId = FocusId::new("login-copy-code");
+    /// Where the focus rests while a sign-in is under way and has nothing to press (the wait for a code; the code
+    /// where it cannot be copied or opened, Steam's gaming mode): what the screen shows, the card or the code. It
+    /// takes no A, so an A pressed twice never calls the sign-in off; B goes back as everywhere.
+    pub const LOGIN_REST: FocusId = FocusId::new("login-rest");
     pub const OPEN_ACCOUNT: FocusId = FocusId::new("open-account");
     pub const LANGUAGE: FocusId = FocusId::new("language");
     /// The first start's language step: „Polski” and „English”.
@@ -68,6 +76,10 @@ pub mod ids {
     pub const SETUP_SIGN_IN: FocusId = FocusId::new("setup-sign-in");
     pub const SETUP_SKIP: FocusId = FocusId::new("setup-skip");
     pub const SETUP_DONE: FocusId = FocusId::new("setup-done");
+    /// The first start's VR step: „Dalej” (on with the switch as it stands) and „Pomiń” (on with VR as it was before the
+    /// step); the switch is Ustawienia's own (`library::ids::VR_SUPPORT`).
+    pub const SETUP_NEXT: FocusId = FocusId::new("setup-next");
+    pub const SETUP_VR_SKIP: FocusId = FocusId::new("setup-vr-skip");
     pub const OPEN_STEAM: FocusId = FocusId::new("open-steam");
     /// „Status na Discordzie” (on by default), beside Konto.
     pub const DISCORD: FocusId = FocusId::new("discord-status");
@@ -85,7 +97,6 @@ pub mod ids {
     /// Ustawienia → Aktualizacje, and that screen's rows: the mode, the channel, its one button.
     pub const OPEN_UPDATES: FocusId = FocusId::new("open-updates");
     pub const UPDATE_MODE: FocusId = FocusId::new("update-mode");
-    pub const UPDATE_CHANNEL: FocusId = FocusId::new("update-channel");
     pub const UPDATE_ACTION: FocusId = FocusId::new("update-action");
     pub const DIAG_GRID: FocusId = FocusId::new("diag-grid");
     pub const DIAG_HANDOVER: FocusId = FocusId::new("diag-handover");
@@ -130,10 +141,6 @@ pub mod ids {
 
     // Zaawansowane: one row per tuning option, then what can be done to the install.
     pub const ADV_HEAP: FocusId = FocusId::new("adv-heap");
-    pub const ADV_GAMESCOPE: FocusId = FocusId::new("adv-gamescope");
-    pub const ADV_GAMESCOPE_SIZE: FocusId = FocusId::new("adv-gamescope-size");
-    pub const ADV_GAMESCOPE_REFRESH: FocusId = FocusId::new("adv-gamescope-refresh");
-    pub const ADV_GAMESCOPE_FILTER: FocusId = FocusId::new("adv-gamescope-filter");
     pub const ADV_GAMEMODE: FocusId = FocusId::new("adv-gamemode");
     /// „MangoHud” (the device's, beside GameMode).
     pub const ADV_MANGOHUD: FocusId = FocusId::new("adv-mangohud");
@@ -161,12 +168,8 @@ pub mod ids {
 
     /// Every item that tunes the game or changes its install: they live under Zaawansowane
     /// and nowhere else.
-    pub const TUNING: [FocusId; 17] = [
+    pub const TUNING: [FocusId; 13] = [
         ADV_HEAP,
-        ADV_GAMESCOPE,
-        ADV_GAMESCOPE_SIZE,
-        ADV_GAMESCOPE_REFRESH,
-        ADV_GAMESCOPE_FILTER,
         ADV_GAMEMODE,
         ADV_MANGOHUD,
         ADV_GAME_LANG,
@@ -186,10 +189,6 @@ pub mod ids {
         use crate::tuning::Opt;
         Some(match id {
             ADV_HEAP => Opt::Heap,
-            ADV_GAMESCOPE => Opt::Gamescope,
-            ADV_GAMESCOPE_SIZE => Opt::GamescopeSize,
-            ADV_GAMESCOPE_REFRESH => Opt::GamescopeRefresh,
-            ADV_GAMESCOPE_FILTER => Opt::GamescopeFilter,
             ADV_GAMEMODE => Opt::GameMode,
             ADV_JVM_ARGS => Opt::JvmArgs,
             ADV_ENV => Opt::Env,
@@ -334,7 +333,7 @@ pub enum HomeTab {
     /// Home as it always was: the Java tile, Konto, Ustawienia, Wyjdź (and the skin).
     #[default]
     Play,
-    /// The player's games: Polecamy's ready packs, then every other game, each with Ustaw and Edytuj
+    /// The player's games: Polecamy's ready packs, then every other game, each with Wybierz and Edytuj
     /// (`library::LibraryState::tiles`).
     Library,
     /// The servers of the game folder Play starts (`Page::Servers`, inside Home).
@@ -504,10 +503,23 @@ pub enum Modal {
     /// that scrolls, the focus on the version chosen; A or a click picks it, B, Esc or a click outside leaves the
     /// version as it was.
     VersionPick,
+    /// A QR code of Profil (the name-change page, a linking method's page) with its address, over the page:
+    /// the page itself never grows, so nothing of it goes under the fold. „Zamknij”, B, Esc
+    /// or a click outside closes it.
+    Qr(QrPage),
     /// „Dostępna nowa wersja X” with what is new (Aktualizuj / Później): the updates' banner.
     UpdateOffer,
     /// The asked update is installed: restart now? (Uruchom ponownie / Później)
     UpdateReady,
+}
+
+/// Which page a [`Modal::Qr`] code leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QrPage {
+    /// minecraft.net's profile page, where the name is changed (`i18n::NAME_CHANGE_URL`).
+    NameChange,
+    /// The official page of linking method `i` (`account::LINK_METHODS`).
+    Link(usize),
 }
 
 /// The message about mods that cannot load together: what the check found, and the fixes (`None` while the
@@ -540,6 +552,26 @@ pub enum Answer {
     Action,
 }
 
+/// The drawn column of a focus row, by its first item, on the screens laid out in columns whose rows are listed
+/// one column after the other (`focus::Layer::set_columns`; found by the shell's test
+/// `left_and_right_reach_what_is_drawn_beside`):
+/// - Graj: „Sterowanie padem” (and, after a crash, the report's button) stands right of „Ustawienia” and
+///   „Wyjdź”, a line lower;
+/// - Profil (`wide`: its two columns are drawn): the linking card stands right of the account card and the name
+///   card.
+///
+/// Every other row answers `None` (its screen is one column, or lists a line of both columns as one row, as
+/// Ustawienia does).
+pub fn drawn_column(id: FocusId, wide: bool) -> Option<u8> {
+    match id.name {
+        "account" | "settings" | "quit" => Some(0),
+        "open-pad" | "crash-report" => Some(1),
+        "account-action" | "open-skins" | "profile-accounts" | "account-name" if wide => Some(0),
+        "account-link" | "account-link-server" if wide => Some(1),
+        _ => None,
+    }
+}
+
 /// The one rule for the first focus of a question: a destructive one starts on „Anuluj”, a harmless one on its
 /// action. `None` for a message that is not a yes/no question (a failure, a list of fixes, a menu), and for the Steam
 /// offer, whose answers are its own track's. Every question is named here, with no catch-all: a new one has to choose.
@@ -569,6 +601,8 @@ pub fn question_focus(modal: &Modal) -> Option<Answer> {
             | C::OlderTarget { .. }
             | C::WorldThere { .. }
             | C::UpgradeTarget { .. } => Cancel,
+            // A pack's update that moves the game to a newer Minecraft converts its worlds for good.
+            C::UpdateModpack { moves: Some(_), .. } => Cancel,
             // A blocked plan or a refused import has only „Anuluj” (the layer has nothing else).
             C::Install(_)
             | C::InstallPack(_)
@@ -584,6 +618,7 @@ pub fn question_focus(modal: &Modal) -> Option<Answer> {
         | Modal::Missing(_)
         | Modal::Mods(_)
         | Modal::Info(_)
+        | Modal::Qr(_)
         | Modal::Card(_)
         | Modal::VersionPick => return None,
     })
@@ -645,6 +680,17 @@ pub fn steam_tone(outcome: &SteamOutcome) -> ToastKind {
         SteamOutcome::NeedsRestart | SteamOutcome::DesktopOnly => ToastKind::Info,
         SteamOutcome::NoSteam | SteamOutcome::FlatpakOnly { .. } => ToastKind::Warning,
         SteamOutcome::ShutdownTimedOut => ToastKind::Error,
+        SteamOutcome::AccountUnknown => ToastKind::Warning,
+    }
+}
+
+/// A Steam account's name for the screen ([`AppState::steam_target`]): its `Debug` never shows it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SteamTargetName(pub String);
+
+impl std::fmt::Debug for SteamTargetName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SteamTargetName(..)")
     }
 }
 
@@ -675,6 +721,8 @@ pub fn steam_actions(outcome: &SteamOutcome) -> Vec<FocusId> {
         }
         SteamOutcome::NoSteam => vec![ids::STEAM_DONE, ids::STEAM_RETRY],
         SteamOutcome::ShutdownTimedOut => vec![ids::STEAM_DONE, ids::STEAM_RETRY],
+        // Signing in to Steam names the account: then "Sprawdź ponownie".
+        SteamOutcome::AccountUnknown => vec![ids::STEAM_DONE, ids::STEAM_RETRY],
         SteamOutcome::FlatpakOnly { .. }
         | SteamOutcome::DesktopOnly
         | SteamOutcome::NeedsRestart => vec![ids::STEAM_DONE],
@@ -683,12 +731,13 @@ pub fn steam_actions(outcome: &SteamOutcome) -> Vec<FocusId> {
 
 /// What a scenario demo of the Steam flow stands in for: the facts of the real start, kept
 /// while the scenario plays a start from the desktop in their place.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct RealStart {
     gaming_mode: bool,
     steam_start: SteamStart,
     steam_setup_done: bool,
     steam_added: bool,
+    steam_target: Option<SteamTargetName>,
 }
 
 /// What "try again" on a failure message does.
@@ -885,10 +934,18 @@ pub struct AppState {
     /// The player is fixed by the backend (the dev build's offline player): no sign-in, no sign-out (Konto shows
     /// the player and „Skórka”, no account button), and the sign-in screen is never opened.
     pub fixed_player: bool,
-    /// Profil's name-change line shows its QR code (A, Enter or a click on the line toggles it).
-    pub name_qr: bool,
-    /// Profil's linking section shows the QR code of this method's page (an index into `LINK_METHODS`).
-    pub link_qr: Option<usize>,
+    /// VR can run here: an OpenVR runtime (SteamVR, also the Steam Frame's) with its client library was found
+    /// (`pgl_core::vr::detect`, the same check the Library's VR pack waits for). Set by the app before the first start
+    /// is settled, read only for a first start; the setup's VR step shows only with it.
+    pub vr_possible: bool,
+    /// Profil is drawn in two columns (the shell says so from the window's width): Left and Right step between
+    /// them ([`drawn_column`]).
+    pub profile_wide: bool,
+    /// The open dialog's text (the update's notes, any other dialog's lines), for the shell to scroll (it owns the
+    /// scrolled part): Up and Down pressed there with no answer row that way since it last looked (down counts up),
+    /// and whether a dialog was opened anew (the text starts at its top).
+    pub notes_step: i32,
+    pub notes_top: bool,
     /// What each stored account is positively known to own (uuid, Java, Bedrock for PC), from its sign-in.
     pub editions: std::collections::BTreeMap<String, (bool, bool)>,
     /// What the backend does not serve: those controls are not shown.
@@ -951,8 +1008,6 @@ pub struct AppState {
     /// The Play that runs went on offline (narrow offline play, `BackendEvent::Offline`): Home's tile says
     /// „Gra offline – serwery logowania są niedostępne” until the game ends.
     pub offline_play: bool,
-    /// The Play failure that came may offer „Graj offline” (`BackendEvent::OfflineOffer`).
-    offline_offer: bool,
     /// The device's „MangoHud” (`AppSettings::mangohud`), changed in Zaawansowane.
     pub mangohud: bool,
     /// „Status na Discordzie” (`AppSettings::discord`): off, the shell's presence never connects.
@@ -1092,6 +1147,10 @@ pub struct AppState {
     steam_added: bool,
     /// How the launcher was started (set by the app before the first event).
     pub steam_start: SteamStart,
+    /// The name Steam shows for the account „Dodaj do Steam” writes to, only when this device has several Steam
+    /// accounts (`backend::steam_target_name`; set by the app while the offer is open). The offer and the Steam screen
+    /// name it. For the screen only: never logged, never saved, hidden from `Debug`.
+    pub steam_target: Option<SteamTargetName>,
     /// The first `Home` was seen: what a start does about Steam by itself was done.
     steam_greeted: bool,
     /// The first start's setup while it is unfinished (`AppSettings::first_start`); `None` once finished and for
@@ -1144,9 +1203,13 @@ pub struct Setup {
     pub at: SetupStep,
     reached: SetupStep,
     steam: bool,
+    vr: bool,
     account: bool,
     /// The name of the account signed in on the account step: the step says so and offers „Gotowe – Graj”.
     pub signed_in: Option<String>,
+    /// The set game (the favourite) before the VR step switched „Wsparcie VR” on, put back when it goes off there
+    /// again; `None` while the step has not switched it on (also after a quit: then a VR game set is only dropped).
+    vr_before: Option<Option<String>>,
 }
 
 impl Setup {
@@ -1156,6 +1219,7 @@ impl Setup {
             .filter(|s| match s {
                 SetupStep::Language => true,
                 SetupStep::Steam => self.steam,
+                SetupStep::Vr => self.vr,
                 SetupStep::Account => self.account,
             })
             .collect()
@@ -1207,8 +1271,11 @@ impl AppState {
             demo: false,
             banner: None,
             fixed_player: false,
-            name_qr: false,
-            link_qr: None,
+            vr_possible: false,
+            steam_target: None,
+            profile_wide: true,
+            notes_step: 0,
+            notes_top: false,
             editions: Default::default(),
             lacks: Lacks::NOTHING,
             gaming_mode: false,
@@ -1238,7 +1305,6 @@ impl AppState {
             note: None,
             game_running: false,
             offline_play: false,
-            offline_offer: false,
             game_window: false,
             crashed: None,
             crash_why: None,
@@ -1325,6 +1391,7 @@ impl AppState {
         state.library.lan_support = settings.lan;
         // „Wsparcie VR”: the runtime is looked for only with the switch on (never a file read for a player without VR).
         state.library.set_vr_support(settings.vr);
+        state.library.vr_pack_waits = settings.vr && settings.vr_pack_waits;
         state.library.split_side_by_side = settings.split_side_by_side;
         state.focus = FocusStack::new(state.layer_for(screen));
         state
@@ -1356,6 +1423,7 @@ impl AppState {
             mangohud: self.mangohud,
             steam_pad_hint_hidden: self.steam_pad_hint_hidden,
             vr: self.library.vr_support,
+            vr_pack_waits: self.library.vr_pack_waits,
             discord: self.discord,
         }
     }
@@ -1414,6 +1482,16 @@ impl AppState {
     /// paste from; the QR code is the way there).
     pub fn login_copies(&self) -> bool {
         matches!(self.login, LoginView::Code { .. }) && !self.gaming_mode
+    }
+
+    /// Whether a sign-in is under way with nothing to press for it: the wait for a code, and a code without its
+    /// copy buttons (gaming mode). The focus then rests on what is shown ([`ids::LOGIN_REST`]), not on „Wstecz”.
+    pub fn login_rests(&self) -> bool {
+        match self.login {
+            LoginView::Starting => true,
+            LoginView::Code { .. } => !self.login_copies(),
+            _ => false,
+        }
     }
 
     /// True once: the game log is to be read for its view ([`AppState::game_log_read`]).
@@ -1569,11 +1647,16 @@ impl AppState {
                 steam_start: self.steam_start,
                 steam_setup_done: self.steam_setup_done,
                 steam_added: self.steam_added,
+                steam_target: self.steam_target.take(),
             });
             self.gaming_mode = false;
             self.steam_start = SteamStart::Desktop;
             self.steam_setup_done = !first_start;
             self.steam_added = !first_start;
+            // A device with several Steam accounts: the offer names the one it adds to (a fixture name).
+            self.steam_target = scenario
+                .steam_target()
+                .map(|n| SteamTargetName(n.to_string()));
         }
     }
 
@@ -1584,6 +1667,7 @@ impl AppState {
             self.steam_start = real.steam_start;
             self.steam_setup_done = real.steam_setup_done;
             self.steam_added = real.steam_added;
+            self.steam_target = real.steam_target;
         }
     }
 
@@ -1626,8 +1710,17 @@ impl AppState {
 
     /// Whether a start from here offers to add the launcher to Steam (Steam's offer, or the first start's Steam
     /// step): a desktop start (not Steam's, not its gaming mode) and the offer not answered yet.
-    fn offers_steam(&self) -> bool {
+    pub fn offers_steam(&self) -> bool {
         self.steam_start == SteamStart::Desktop && !self.gaming_mode && !self.steam_setup_done
+    }
+
+    /// A Steam account here already has the launcher's entry (install.sh added it; `backend::steam_entry_exists`,
+    /// asked by the app before [`Self::settle_first_start`] while [`Self::offers_steam`]): the offer counts as
+    /// answered and added, so the first start has no Steam step and Home never asks. Kept with the next save of the
+    /// settings; until then each such start finds the entry again.
+    pub fn steam_entry_found(&mut self) {
+        self.steam_setup_done = true;
+        self.steam_added = true;
     }
 
     /// "Dodaj do Steam" (also "Spróbuj ponownie"): the Steam screen opens (unless it is open)
@@ -1732,54 +1825,38 @@ impl AppState {
         if opt == crate::tuning::Opt::MangoHud && (self.gaming_mode || host.gaming_mode) {
             return Some(Str::MangoHudInGamingMode);
         }
-        if opt.is_gamescope() {
-            if self.gaming_mode || host.gaming_mode {
-                return Some(Str::GamescopeInGamingMode);
-            }
-            if host.gamescope.is_none() {
-                return Some(Str::GamescopeNotInstalled);
-            }
-        }
         None
     }
 
-    /// Why the game's screen settings (gamescope's four rows) cannot be changed here, when
-    /// they cannot: in Steam's gaming mode, or without gamescope. The rows then leave the
-    /// screen, and one section in their place says why ([`AppState::advanced_rows`]): four
-    /// rows that each say the same „niedostępne” made the screen open as a wall. `None`
-    /// while they can be changed, and while there are no settings at all.
+    /// Why the start's own rows are not on the screen, when they are not: a platform that starts the game its own
+    /// way. One section in their place says so ([`AppState::advanced_rows`]). `None` otherwise, and while there
+    /// are no settings at all.
     pub fn screen_rows_folded(&self) -> Option<Str> {
         self.instance.as_ref()?;
         self.tuning.as_ref()?;
-        if self.lacks.launch_tuning {
-            return Some(Str::OwnStartTitle);
-        }
-        self.why_unavailable(ids::ADV_GAMESCOPE)
+        self.lacks.launch_tuning.then_some(Str::OwnStartTitle)
     }
 
-    /// The rows Zaawansowane shows, in order: the tuning rows, without the screen settings
-    /// while those cannot be changed here ([`AppState::screen_rows_folded`]). While there
+    /// The rows Zaawansowane shows, in order: the tuning rows, without the start's own where the platform starts
+    /// the game its own way ([`AppState::screen_rows_folded`]). While there
     /// are no settings to show, none of the tuning rows can do anything: the screen says why
     /// in one message ([`AppState::advanced_message`]) and keeps only what works: the way
     /// back, and, for a file that cannot be read or a version that cannot be started, the
     /// game version's row, which puts the defaults back.
     pub fn advanced_rows(&self) -> Vec<FocusId> {
-        let folded = self.screen_rows_folded().is_some();
         let lacks = self.lacks;
         let shown = |id: &FocusId| {
-            let gamescope = ids::option(*id).is_some_and(|o| o.is_gamescope());
-            !((folded || lacks.launch_tuning) && gamescope)
-                && !(lacks.launch_tuning
-                    && matches!(
-                        *id,
-                        ids::ADV_GAMEMODE
-                            | ids::ADV_MANGOHUD
-                            | ids::ADV_JAVA_PATH
-                            | ids::ADV_JVM_ARGS
-                            | ids::ADV_ENV
-                            | ids::ADV_WRAPPER
-                            | ids::ADV_GAME_LANG
-                    ))
+            !(lacks.launch_tuning
+                && matches!(
+                    *id,
+                    ids::ADV_GAMEMODE
+                        | ids::ADV_MANGOHUD
+                        | ids::ADV_JAVA_PATH
+                        | ids::ADV_JVM_ARGS
+                        | ids::ADV_ENV
+                        | ids::ADV_WRAPPER
+                        | ids::ADV_GAME_LANG
+                ))
                 && !(lacks.java_update && *id == ids::ADV_JAVA)
                 && !(lacks.version_reset && *id == ids::ADV_VERSION)
         };
@@ -1834,7 +1911,7 @@ impl AppState {
         if id == ids::LANGUAGE {
             return self.screen() == Screen::Settings;
         }
-        if id == ids::UPDATE_MODE || id == ids::UPDATE_CHANNEL {
+        if id == ids::UPDATE_MODE {
             return self.screen() == Screen::Updates;
         }
         if let Some(page) = self.chooser_page()
@@ -1890,10 +1967,7 @@ impl AppState {
             };
         }
         // Ustawienia's three support switches: Włącz / Wyłącz, as the library words them.
-        if self.screen() == Screen::Settings
-            && self.modal.is_none()
-            && library::is_support_switch(id)
-        {
+        if self.modal.is_none() && self.shows_support_switch(id) {
             return self
                 .library
                 .accept_label(Page::Hub, id)
@@ -1960,7 +2034,7 @@ impl AppState {
     /// diagnostics grid (which are only walked over) and for the Java tile while it has
     /// nothing to start. The shell promises "A", and shows the hand, only then.
     pub fn accepts(&self, id: FocusId) -> bool {
-        if !self.is_available(id) || id.name == ids::grid(0).name {
+        if !self.is_available(id) || id.name == ids::grid(0).name || id == ids::LOGIN_REST {
             return false;
         }
         if self.locked(id) {
@@ -1972,10 +2046,7 @@ impl AppState {
         {
             return false;
         }
-        if self.screen() == Screen::Settings
-            && self.modal.is_none()
-            && library::is_support_switch(id)
-        {
+        if self.modal.is_none() && self.shows_support_switch(id) {
             return self.library.accepts(Page::Hub, id);
         }
         if self.screen() == Screen::Home
@@ -2092,6 +2163,37 @@ impl AppState {
         usize::from(!self.fixed_player)
     }
 
+    /// Biblioteka: a short row of tiles above the games' heading (the VR section's one or two packs) leaves the
+    /// heading's buttons standing to its right, a line lower. Right at that row's end reaches „Stwórz własną grę”
+    /// as Down does, and Left from it comes back to the row's end. `None` everywhere else.
+    fn games_head_beside(&self, id: FocusId, dir: Dir) -> Option<FocusId> {
+        if self.screen() != Screen::Home || self.home_tab != HomeTab::Library {
+            return None;
+        }
+        let rows = self.focus.top().rows();
+        let head = rows
+            .iter()
+            .position(|r| r.first() == Some(&library::ids::NEW_GAME))?;
+        let above = rows.get(head.checked_sub(1)?)?;
+        let tiles = (above.iter())
+            .filter(|i| i.name == library::ids::tile_set(0).name)
+            .count();
+        if tiles == 0 || tiles >= library::TILES_PER_ROW {
+            return None;
+        }
+        match dir {
+            Dir::Right if above.last() == Some(&id) => Some(library::ids::NEW_GAME),
+            Dir::Left if id == library::ids::NEW_GAME => above.last().copied(),
+            _ => None,
+        }
+    }
+
+    /// Whether Profil's card has „Konta” (the accounts list): while somebody is signed in. Signed out the card's
+    /// button signs in, and a fixed player has no accounts to choose from.
+    pub fn profile_accounts(&self) -> bool {
+        !self.fixed_player && !self.accounts.is_empty()
+    }
+
     /// The focusable items of a screen, row by row. Rows of different lengths are drawn
     /// left-aligned (see `focus`).
     pub fn rows_for(&self, s: Screen) -> Vec<Vec<FocusId>> {
@@ -2102,21 +2204,22 @@ impl AppState {
                     .map(|t| ids::home_tab(t.index()))
                     .collect();
                 let content: Vec<Vec<FocusId>> = match self.home_tab {
-                    HomeTab::Play => [vec![ids::JAVA], vec![ids::SETTINGS, ids::QUIT]]
-                        .into_iter()
-                        .chain(self.library.pad_support.then(|| vec![ids::OPEN_PAD]))
-                        .chain(self.offers_report().then(|| vec![ids::CRASH_REPORT]))
-                        .chain(self.steam_hint_shown().then(|| vec![ids::STEAM_HINT_HIDE]))
-                        // The installed games' slider at the foot, each card with Graj; a message
-                        // under the column stands in its place while it is shown.
-                        .chain(
-                            (self.toast.is_none()
-                                && !self.offers_report()
-                                && !self.steam_hint_shown())
+                    HomeTab::Play => [
+                        vec![ids::JAVA],
+                        vec![ids::ACCOUNT, ids::SETTINGS, ids::QUIT],
+                    ]
+                    .into_iter()
+                    .chain(self.library.pad_support.then(|| vec![ids::OPEN_PAD]))
+                    .chain(self.offers_report().then(|| vec![ids::CRASH_REPORT]))
+                    .chain(self.steam_hint_shown().then(|| vec![ids::STEAM_HINT_HIDE]))
+                    // The installed games' slider at the foot, each card with Graj; a message
+                    // under the column stands in its place while it is shown.
+                    .chain(
+                        (self.toast.is_none() && !self.offers_report() && !self.steam_hint_shown())
                             .then(|| self.library.slider_row())
                             .flatten(),
-                        )
-                        .collect(),
+                    )
+                    .collect(),
                     // Polecamy's tiles, the player's other games, „Nowa gra” and „Dodaj grę”.
                     HomeTab::Library => self.library.tile_rows(),
                     // A page inside Home: its rows, with the tab as its way back (the tab bar
@@ -2138,6 +2241,8 @@ impl AppState {
                             (0..self.account_actions())
                                 .map(|i| ids::account_action(i as u32))
                                 .chain([library::ids::OPEN_SKINS])
+                                // „Konta” while somebody is signed in (signed out the card's button signs in).
+                                .chain(self.profile_accounts().then_some(ids::PROFILE_ACCOUNTS))
                                 .collect(),
                         ];
                         if self.shows_name_change() {
@@ -2198,13 +2303,13 @@ impl AppState {
                 vec![ids::OPEN_ADVANCED],
                 vec![ids::BACK, ids::QUIT],
             ],
-            // The mode and the channel (A, Left and Right change them), then the button row as drawn: the
+            // The mode (A, Left and Right change it; the channel is the build's: crate::update::channel), then the
+            // button row as drawn: the
             // screen's one button (there only when it can do something), the way back and „O launcherze” (the
             // version, the licences: Settings has no room for an eighth row on the Deck). One row, so Left
             // and Right walk it (the button beside „Wstecz” was reached only with Up).
             Screen::Updates => vec![
                 vec![ids::UPDATE_MODE],
-                vec![ids::UPDATE_CHANNEL],
                 std::iter::once(ids::BACK)
                     .chain(self.update_action().map(|_| ids::UPDATE_ACTION))
                     .chain([ids::OPEN_ABOUT])
@@ -2264,6 +2369,10 @@ impl AppState {
             Screen::Login if self.login_copies() => {
                 vec![vec![ids::BACK, ids::LOGIN_OPEN, ids::LOGIN_COPY_CODE]]
             }
+            // Nothing to press for the sign-in: the focus rests on what is shown, the way back under it.
+            Screen::Login if self.login_rests() => {
+                vec![vec![ids::LOGIN_REST], vec![ids::BACK]]
+            }
             // The action and the way back side by side, as on the sign-in screen.
             // The action and the way back side by side; at work only the way back (the work
             // goes on without the screen); after an answer what fits it.
@@ -2303,6 +2412,7 @@ impl AppState {
             .then(|| rows.get(1).and_then(|r| r.first()).copied())
             .flatten();
         let mut layer = Layer::single(ids::BACK, rows);
+        layer.set_columns(self.columns());
         if let Some(first) = first {
             layer.set(first);
         }
@@ -2319,10 +2429,31 @@ impl AppState {
         {
             layer.set(landing);
         }
+        if s == Screen::Login && self.login_rests() {
+            layer.set(ids::LOGIN_REST);
+        }
         if s == Screen::FirstStart {
             layer.set(self.setup_landing());
         }
         layer
+    }
+
+    /// How the screens drawn in columns are laid out, for Left and Right between them ([`drawn_column`]).
+    fn columns(&self) -> Option<crate::focus::ColumnOf> {
+        Some(if self.profile_wide {
+            |id| drawn_column(id, true)
+        } else {
+            |id| drawn_column(id, false)
+        })
+    }
+
+    /// The shell's word on Profil's layout (two columns from `account::PROFILE_WIDE_REM`): in one column there is
+    /// nothing beside anything, and Left and Right stay inside a row.
+    pub fn set_profile_wide(&mut self, wide: bool) {
+        if self.profile_wide != wide {
+            self.profile_wide = wide;
+            self.focus_root_columns();
+        }
     }
 
     /// Shows Home's `tab`, the focus on its tab. The library's counts are read again.
@@ -2332,10 +2463,6 @@ impl AppState {
     }
 
     fn show_home_tab(&mut self, tab: HomeTab) {
-        if tab != HomeTab::Profile {
-            self.name_qr = false;
-            self.link_qr = None;
-        }
         if tab == HomeTab::Library && self.home_tab != HomeTab::Library {
             self.library.open(Page::Hub);
         }
@@ -2346,6 +2473,10 @@ impl AppState {
             if page == Page::Servers && self.library.lan_support {
                 self.lan_watch_due = true;
             }
+        }
+        // Profil's card draws the worn skin as a figure: the skins, read again each time the tab opens.
+        if tab == HomeTab::Profile {
+            self.library.ask_skins();
         }
         self.home_tab = tab;
         self.focus_root_on(ids::home_tab(tab.index()));
@@ -2380,9 +2511,11 @@ impl AppState {
     /// How the hints' glyphs are drawn: for the pad while the pad was used last, for the
     /// keyboard once the keyboard or the mouse was (the mouse has no buttons to name, so its
     /// player gets the keys that do the same). Before any input: the pad if one is connected,
-    /// the keyboard if none is; and the keyboard again when the last pad has gone.
+    /// the keyboard if none is; and the keyboard again when the last pad has gone. In Steam's gaming mode the pad
+    /// is there whatever the list says (the Deck's own, a TV's pad not yet seen): pad glyphs from the first frame,
+    /// keys only once a key was pressed (the pointer does not count there, `note_input`).
     pub fn glyph_style(&self) -> GlyphStyle {
-        let pad = self.pads.iter().any(|(_, used)| *used);
+        let pad = self.gaming_mode || self.pads.iter().any(|(_, used)| *used);
         match self.last_input {
             Some(Device::Pad) | None if pad => GlyphStyle::Pad,
             _ => GlyphStyle::Keys,
@@ -2775,8 +2908,13 @@ impl AppState {
                 self.clear_crash();
             }
         }
-        // Signed in or out: Home's slider and what waits for a sign-in follow.
+        // Signed in or out: Home's slider and what waits for a sign-in follow (the VR step's pack too).
         self.library.signed_out = self.signed_out();
+        // The wait ended: saved without it (a save made earlier in this message still had it).
+        if (self.fixed_player || !self.accounts.is_empty()) && self.library.signed_in_now() {
+            cmds.retain(|c| !matches!(c, Cmd::SaveSettings(_)));
+            cmds.push(Cmd::SaveSettings(self.settings()));
+        }
         // No file chooser opens in gaming mode: Dodaj grę lists the instances found there.
         self.library.gaming = self.gaming_mode;
         // Live data may have changed what the screen offers; the focus stays where it is.
@@ -3033,6 +3171,14 @@ impl AppState {
         match input {
             NavInput::Move(dir) => {
                 let id = self.focus.current();
+                // The update's dialog has one row of answers: Up and Down scroll its notes (the shell does, where
+                // they are longer than the window; nothing a pad cannot read stays under the fold).
+                if matches!(self.modal, Some(Modal::UpdateOffer))
+                    && matches!(dir, Dir::Up | Dir::Down)
+                {
+                    self.notes_step += if dir == Dir::Down { 1 } else { -1 };
+                    return Vec::new();
+                }
                 if self.modal.is_none()
                     && matches!(self.screen(), Screen::Diagnostics | Screen::Advanced)
                     && self.log_open
@@ -3054,6 +3200,10 @@ impl AppState {
                     return Vec::new();
                 }
                 if self.modal.is_none() && matches!(dir, Dir::Left | Dir::Right) {
+                    if let Some(to) = self.games_head_beside(id, dir) {
+                        self.focus_root_on(to);
+                        return Vec::new();
+                    }
                     // On Home's tab bar Left and Right switch the tab itself.
                     if self.screen() == Screen::Home && id.name == ids::home_tab(0).name {
                         self.show_home_tab(
@@ -3067,15 +3217,15 @@ impl AppState {
                     if self.screen() == Screen::Updates && id == ids::UPDATE_MODE {
                         return self.step_update_mode(dir == Dir::Right);
                     }
-                    if self.screen() == Screen::Updates && id == ids::UPDATE_CHANNEL {
-                        return self.step_update_channel();
-                    }
                     if let Some(page) = self.chooser_page()
                         && self.library.steps(page, id)
                     {
                         self.library.adjust(page, id, dir == Dir::Right);
                         if page == Page::PadControls {
                             self.focus_root_on(library::ids::tab(self.library.pad_view));
+                        }
+                        if page == Page::Skins && id.name == library::ids::tab(0).name {
+                            self.focus_root_on(library::ids::tab(self.library.tab_index(page)));
                         }
                         return Vec::new();
                     }
@@ -3087,6 +3237,16 @@ impl AppState {
                 }
                 let from_slider = self.focus.current().name == library::ids::slide(0).name;
                 let moved = self.focus.top_mut().move_dir(dir);
+                // A dialog's text longer than its window: Up and Down with no answer row that way scroll it (one row
+                // of answers: they always do, as the update's), so nothing a pad cannot read stays under the fold.
+                if !moved
+                    && matches!(dir, Dir::Up | Dir::Down)
+                    && (self.modal.as_ref())
+                        .is_some_and(|m| !matches!(m, Modal::VersionPick | Modal::Qr(_)))
+                {
+                    self.notes_step += if dir == Dir::Down { 1 } else { -1 };
+                    return Vec::new();
+                }
                 // Skórka: Left or Right with nowhere to go along the row turns the model (audit item 28: the right
                 // stick and a mouse drag were the only ways).
                 if !moved
@@ -3427,6 +3587,22 @@ impl AppState {
                 cmds
             }
             (Screen::FirstStart, ids::SETUP_DONE) => self.finish_first_start(),
+            (Screen::FirstStart, library::ids::VR_SUPPORT) => {
+                let on = !self.library.vr_support;
+                self.setup_vr(on)
+            }
+            (Screen::FirstStart, ids::SETUP_NEXT) => self.setup_next(),
+            (Screen::FirstStart, ids::SETUP_VR_SKIP) => {
+                let mut cmds = if self.library.vr_support
+                    && self.setup.as_ref().is_some_and(|s| s.vr_before.is_some())
+                {
+                    self.setup_vr(false)
+                } else {
+                    Vec::new()
+                };
+                cmds.extend(self.setup_next());
+                cmds
+            }
             (Screen::Advanced, ids::ADV_JAVA) => {
                 if self.java_check {
                     Vec::new()
@@ -3501,6 +3677,13 @@ impl AppState {
                 | Hero::Running => Vec::new(),
             },
             (Screen::Settings, ids::OPEN_ACCOUNT) => self.push(Screen::Account),
+            // Graj's account button and Profil's „Konta”: the same list; the way back returns to the button.
+            (Screen::Home, ids::ACCOUNT) if self.home_tab == HomeTab::Play => {
+                self.push(Screen::Account)
+            }
+            (Screen::Home, ids::PROFILE_ACCOUNTS) if self.home_tab == HomeTab::Profile => {
+                self.push(Screen::Account)
+            }
             (Screen::Home, ids::SETTINGS) => self.push(Screen::Settings),
             (Screen::Home, ids::OPEN_PAD) => self.push(Screen::Library(Page::PadControls)),
             (Screen::Home, ids::STEAM_HINT_HIDE) => {
@@ -3557,8 +3740,7 @@ impl AppState {
             }
             (Screen::Account, ids::ACCOUNT_ADD) => self.start_login(),
             (Screen::Home, ids::ACCOUNT_NAME) if self.home_tab == HomeTab::Profile => {
-                self.name_qr = !self.name_qr;
-                self.link_qr = None;
+                self.open_modal(Modal::Qr(QrPage::NameChange));
                 Vec::new()
             }
             // „Dodaj serwer” of a linking method: the existing game chooser, with that server to add.
@@ -3579,9 +3761,7 @@ impl AppState {
             (Screen::Home, id)
                 if self.home_tab == HomeTab::Profile && id.name == ids::account_link(0).name =>
             {
-                let i = id.index as usize;
-                self.link_qr = (self.link_qr != Some(i)).then_some(i);
-                self.name_qr = false;
+                self.open_modal(Modal::Qr(QrPage::Link(id.index as usize)));
                 Vec::new()
             }
             // The device-code sign-in; the account the player signs in with gets its token.
@@ -3658,7 +3838,6 @@ impl AppState {
             (Screen::Updates, ids::OPEN_ABOUT) => self.push(Screen::About),
             (Screen::Settings, ids::OPEN_UPDATES) => self.push(Screen::Updates),
             (Screen::Updates, ids::UPDATE_MODE) => self.step_update_mode(true),
-            (Screen::Updates, ids::UPDATE_CHANNEL) => self.step_update_channel(),
             (Screen::Updates, ids::UPDATE_ACTION) => match self.update_action() {
                 Some(UpdateAction::Check) if self.update.can_check() => {
                     vec![Cmd::Update(UpdateReq::Check { manual: true })]
@@ -3800,7 +3979,6 @@ impl AppState {
         let retry = std::mem::replace(&mut self.retry, Retry::Nothing);
         self.close_modal();
         match (modal, id) {
-            (Modal::Failure(_), ids::MODAL_ALT) => self.play_offline(),
             (Modal::Failure(f), ids::MODAL_STEP) => match i18n::failure_text(self.lang, f).1 {
                 NextStep::Retry => match retry {
                     Retry::Send(Cmd::Play { instance }) => self.play_instance(instance),
@@ -3938,20 +4116,6 @@ impl AppState {
         self.update_prefs()
     }
 
-    /// Stabilny ↔ testowy, saved and told to the worker (which checks the new channel at once).
-    fn step_update_channel(&mut self) -> Vec<Cmd> {
-        use pgl_update::Channel;
-        let next = match self.update.channel {
-            Channel::Stable => Channel::Test,
-            Channel::Test => Channel::Stable,
-        };
-        self.update.channel = next;
-        self.update.channel_choice = Some(next);
-        self.update.offer = None;
-        self.update.status = UpdateStatus::Idle;
-        self.update_prefs()
-    }
-
     fn update_prefs(&mut self) -> Vec<Cmd> {
         self.refocus_updates();
         vec![
@@ -4011,11 +4175,10 @@ impl AppState {
             return;
         }
         let here = match prompt {
-            Prompt::Ready => true,
-            Prompt::Offer
-            | Prompt::BySystem
-            | Prompt::RolledBack { .. }
-            | Prompt::SwapFailed { .. } => self.screen() == Screen::Home,
+            Prompt::Ready | Prompt::PortalRefused => true,
+            Prompt::Offer | Prompt::RolledBack { .. } | Prompt::SwapFailed { .. } => {
+                self.screen() == Screen::Home
+            }
         };
         if !here {
             return;
@@ -4023,10 +4186,15 @@ impl AppState {
         self.update.prompt = None;
         match prompt {
             Prompt::Offer => self.open_modal(Modal::UpdateOffer),
-            Prompt::BySystem => {
-                self.open_modal(Modal::Info(t(self.lang, Str::UpdateBySystem).to_string()))
-            }
             Prompt::Ready => self.open_modal(Modal::UpdateReady),
+            Prompt::PortalRefused => {
+                let text = if self.gaming_mode {
+                    Str::UpdateFailPortal
+                } else {
+                    Str::UpdateFailPortalDesktop
+                };
+                self.open_modal(Modal::Info(t(self.lang, text).to_string()))
+            }
             Prompt::RolledBack { bad, restored } => {
                 let text = i18n::fill(t(self.lang, Str::UpdateRolledBack), &[&bad, &restored]);
                 self.open_modal(Modal::Info(text));
@@ -4046,8 +4214,10 @@ impl AppState {
             at,
             reached: at,
             steam: false,
+            vr: false,
             account: !self.fixed_player,
             signed_in: None,
+            vr_before: None,
         });
         self.setup_ran = true;
         self.open(Screen::FirstStart);
@@ -4055,18 +4225,20 @@ impl AppState {
     }
 
     /// Which steps the setup shows, now that the app knows how it was started: Steam's where its offer would be made
-    /// (a desktop start, not in gaming mode, the offer not answered), the account's unless the build has its own
-    /// player. Called once by the app after it set the start (`steam_start`, `gaming_mode`, `fixed_player`), before
+    /// (a desktop start, not in gaming mode, the offer not answered), VR's where VR can run ([`Self::vr_possible`]),
+    /// the account's unless the build has its own player. Called once by the app after it set the start (`steam_start`, `gaming_mode`, `fixed_player`), before
     /// anything is drawn: the count („Krok 1 z 3”) never changes under the player, but for an account already signed
     /// in that the backend names at the start (its step then goes). The setup stands on the first shown step from
     /// where it was.
     pub fn settle_first_start(&mut self) {
         let steam = self.offers_steam();
+        let vr = self.vr_possible;
         let account = !self.fixed_player;
         let Some(setup) = &mut self.setup else {
             return;
         };
         setup.steam = steam;
+        setup.vr = vr;
         setup.account = account;
         let reached = setup.reached;
         let steps = setup.steps();
@@ -4112,6 +4284,13 @@ impl AppState {
                 ids::SETUP_STEAM_LATER,
                 ids::SETUP_STEAM_NEVER,
             ],
+            // The switch on a row of its own above the answers (Ustawienia's own tile).
+            SetupStep::Vr => {
+                return vec![
+                    vec![library::ids::VR_SUPPORT],
+                    vec![ids::BACK, ids::SETUP_NEXT, ids::SETUP_VR_SKIP],
+                ];
+            }
             SetupStep::Account if self.setup.as_ref().is_some_and(|s| s.signed_in.is_some()) => {
                 vec![ids::BACK, ids::SETUP_DONE]
             }
@@ -4128,26 +4307,32 @@ impl AppState {
                     .collect()
             }
         };
+        // A sign-in with nothing to press: the focus rests on what is shown, above the buttons.
+        if self.setup_at() == SetupStep::Account && self.login_rests() {
+            return vec![vec![ids::LOGIN_REST], row];
+        }
         vec![row]
     }
 
-    /// The buttons of the setup's step on screen, in order (its one focus row).
+    /// The buttons of the setup's step on screen, in order: its last focus row (the VR step's switch and a resting
+    /// sign-in's [`ids::LOGIN_REST`] stand in a row above them).
     pub fn setup_buttons(&self) -> Vec<FocusId> {
-        self.setup_rows().concat()
+        self.setup_rows().pop().unwrap_or_default()
     }
 
     /// Where the setup's step starts its focus: the recommended answer (the language shown so far, „Dodaj”,
     /// „Zaloguj się”, the browser's button by a code, a failed sign-in's next step, „Gotowe – Graj”). A sign-in under
-    /// way with nothing to press for it (a code in gaming mode, the wait for one) stands on „Wstecz”: an A pressed by
-    /// mistake only calls the sign-in off, it never skips it.
+    /// way with nothing to press for it (a code in gaming mode, the wait for one) rests on what is shown
+    /// ([`ids::LOGIN_REST`]): an A pressed by mistake neither calls the sign-in off nor skips it.
     fn setup_landing(&self) -> FocusId {
-        let rows = self.setup_rows();
-        let row = rows.first().map(Vec::as_slice).unwrap_or_default();
+        let row = self.setup_buttons();
         match self.setup_at() {
             SetupStep::Language => match self.lang {
                 Lang::Pl => ids::LANG_PL,
                 Lang::En => ids::LANG_EN,
             },
+            SetupStep::Account if self.login_rests() => ids::LOGIN_REST,
+            // Never „Pomiń” by default while a sign-in is shown.
             SetupStep::Account
                 if self.login != LoginView::Idle
                     && !row
@@ -4178,6 +4363,38 @@ impl AppState {
             vec![Cmd::SaveSettings(self.settings())]
         } else {
             Vec::new()
+        }
+    }
+
+    /// The VR step's switch: Ustawienia's „Wsparcie VR” (the same setting, saved, the Library's VR section with it),
+    /// and, the first start's own, the VR pack's game set at once when it goes on (installed first where it is not:
+    /// set as soon as it is listed), the game set before put back when it goes off again.
+    fn setup_vr(&mut self, on: bool) -> Vec<Cmd> {
+        let Some(setup) = &mut self.setup else {
+            return Vec::new();
+        };
+        if on {
+            setup
+                .vr_before
+                .get_or_insert_with(|| self.library.favourite.clone());
+            self.library.set_vr_support(true);
+            let signed_in = self.fixed_player || !self.accounts.is_empty();
+            self.library.set_vr_pack(signed_in);
+        } else {
+            let before = setup.vr_before.take();
+            self.library.unset_vr_pack(before);
+            self.library.set_vr_support(false);
+        }
+        self.apply(library::Effect::Switched)
+    }
+
+    /// Whether `id` is a support switch on the screen on top: Ustawienia's, or the first start's VR step's
+    /// „Wsparcie VR” (its A says Włącz / Wyłącz as there).
+    fn shows_support_switch(&self, id: FocusId) -> bool {
+        match self.screen() {
+            Screen::Settings => library::is_support_switch(id),
+            Screen::FirstStart => id == library::ids::VR_SUPPORT,
+            _ => false,
         }
     }
 
@@ -4286,7 +4503,7 @@ impl AppState {
         self.library_writes += 1;
     }
 
-    /// The set game (the favourite, which Graj starts) changes only by the player's own act: „Ustaw” or the star
+    /// The set game (the favourite, which Graj starts) changes only by the player's own act: „Wybierz” or the star
     /// (saved where they happen), or a game the player made current (`LibraryState::made_current`: a Play of it, a
     /// game made or installed, a player's copy of the set game), saved here once it is listed, so Home's Play starts
     /// it after a restart too. A page or a row choosing a game to show it (Serwery's and Światy's rows, Edytuj's
@@ -4332,7 +4549,6 @@ impl AppState {
         {
             self.clear_crash();
             self.starting = true;
-            self.offline_offer = false;
             self.offline_play = false;
             self.play_after_move = Some((instance, server));
             return Vec::new();
@@ -4350,7 +4566,6 @@ impl AppState {
         // A new start: what the last game did is no longer what the tile is about.
         self.clear_crash();
         self.starting = true;
-        self.offline_offer = false;
         self.offline_play = false;
         // A ready pack's game is brought to the pack's tested set first (ready packs update by
         // themselves); the Play is sent once that answers (`Effect::PackSynced`).
@@ -4376,34 +4591,9 @@ impl AppState {
         }
         self.clear_crash();
         self.starting = true;
-        self.offline_offer = false;
         self.offline_play = false;
         self.last_play = Some(cmd.clone());
         vec![cmd]
-    }
-
-    /// Whether Play's failure message `f` offers „Graj offline” (narrow offline play): Play
-    /// could not reach the internet and the backend said the primary account signed in on this device.
-    pub fn offers_offline(&self, f: &Failure) -> bool {
-        self.failed == Origin::Play && self.offline_offer && f.kind == ErrorKind::Network
-    }
-
-    /// „Graj offline”: Home's game with the primary's cached profile (the backend checks it again).
-    fn play_offline(&mut self) -> Vec<Cmd> {
-        if self.library_writes > 0 {
-            self.show_toast_as(ToastKind::Warning, t(self.lang, Str::LibWritesBusy));
-            return Vec::new();
-        }
-        if self.starting || self.game_running {
-            return Vec::new();
-        }
-        self.clear_crash();
-        self.starting = true;
-        self.offline_offer = false;
-        self.offline_play = false;
-        vec![Cmd::PlayOffline {
-            instance: self.home_target.clone(),
-        }]
     }
 
     /// Opens the sign-in screen (unless it is open) and asks for a code.
@@ -4415,8 +4605,9 @@ impl AppState {
             self.push(Screen::Login);
         }
         self.login = LoginView::Starting;
-        if self.signs_in_on_setup() {
-            self.focus.replace_root(self.layer_for(Screen::FirstStart));
+        // The focus rests on the waiting card: a second A does nothing.
+        if self.signs_in_here() {
+            self.focus.replace_root(self.layer_for(self.screen()));
         }
         vec![Cmd::StartLogin]
     }
@@ -4492,8 +4683,10 @@ impl AppState {
             // Back on a page tab (from the server form): what changed shows.
             self.library.open(page);
         }
-        if self.screen() == Screen::Home && self.home_tab == HomeTab::Play {
-            // Graj's face shows the skin chosen meanwhile.
+        if self.screen() == Screen::Home
+            && matches!(self.home_tab, HomeTab::Play | HomeTab::Profile)
+        {
+            // Profil's figure shows the skin chosen meanwhile (back from Skórka).
             self.library.ask_skins();
         }
         if left == Some(Screen::Advanced) {
@@ -4733,6 +4926,12 @@ impl AppState {
                 self.show_toast_as(ToastKind::Info, t(self.lang, Str::LibSkinSending));
                 vec![Cmd::SkinUpload { png, slim }]
             }
+            // One change at a time (`LibraryState::cape_busy`, freed by the answer): Mojang limits profile changes.
+            Effect::WearCape { id } => {
+                self.library.cape_busy = true;
+                self.show_toast_as(ToastKind::Info, t(self.lang, Str::CapeSending));
+                vec![Cmd::CapeSet { id }]
+            }
             Effect::ResetSkin => {
                 if self.accounts.is_empty() {
                     return Vec::new();
@@ -4794,6 +4993,12 @@ impl AppState {
         }
     }
 
+    /// The screen's layer keeps its rows and focus and takes the columns as they are now.
+    fn focus_root_columns(&mut self) {
+        let columns = self.columns();
+        self.focus.set_root_columns(columns);
+    }
+
     /// The screen's layer built anew, focused on `id`.
     fn focus_root_on(&mut self, id: FocusId) {
         let mut layer = self.layer_for(self.screen());
@@ -4827,6 +5032,9 @@ impl AppState {
         if !matches!(modal, Modal::Failure(_)) {
             self.retry = Retry::Nothing;
         }
+        // Every dialog's text starts at its top (the update's notes, any other dialog's lines).
+        self.notes_step = 0;
+        self.notes_top = true;
         let rows = match &modal {
             Modal::Failure(f) => {
                 let mut row = match i18n::failure_text(self.lang, f).1 {
@@ -4838,15 +5046,6 @@ impl AppState {
                 // for): the report is the way to help, as on the missing-items message.
                 if self.failed == Origin::Play && f.kind == ErrorKind::Other && f.auth.is_none() {
                     row.insert(0, ids::MODAL_COPY);
-                }
-                // Play could not reach the internet and the primary signed in on this device: „Graj offline”, second,
-                // beside the try again its text names (review 1.0 #4), „Wstecz” last.
-                if self.offers_offline(f) {
-                    let at = row
-                        .iter()
-                        .position(|id| *id == ids::MODAL_BACK)
-                        .unwrap_or(row.len());
-                    row.insert(at, ids::MODAL_ALT);
                 }
                 vec![row]
             }
@@ -4918,7 +5117,7 @@ impl AppState {
                     .chain(std::iter::once(vec![ids::MODAL_NO]))
                     .collect()
             }
-            Modal::Info(_) => vec![vec![ids::MODAL_OK]],
+            Modal::Info(_) | Modal::Qr(_) => vec![vec![ids::MODAL_OK]],
             Modal::VersionPick => (0..self.library.new_game_versions().len())
                 .map(|i| vec![library::ids::pick_version(i)])
                 .collect(),
@@ -4995,6 +5194,14 @@ impl AppState {
                 }
             }
             BackendEvent::Accounts(accounts) => {
+                // The capes are the primary's: another primary (or none) forgets them until its own arrive.
+                let primary = |a: &[PlayerSummary]| a.first().map(|p| p.uuid.clone());
+                let before = primary(&self.accounts);
+                if before.is_some() && before != primary(&accounts) {
+                    self.library.capes = None;
+                    self.library.cape_pick = None;
+                    self.library.cape_busy = false;
+                }
                 self.accounts = accounts;
                 cmds.extend(self.setup_accounts_known());
                 if let Some(mut setup) = self.split_setup.take() {
@@ -5116,7 +5323,7 @@ impl AppState {
             BackendEvent::Warnings(warnings) => {
                 let text: Vec<&str> = warnings
                     .into_iter()
-                    .map(|w| i18n::warning_text(self.lang, w))
+                    .filter_map(|w| i18n::warning_text(self.lang, w))
                     .collect();
                 if !text.is_empty() {
                     self.show_toast_as(ToastKind::Warning, text.join(" "));
@@ -5127,7 +5334,6 @@ impl AppState {
                 // Seen before the game's window (a toast under the game is never seen); the tile keeps saying it.
                 self.show_toast_as(ToastKind::Info, t(self.lang, Str::OfflineToast));
             }
-            BackendEvent::OfflineOffer => self.offline_offer = true,
             BackendEvent::SystemJavas(javas) => {
                 self.system_javas = javas;
                 let choices = self.java_choices();
@@ -5275,19 +5481,41 @@ impl AppState {
                 self.editions = e.into_iter().map(|(u, j, b)| (u, (j, b))).collect()
             }
             BackendEvent::AccountGamertags(tags) => self.gamertags = tags.into_iter().collect(),
+            BackendEvent::Capes(capes) => {
+                // A list that changed under a pick (a cape gone) shows what is worn again.
+                if self.library.capes.as_ref().map(Vec::len) != capes.as_ref().map(Vec::len) {
+                    self.library.cape_pick = None;
+                }
+                self.library.capes = capes;
+            }
             BackendEvent::Skin(action, result) => {
+                let cape = matches!(action, SkinAction::CapeSet | SkinAction::CapeHide);
+                if cape {
+                    self.library.cape_busy = false;
+                    // Worn now: the preview and the mark follow the account again.
+                    if result.is_ok() {
+                        self.library.cape_pick = None;
+                    }
+                }
                 let (kind, said) = match result {
                     Ok(()) => (
                         ToastKind::Info,
                         match action {
                             SkinAction::Upload => Str::LibSkinUploaded,
                             SkinAction::Reset => Str::LibSkinResetDone,
+                            SkinAction::CapeSet => Str::CapeSetDone,
+                            SkinAction::CapeHide => Str::CapeHideDone,
                         },
                     ),
+                    Err(SkinFailure::TryLater) if cape => (ToastKind::Warning, Str::CapeTryLater),
                     Err(SkinFailure::TryLater) => (ToastKind::Warning, Str::LibSkinTryLater),
+                    Err(SkinFailure::SignIn) if cape => (ToastKind::Warning, Str::CapeSignIn),
                     Err(SkinFailure::SignIn) => (ToastKind::Warning, Str::LibSkinSignIn),
                     Err(SkinFailure::NotASkin) => (ToastKind::Error, Str::LibSkinNotASkin),
+                    Err(SkinFailure::CapeNotOwned) => (ToastKind::Warning, Str::CapeNotOwned),
+                    Err(SkinFailure::Unavailable) if cape => (ToastKind::Info, Str::CapeNoAccount),
                     Err(SkinFailure::Unavailable) => (ToastKind::Info, Str::LibSkinNoAccount),
+                    Err(SkinFailure::Other(_)) if cape => (ToastKind::Error, Str::CapeFailed),
                     Err(SkinFailure::Other(_)) => (ToastKind::Error, Str::LibSkinFailed),
                 };
                 self.show_toast_as(kind, t(self.lang, said));
@@ -5299,7 +5527,7 @@ impl AppState {
                     demo: self.demo,
                     gaming_mode: self.gaming_mode,
                     steam_start: self.steam_start,
-                    real_start: self.real_start,
+                    real_start: self.real_start.clone(),
                     frozen_now: self.frozen_now,
                     // A normal run starts its clock afresh; a frozen one stays where it is.
                     now: self.frozen_now.and(self.now),
@@ -6127,11 +6355,6 @@ impl AppState {
             _ => Vec::new(),
         }
     }
-
-    /// „OK” under the last session's summary: back to the tab's first step.
-    pub fn split_summary_done(&mut self) {
-        self.split_summary.clear();
-    }
 }
 
 /// Whether several keyboards can each be a player's here (`pgl_core::split::seats`), by a real open of every keyboard
@@ -6957,7 +7180,7 @@ mod tests {
     }
 
     #[test]
-    fn home_has_java_then_settings_and_quit() {
+    fn home_has_java_then_account_settings_and_quit() {
         let s = state();
         assert_eq!(s.screen(), Screen::Home);
         assert_eq!(
@@ -6967,7 +7190,7 @@ mod tests {
                     .map(ids::home_tab)
                     .collect::<Vec<_>>(),
                 vec![ids::JAVA],
-                vec![ids::SETTINGS, ids::QUIT],
+                vec![ids::ACCOUNT, ids::SETTINGS, ids::QUIT],
                 vec![ids::OPEN_PAD]
             ]
         );
@@ -6975,18 +7198,31 @@ mod tests {
         assert_eq!(s.focus.top().rows(), s.layer_for(Screen::Home).rows());
     }
 
-    /// The account and the skin are Profil's alone: Graj has neither. Signed out the tile signs in (and with no
-    /// game Profil's button does), Konto stays one row away in Ustawienia, Skórka in Profil.
+    /// Konto (the accounts: switch, add, remove) opens from three places – Graj's first button under the tile,
+    /// „Konta” on Profil's card and Ustawienia's row – and the way back returns to the button it was opened from,
+    /// on the tab it was opened from, also after a look into Skórka or a sign-in called off. The skin stays
+    /// Profil's and Konto's: Graj has no Skórka. Signed out the tile and Profil's button sign in, and Profil has no
+    /// „Konta” (Konto would offer the same sign-in).
     #[test]
-    fn the_account_and_the_skin_are_on_profil_only() {
+    fn konto_opens_from_graj_profil_and_ustawienia_and_goes_back_there() {
         let mut s = signed_out();
-        let play = s.rows_for(Screen::Home).concat();
-        assert!(!play.contains(&library::ids::OPEN_SKINS), "{play:?}");
-        assert!(!play.iter().any(|id| id.name == "account"), "{play:?}");
+        let play = s.rows_for(Screen::Home);
+        assert!(!play.concat().contains(&library::ids::OPEN_SKINS));
+        assert_eq!(play[2], vec![ids::ACCOUNT, ids::SETTINGS, ids::QUIT]);
         // Signed out: the tile signs in.
         assert_eq!(s.hero(), Hero::SignIn);
         assert_eq!(s.update(ACCEPT), [Cmd::StartLogin]);
         s.update(BACK);
+        // Graj's button opens Konto signed out too: its card signs in.
+        s.update(mv(Dir::Down));
+        assert_eq!(s.focus.current(), ids::ACCOUNT);
+        assert_eq!(s.update(ACCEPT), []);
+        assert_eq!(s.screen(), Screen::Account);
+        s.update(BACK);
+        assert_eq!(
+            (s.screen(), s.focus.current()),
+            (Screen::Home, ids::ACCOUNT)
+        );
         // Profil signs in too, and has Skórka.
         s.home_tab = HomeTab::Profile;
         assert_eq!(
@@ -6995,36 +7231,110 @@ mod tests {
         );
         s.focus_root_on(ids::account_action(0));
         assert_eq!(s.update(ACCEPT), [Cmd::StartLogin]);
-        // Signed in: Profil's Skórka opens the skins (never while Graj is shown), Ustawienia's Konto the accounts.
+
+        // Signed in, from Graj: Down from the tile is the account button.
+        let click = |id| Msg::Pointer { id, click: true };
         let mut s = with_tile(ready());
-        s.update(Msg::Pointer {
-            id: library::ids::OPEN_SKINS,
-            click: true,
-        });
-        assert_eq!(s.screen(), Screen::Home);
-        s.update(Msg::Pointer {
-            id: ids::home_tab(HomeTab::Profile.index()),
-            click: true,
-        });
-        assert_eq!(s.home_tab, HomeTab::Profile);
-        s.update(Msg::Pointer {
-            id: library::ids::OPEN_SKINS,
-            click: true,
-        });
+        s.update(click(library::ids::OPEN_SKINS));
+        assert_eq!(s.screen(), Screen::Home, "Graj has no Skórka");
+        s.update(click(ids::PROFILE_ACCOUNTS));
+        assert_eq!(s.screen(), Screen::Home, "„Konta” is Profil's");
+        s.update(mv(Dir::Down));
+        assert_eq!(s.focus.current(), ids::ACCOUNT);
+        s.update(ACCEPT);
+        assert_eq!(s.screen(), Screen::Account);
+        assert!(
+            s.rows_for(Screen::Account)
+                .concat()
+                .contains(&ids::ACCOUNT_ADD)
+        );
+        // A look into Skórka and back, then back again: Graj, on the button.
+        s.update(click(library::ids::OPEN_SKINS));
         assert_eq!(s.screen(), Screen::Library(Page::Skins));
+        s.update(BACK);
+        assert_eq!(s.screen(), Screen::Account);
+        s.update(BACK);
+        assert_eq!(
+            (s.screen(), s.home_tab, s.focus.current()),
+            (Screen::Home, HomeTab::Play, ids::ACCOUNT)
+        );
+        // „Dodaj konto” called off: Konto again, and from it Graj.
+        s.update(ACCEPT);
+        assert_eq!(s.update(click(ids::ACCOUNT_ADD)), [Cmd::StartLogin]);
+        assert_eq!(s.screen(), Screen::Login);
+        s.update(BACK);
+        assert_eq!(s.screen(), Screen::Account);
+        s.update(BACK);
+        assert_eq!(
+            (s.screen(), s.home_tab, s.focus.current()),
+            (Screen::Home, HomeTab::Play, ids::ACCOUNT)
+        );
+        // The mouse on the on-screen „Wstecz” does the same.
+        s.update(click(ids::ACCOUNT));
+        s.update(click(ids::BACK));
+        assert_eq!(
+            (s.screen(), s.focus.current()),
+            (Screen::Home, ids::ACCOUNT)
+        );
+
+        // While a game runs the button opens nothing, as its neighbours.
+        s.update(Msg::Backend(BackendEvent::GameStarted));
+        s.update(click(ids::ACCOUNT));
+        s.update(ACCEPT);
+        assert_eq!(s.screen(), Screen::Home, "the game has the input");
+        s.update(Msg::Backend(BackendEvent::GameExited {
+            code: Some(0),
+            log: "game.log".into(),
+        }));
+
+        // From Profil: „Konta” after Wyloguj and Skórka; back on Profil, on „Konta”.
+        s.update(click(ids::home_tab(HomeTab::Profile.index())));
+        assert_eq!(s.home_tab, HomeTab::Profile);
+        assert_eq!(
+            s.rows_for(Screen::Home)[1],
+            vec![
+                ids::account_action(0),
+                library::ids::OPEN_SKINS,
+                ids::PROFILE_ACCOUNTS
+            ]
+        );
+        s.update(click(ids::ACCOUNT));
+        assert_eq!(s.screen(), Screen::Home, "Graj's button is Graj's");
+        s.update(mv(Dir::Down));
+        s.update(mv(Dir::Right));
+        s.update(mv(Dir::Right));
+        assert_eq!(s.focus.current(), ids::PROFILE_ACCOUNTS);
+        s.update(ACCEPT);
+        assert_eq!(s.screen(), Screen::Account);
+        s.update(BACK);
+        assert_eq!(
+            (s.screen(), s.home_tab, s.focus.current()),
+            (Screen::Home, HomeTab::Profile, ids::PROFILE_ACCOUNTS)
+        );
+        s.update(click(library::ids::OPEN_SKINS));
+        assert_eq!(s.screen(), Screen::Library(Page::Skins));
+
+        // From Ustawienia, as before.
         let mut s = with_tile(ready());
         s.update(mv(Dir::Down));
+        s.update(mv(Dir::Right));
         assert_eq!(s.focus.current(), ids::SETTINGS);
         s.update(ACCEPT);
         assert_eq!(s.focus.current(), ids::OPEN_ACCOUNT);
         s.update(ACCEPT);
         assert_eq!(s.screen(), Screen::Account);
+        s.update(BACK);
+        assert_eq!(
+            (s.screen(), s.focus.current()),
+            (Screen::Settings, ids::OPEN_ACCOUNT)
+        );
     }
 
     #[test]
     fn b_closes_modal_then_pops_then_stops_on_home() {
         let mut s = with_tile(ready());
         s.update(mv(Dir::Down));
+        s.update(mv(Dir::Right));
         assert_eq!(s.update(ACCEPT), []);
         assert_eq!(s.screen(), Screen::Settings);
         s.open_modal(Modal::Info("x".into()));
@@ -7221,12 +7531,7 @@ mod tests {
             Some(java21()),
         )));
         let full = s.advanced_rows();
-        for id in [
-            ids::ADV_JAVA,
-            ids::ADV_GAMESCOPE,
-            ids::ADV_GAMEMODE,
-            ids::ADV_JVM_ARGS,
-        ] {
+        for id in [ids::ADV_JAVA, ids::ADV_GAMEMODE, ids::ADV_JVM_ARGS] {
             assert!(full.contains(&id), "{id:?} in {full:?}");
         }
         assert!(
@@ -7247,8 +7552,6 @@ mod tests {
             ids::ADV_VERSION,
             ids::ADV_GAMEMODE,
             ids::ADV_JVM_ARGS,
-            ids::ADV_GAMESCOPE,
-            ids::ADV_GAMESCOPE_SIZE,
         ] {
             assert!(!rows.contains(&id), "{id:?} in {rows:?}");
         }
@@ -7346,7 +7649,7 @@ mod tests {
         let mut s = with_tile(JavaTile::UpdateAvailable { from: None });
         s.update(mv(Dir::Down));
         s.update(Msg::Backend(BackendEvent::Home(ready())));
-        assert_eq!(s.focus.current(), ids::SETTINGS);
+        assert_eq!(s.focus.current(), ids::ACCOUNT);
         s.update(mv(Dir::Up));
         s.update(Msg::Backend(BackendEvent::Home(
             JavaTile::UpdateAvailable { from: None },
@@ -7355,7 +7658,7 @@ mod tests {
         assert_eq!(s.focus.current(), ids::JAVA);
         // Up/Down still remember the column they came from.
         s.update(mv(Dir::Down));
-        assert_eq!(s.focus.current(), ids::SETTINGS);
+        assert_eq!(s.focus.current(), ids::ACCOUNT);
     }
 
     #[test]
@@ -7454,7 +7757,7 @@ mod tests {
         assert_eq!(s.library.lan_games, [g]);
     }
 
-    /// Home's Serwery tab after „Ustaw” on „Szybka gra” (the set game, which the backend's target follows), every
+    /// Home's Serwery tab after „Wybierz” on „Szybka gra” (the set game, which the backend's target follows), every
     /// game's servers read; the focus index of „Przygoda”'s first server (listed under its own heading).
     fn servers_with_a_set_game() -> (AppState, usize) {
         let svc = library::Services::fake();
@@ -7488,7 +7791,7 @@ mod tests {
         (s, k)
     }
 
-    /// „Ustaw” on one game, then „Dołącz” on a server listed under another game's heading: the SET
+    /// „Wybierz” on one game, then „Dołącz” on a server listed under another game's heading: the SET
     /// game (Graj's) starts, into that server, and stays the set game (the favourite is not moved, nothing saved).
     #[test]
     fn dolacz_starts_the_set_game_not_the_game_whose_heading_the_server_is_under() {
@@ -7512,7 +7815,7 @@ mod tests {
     }
 
     /// Merely opening and leaving „Stwórz własną grę” or the packs browser (Dodaj grę → Modrinth) never changes the
-    /// set game, here a ready pack's game set with „Ustaw” on its tile (as reported with „Najlepsza grafika”).
+    /// set game, here a ready pack's game set with „Wybierz” on its tile (as reported with „Najlepsza grafika”).
     #[test]
     fn opening_new_game_and_the_packs_browser_keeps_the_set_game() {
         let svc = library::Services::fake();
@@ -7695,11 +7998,11 @@ mod tests {
         );
     }
 
-    /// Narrow offline play: a Play that could not reach the internet offers „Graj offline” only when the
-    /// backend said the primary signed in on this device; choosing it sends `PlayOffline`, and the tile says
-    /// „Gra offline – …” from the start to the game's end.
+    /// Narrow offline play goes on by itself (review 1.0 F1; the „Graj offline” dialog is gone): the backend's word
+    /// is a short info toast, the tile says „Gra offline – …” to the game's end, and a network failure offers only
+    /// try again and back.
     #[test]
-    fn graj_offline_is_offered_only_after_the_backends_word() {
+    fn an_offline_play_says_so_and_a_network_failure_offers_no_offline() {
         let mut s = with_tile(ready());
         assert_eq!(s.update(ACCEPT), [Cmd::play("main")]);
         s.update(failed(ErrorKind::Network, None));
@@ -7710,45 +8013,11 @@ mod tests {
         s.update(mv(Dir::Right));
         s.update(ACCEPT);
 
-        // The backend's word, then the failure: „Graj offline” second, between try again and back, and the text
-        // says both ways on, never "the game needs the internet" above it.
         assert_eq!(s.update(ACCEPT), [Cmd::play("main")]);
-        s.update(Msg::Backend(BackendEvent::OfflineOffer));
-        s.update(failed(ErrorKind::Network, None));
-        assert_eq!(
-            s.focus.top().rows().concat(),
-            [ids::MODAL_STEP, ids::MODAL_ALT, ids::MODAL_BACK]
-        );
-        let Some(Modal::Failure(f)) = s.modal().cloned() else {
-            panic!("no failure message");
-        };
-        assert!(s.offers_offline(&f));
-        for lang in [Lang::Pl, Lang::En] {
-            let (text, _) = i18n::failure_text_as(lang, &f, true);
-            assert!(
-                !text.contains("internetu") && !text.contains("needs the internet"),
-                "{text}"
-            );
-            assert!(text.contains("offline"), "{text}");
-        }
-        // Only on a network failure: a full disk never offers it.
-        assert!(!s.offers_offline(&Failure {
-            kind: ErrorKind::DiskFull,
-            auth: None,
-            service: None,
-        }));
-        s.update(mv(Dir::Right));
-        assert_eq!(s.focus.current(), ids::MODAL_ALT);
-        assert_eq!(
-            s.update(ACCEPT),
-            [Cmd::PlayOffline {
-                instance: "main".into()
-            }]
-        );
-        assert!(s.play_pending());
         s.update(Msg::Backend(BackendEvent::Offline));
         assert!(s.offline_play);
         assert_eq!(s.toast.as_deref(), Some(t(Lang::Pl, Str::OfflineToast)));
+        assert_eq!(s.toast_kind, ToastKind::Info);
         s.update(Msg::Backend(BackendEvent::GameStarted));
         assert!(s.offline_play);
         s.update(Msg::Backend(BackendEvent::GameExited {
@@ -7756,11 +8025,6 @@ mod tests {
             log: "x.log".into(),
         }));
         assert!(!s.offline_play);
-
-        // The next Play starts without the offer: the failure after it asks the backend again.
-        assert_eq!(s.update(ACCEPT), [Cmd::play("main")]);
-        s.update(failed(ErrorKind::Network, None));
-        assert!(!s.focus.top().rows().concat().contains(&ids::MODAL_ALT));
     }
 
     /// An offline Play of a game that is not installed ends with the plain reason, not a network error.
@@ -7861,6 +8125,7 @@ mod tests {
         let (mut pad, mut keys) = (with_tile(ready()), with_tile(ready()));
         for input in [
             NavInput::Move(Dir::Down),
+            NavInput::Move(Dir::Right),
             NavInput::Accept,
             NavInput::Move(Dir::Down),
         ] {
@@ -8022,6 +8287,38 @@ mod tests {
         assert_eq!(s.glyph_style(), GlyphStyle::Pad);
         s.update(Msg::Nav(NavInput::Back));
         assert_eq!(s.glyph_style(), GlyphStyle::Keys);
+    }
+
+    /// Steam's gaming mode starts with pad glyphs, before any input and before any pad is listed (the first start
+    /// showed Enter and Esc on a Deck). Only a real key changes them; a touch or the trackpad never does, and
+    /// neither does the pad's list going empty. A desktop with no pad starts with keys, one with a pad with the pad's.
+    #[test]
+    fn gaming_mode_starts_with_pad_glyphs() {
+        let mut s = with_tile(ready());
+        assert_eq!(s.glyph_style(), GlyphStyle::Keys, "a desktop, no pad");
+        s.gaming_mode = true;
+        assert!(s.pads.is_empty() && s.last_input.is_none());
+        assert_eq!(s.glyph_style(), GlyphStyle::Pad, "before any input");
+        s.update(Msg::PointerMoved);
+        s.update(Msg::Pointer {
+            id: ids::SETTINGS,
+            click: true,
+        });
+        assert_eq!(s.glyph_style(), GlyphStyle::Pad, "a touch");
+        s.update(Msg::Nav(NavInput::Back));
+        assert_eq!(s.glyph_style(), GlyphStyle::Keys, "a real key");
+        s.update(Msg::Pad(PadEvent::Nav(NavInput::Move(Dir::Down))));
+        assert_eq!(
+            s.glyph_style(),
+            GlyphStyle::Pad,
+            "the pad again, still not listed"
+        );
+
+        let mut desktop = with_tile(ready());
+        desktop.update(Msg::Pad(PadEvent::Connected(pad_info("Xbox pad"), true)));
+        assert_eq!(desktop.glyph_style(), GlyphStyle::Pad, "a pad at the start");
+        desktop.update(Msg::PointerMoved);
+        assert_eq!(desktop.glyph_style(), GlyphStyle::Keys, "the mouse");
     }
 
     /// Serves the shell screens' requests from the sample services, as the shell does.
@@ -8629,7 +8926,7 @@ mod tests {
         assert_eq!(s.toast, None);
         assert_eq!(s.hero(), Hero::Crashed(1));
         s.update(mv(Dir::Down));
-        assert_eq!(s.focus.current(), ids::SETTINGS);
+        assert_eq!(s.focus.current(), ids::ACCOUNT);
     }
 
     /// After a game that ended with an error the tile says so until something is started;
@@ -8661,7 +8958,7 @@ mod tests {
                     .map(ids::home_tab)
                     .collect::<Vec<_>>(),
                 vec![ids::JAVA],
-                vec![ids::SETTINGS, ids::QUIT],
+                vec![ids::ACCOUNT, ids::SETTINGS, ids::QUIT],
                 vec![ids::OPEN_PAD],
                 vec![ids::CRASH_REPORT]
             ]
@@ -9057,9 +9354,16 @@ mod tests {
         assert_eq!(s.update(ACCEPT), [Cmd::StartLogin]);
         assert_eq!(s.login, LoginView::Starting);
         assert_eq!(s.screens, [Screen::Home, Screen::Login]);
-        // While a code is asked for there is only the way back.
-        assert_eq!(s.focus.top().rows(), [[ids::BACK]]);
-        assert_eq!(s.focus.current(), ids::BACK);
+        // While a code is asked for there is only the way back, and the focus rests on the card: a second A
+        // does not call the sign-in off.
+        assert_eq!(
+            s.focus.top().rows(),
+            [vec![ids::LOGIN_REST], vec![ids::BACK]]
+        );
+        assert_eq!(s.focus.current(), ids::LOGIN_REST);
+        assert!(!s.accepts(ids::LOGIN_REST));
+        assert_eq!(s.update(ACCEPT), []);
+        assert_eq!(s.login, LoginView::Starting);
 
         // The mouse on the step does the same; B from the failed screen leaves the sign-in.
         s.update(Msg::Backend(BackendEvent::LoginFailed(expired)));
@@ -9345,7 +9649,11 @@ mod tests {
         let rows = s.rows_for(Screen::Home);
         assert_eq!(
             rows[1],
-            vec![ids::account_action(0), library::ids::OPEN_SKINS]
+            vec![
+                ids::account_action(0),
+                library::ids::OPEN_SKINS,
+                ids::PROFILE_ACCOUNTS
+            ]
         );
         assert_eq!(rows[2], vec![ids::ACCOUNT_NAME]);
         assert_eq!(
@@ -9355,53 +9663,312 @@ mod tests {
     }
 
     #[test]
-    fn profil_has_the_name_change_line_under_the_card_and_its_qr_toggles() {
+    fn profil_has_the_name_card_under_the_account_and_a_qr_code_opens_in_a_dialog() {
         let mut s = state();
         s.update(Msg::Backend(BackendEvent::Accounts(vec![steve()])));
+        s.library.take_requests();
         s.show_home_tab(HomeTab::Profile);
+        // The card's figure is the worn skin: the skins are read when the tab opens.
+        assert!(
+            (s.library.take_requests().iter()).any(|r| matches!(r, library::Request::Skins)),
+            "Profil asks for the skins"
+        );
         let rows = s.rows_for(Screen::Home);
         assert_eq!(
             &rows[1..],
             [
-                vec![ids::account_action(0), library::ids::OPEN_SKINS],
+                vec![
+                    ids::account_action(0),
+                    library::ids::OPEN_SKINS,
+                    ids::PROFILE_ACCOUNTS
+                ],
                 vec![ids::ACCOUNT_NAME],
                 vec![ids::account_link(0), ids::account_link_server(0)],
             ]
         );
-        // Down from the tab bar lands on the card's buttons, then the name line; A shows the code and again hides
-        // it, nothing is sent.
+        // Down from the tab bar lands on the card's buttons, then the name card's button; A opens the code in a
+        // dialog over the page (the page's rows stay as they are: nothing grows), A or B closes it, nothing is sent.
         s.update(mv(Dir::Down));
         assert_eq!(s.focus.current(), ids::account_action(0));
         s.update(mv(Dir::Down));
         assert_eq!(s.focus.current(), ids::ACCOUNT_NAME);
         assert_eq!(s.update(ACCEPT), []);
-        assert!(s.name_qr && s.modal().is_none());
+        assert_eq!(s.modal(), Some(&Modal::Qr(QrPage::NameChange)));
+        assert_eq!(s.focus.current(), ids::MODAL_OK);
+        assert_eq!(s.rows_for(Screen::Home), rows);
         assert_eq!(s.update(ACCEPT), []);
-        assert!(!s.name_qr);
-        // The linking method below has its own toggle; one code at a time.
+        assert!(s.modal().is_none());
+        assert_eq!(s.focus.current(), ids::ACCOUNT_NAME);
+        s.update(ACCEPT);
+        s.update(Msg::Nav(NavInput::Back));
+        assert!(s.modal().is_none());
+        assert_eq!(s.screen(), Screen::Home);
+        // The linking method below has its own code.
         s.update(mv(Dir::Down));
         assert_eq!(s.focus.current(), ids::account_link(0));
         s.update(ACCEPT);
-        assert_eq!(s.link_qr, Some(0));
-        s.update(mv(Dir::Up));
+        assert_eq!(s.modal(), Some(&Modal::Qr(QrPage::Link(0))));
         s.update(ACCEPT);
-        assert!(s.name_qr && s.link_qr.is_none());
-        // Leaving the tab hides the code; Konto no longer carries the line.
-        s.show_home_tab(HomeTab::Play);
-        assert!(!s.name_qr);
+        // Konto does not carry the name card.
         s.open(Screen::Account);
         assert!(
             s.rows_for(Screen::Account)
                 .iter()
                 .all(|r| !r.contains(&ids::ACCOUNT_NAME))
         );
-        // Signed out: no line.
+        // Signed out: none.
         s.update(Msg::Backend(BackendEvent::Accounts(vec![])));
         s.show_home_tab(HomeTab::Profile);
         assert!(
             s.rows_for(Screen::Home)
                 .iter()
                 .all(|r| !r.contains(&ids::ACCOUNT_NAME))
+        );
+    }
+
+    /// Profil is drawn in two columns: Right at the end of a left row steps into the linking card, Left comes back
+    /// to where it left; Down walks the left column and then the right one, as before; the tab bar is no column;
+    /// and in a window of one column Right stays in its row.
+    #[test]
+    fn profils_right_column_is_reached_with_right_as_well_as_down() {
+        let mut s = state();
+        s.update(Msg::Backend(BackendEvent::Accounts(vec![steve()])));
+        s.show_home_tab(HomeTab::Profile);
+        let walk = |s: &mut AppState, dirs: &[Dir]| {
+            for d in dirs {
+                s.update(mv(*d));
+            }
+            s.focus.current()
+        };
+        // The tab bar's last tab has nothing to its right.
+        assert_eq!(
+            walk(&mut s, &[Dir::Right]),
+            ids::home_tab(HomeTab::Profile.index())
+        );
+        assert_eq!(walk(&mut s, &[Dir::Down]), ids::account_action(0));
+        assert_eq!(walk(&mut s, &[Dir::Right]), library::ids::OPEN_SKINS);
+        assert_eq!(walk(&mut s, &[Dir::Right]), ids::PROFILE_ACCOUNTS);
+        assert_eq!(walk(&mut s, &[Dir::Right]), ids::account_link(0));
+        assert_eq!(walk(&mut s, &[Dir::Right]), ids::account_link_server(0));
+        assert_eq!(walk(&mut s, &[Dir::Right]), ids::account_link_server(0));
+        assert_eq!(walk(&mut s, &[Dir::Left, Dir::Left]), ids::PROFILE_ACCOUNTS);
+        // From the name card too, and back to it (not to the card's buttons above).
+        assert_eq!(walk(&mut s, &[Dir::Down]), ids::ACCOUNT_NAME);
+        assert_eq!(walk(&mut s, &[Dir::Right]), ids::account_link(0));
+        assert_eq!(walk(&mut s, &[Dir::Left]), ids::ACCOUNT_NAME);
+        // Down as before: the left column, then the right one; Up back.
+        assert_eq!(walk(&mut s, &[Dir::Down]), ids::account_link(0));
+        assert_eq!(walk(&mut s, &[Dir::Up]), ids::ACCOUNT_NAME);
+        // Live data arriving (the rows are replaced) keeps the columns.
+        s.update(Msg::Backend(BackendEvent::Accounts(vec![steve()])));
+        assert_eq!(walk(&mut s, &[Dir::Right]), ids::account_link(0));
+        // One column (a narrow window): nothing stands beside anything.
+        s.set_profile_wide(false);
+        assert_eq!(walk(&mut s, &[Dir::Up, Dir::Up]), ids::account_action(0));
+        assert_eq!(
+            walk(&mut s, &[Dir::Right, Dir::Right]),
+            ids::PROFILE_ACCOUNTS
+        );
+        s.set_profile_wide(true);
+        assert_eq!(walk(&mut s, &[Dir::Right]), ids::account_link(0));
+    }
+
+    fn owned(n: usize, worn: Option<usize>) -> Vec<crate::library::skins::OwnedCape> {
+        (0..n)
+            .map(|i| crate::library::skins::OwnedCape {
+                id: format!("cape-{i}"),
+                alias: format!("Cape {i}"),
+                active: worn == Some(i),
+                texture: Some(crate::library::skins::demo_cape(0x203040, 0x80c0e0)),
+            })
+            .collect()
+    }
+
+    /// Skórka at its „Peleryna” tab (RB from the skins) for the signed-in account with `capes`.
+    fn on_capes(capes: Vec<crate::library::skins::OwnedCape>) -> AppState {
+        let mut s = state();
+        s.update(Msg::Backend(BackendEvent::Accounts(vec![steve()])));
+        s.update(Msg::Backend(BackendEvent::Capes(Some(capes))));
+        s.show_home_tab(HomeTab::Profile);
+        s.update(Msg::Pointer {
+            id: library::ids::OPEN_SKINS,
+            click: true,
+        });
+        assert_eq!(s.screen(), Screen::Library(Page::Skins));
+        s.update(Msg::Nav(NavInput::NextTab));
+        assert_eq!(s.library.skin_tab, library::SkinTab::Cape);
+        assert_eq!(s.focus.current(), library::ids::tab(1));
+        s
+    }
+
+    /// Profil has no capes any more; Skórka lists them under its second tab, „Brak peleryny” first, one to a row
+    /// as the skins are, then „Zastosuj”: none until the capes were read, none for an account without capes (one
+    /// line says so). LB and RB (or the tabs) switch the two lists; another primary forgets the first one's capes.
+    #[test]
+    fn skorka_lists_the_capes_under_its_second_tab() {
+        use library::ids as lid;
+        let mut s = on_capes(owned(4, Some(1)));
+        assert!(
+            (s.rows_for(Screen::Home).iter().flatten()).all(|id| id.name != lid::cape(0).name),
+            "Profil has no cape rows"
+        );
+        let rows = s.rows_for(Screen::Library(Page::Skins));
+        assert_eq!(
+            rows,
+            [
+                vec![lid::tab(0), lid::tab(1)],
+                vec![lid::cape(0)],
+                vec![lid::cape(1)],
+                vec![lid::cape(2)],
+                vec![lid::cape(3)],
+                vec![lid::cape(4)],
+                vec![lid::CAPE_APPLY],
+                vec![ids::BACK],
+            ]
+        );
+        // The preview shows what is worn until a row is picked; A on a row picks it (nothing is sent).
+        assert_eq!(s.library.shown_cape_row(), 2);
+        s.update(mv(Dir::Down));
+        assert_eq!(s.focus.current(), lid::cape(0));
+        assert_eq!(s.update(ACCEPT), []);
+        assert_eq!(s.library.shown_cape_row(), 0);
+        assert!(s.library.shown_cape().is_none());
+        // The tabs: LB back to the skins (the pick stays for the preview), a click on „Peleryna” back again.
+        s.update(Msg::Nav(NavInput::PrevTab));
+        assert_eq!(s.library.skin_tab, library::SkinTab::Skin);
+        assert_eq!(s.focus.current(), lid::tab(0));
+        assert_eq!(s.rows_for(Screen::Library(Page::Skins))[0], rows[0]);
+        assert!(
+            (s.rows_for(Screen::Library(Page::Skins)).iter().flatten())
+                .all(|id| id.name != lid::cape(0).name)
+        );
+        s.update(Msg::Pointer {
+            id: lid::tab(1),
+            click: true,
+        });
+        assert_eq!(s.library.skin_tab, library::SkinTab::Cape);
+        // B leaves Skórka as before; opening it again starts on the skins with nothing picked.
+        s.update(Msg::Nav(NavInput::Back));
+        assert_eq!(s.screen(), Screen::Home);
+        s.update(Msg::Pointer {
+            id: lid::OPEN_SKINS,
+            click: true,
+        });
+        assert_eq!(s.library.skin_tab, library::SkinTab::Skin);
+        assert_eq!(s.library.cape_pick, None);
+        // No capes on the account, or not read yet: the tabs and the way back alone.
+        for capes in [Some(vec![]), None] {
+            let mut none = on_capes(vec![]);
+            none.update(Msg::Backend(BackendEvent::Capes(capes)));
+            assert_eq!(
+                none.rows_for(Screen::Library(Page::Skins)),
+                [vec![lid::tab(0), lid::tab(1)], vec![ids::BACK]]
+            );
+        }
+        // Another primary forgets the first one's capes.
+        let mut other = steve();
+        other.uuid = "00000000-0000-0000-0000-0000000000ff".into();
+        let mut t = on_capes(owned(1, None));
+        t.update(Msg::Backend(BackendEvent::Accounts(vec![steve()])));
+        assert!(t.library.capes.is_some());
+        t.update(Msg::Backend(BackendEvent::Accounts(vec![other])));
+        assert!(t.library.capes.is_none());
+    }
+
+    /// „Zastosuj” wears the cape in the preview („Brak peleryny”: none) with one command; the cape worn now sends
+    /// nothing and says so; while a change is on its way a press is dropped, and the answer (done or failed) frees
+    /// it with its toast. The worn mark and the preview follow the account only once the answer is cached.
+    /// Skórka's switch under the focus: Left shows „Skórka”, Right „Peleryna” (the focus follows, as on Sterowanie
+    /// padem's views), nothing at its ends; Down goes into the list shown.
+    #[test]
+    fn left_and_right_on_skorkas_switch_change_it() {
+        let mut s = on_capes(owned(2, Some(0)));
+        s.focus_root_on(library::ids::tab(1));
+        assert_eq!(s.library.skin_tab, library::SkinTab::Cape);
+        // Right at the end: nothing (the preview is not turned either).
+        let yaw = s.library.skin_view.yaw;
+        s.update(RIGHT);
+        assert_eq!(s.library.skin_tab, library::SkinTab::Cape);
+        assert_eq!(s.library.skin_view.yaw, yaw);
+        s.update(mv(Dir::Left));
+        assert_eq!(s.library.skin_tab, library::SkinTab::Skin);
+        assert_eq!(s.focus.current(), library::ids::tab(0));
+        s.update(mv(Dir::Left));
+        assert_eq!(s.library.skin_tab, library::SkinTab::Skin);
+        s.update(RIGHT);
+        assert_eq!(s.library.skin_tab, library::SkinTab::Cape);
+        assert_eq!(s.focus.current(), library::ids::tab(1));
+        // Down goes into the list.
+        s.update(mv(Dir::Down));
+        assert_eq!(s.focus.current(), library::ids::cape(0));
+    }
+
+    #[test]
+    fn zastosuj_wears_the_picked_cape_once_at_a_time() {
+        use library::ids as lid;
+        let mut s = on_capes(owned(2, Some(0)));
+        let click = |s: &mut AppState, id| s.update(Msg::Pointer { id, click: true });
+        assert_eq!(click(&mut s, lid::CAPE_APPLY), [], "the cape worn now");
+        assert_eq!(s.toast.as_deref(), Some(t(Lang::Pl, Str::CapeAlreadyWorn)));
+        assert_eq!(click(&mut s, lid::cape(2)), [], "a pick sends nothing");
+        assert_eq!(
+            click(&mut s, lid::CAPE_APPLY),
+            [Cmd::CapeSet {
+                id: Some("cape-1".into())
+            }]
+        );
+        assert!(s.library.cape_busy);
+        assert_eq!(s.toast.as_deref(), Some(t(Lang::Pl, Str::CapeSending)));
+        assert_eq!(click(&mut s, lid::cape(0)), []);
+        assert_eq!(click(&mut s, lid::CAPE_APPLY), [], "one change at a time");
+        s.update(Msg::Backend(BackendEvent::Skin(
+            SkinAction::CapeSet,
+            Err(SkinFailure::TryLater),
+        )));
+        assert!(!s.library.cape_busy);
+        assert_eq!(s.toast.as_deref(), Some(t(Lang::Pl, Str::CapeTryLater)));
+        // A failed change keeps the pick (the player may press again); the worn mark has not moved.
+        assert_eq!(s.library.cape_pick, Some(0));
+        assert!(s.library.capes.as_ref().unwrap()[0].active);
+        assert_eq!(click(&mut s, lid::CAPE_APPLY), [Cmd::CapeSet { id: None }]);
+        s.update(Msg::Backend(BackendEvent::Capes(Some(owned(2, None)))));
+        s.update(Msg::Backend(BackendEvent::Skin(
+            SkinAction::CapeHide,
+            Ok(()),
+        )));
+        assert_eq!(s.toast.as_deref(), Some(t(Lang::Pl, Str::CapeHideDone)));
+        assert_eq!(
+            s.library.cape_pick, None,
+            "the preview follows the account again"
+        );
+        assert_eq!(s.library.shown_cape_row(), 0);
+        // With nothing worn, „Brak peleryny” sends nothing.
+        assert_eq!(click(&mut s, lid::CAPE_APPLY), []);
+        assert_eq!(s.toast.as_deref(), Some(t(Lang::Pl, Str::CapeAlreadyNone)));
+        // A cape no longer owned: said so (the backend reads the list again).
+        click(&mut s, lid::cape(2));
+        click(&mut s, lid::CAPE_APPLY);
+        s.update(Msg::Backend(BackendEvent::Skin(
+            SkinAction::CapeSet,
+            Err(SkinFailure::CapeNotOwned),
+        )));
+        assert_eq!(s.toast.as_deref(), Some(t(Lang::Pl, Str::CapeNotOwned)));
+        // The pad: Down from the tabs to a row, A picks it, Down to „Zastosuj”, A sends it.
+        let mut p = on_capes(owned(2, None));
+        for d in [Dir::Down, Dir::Down] {
+            p.update(mv(d));
+        }
+        assert_eq!(p.focus.current(), lid::cape(1));
+        assert_eq!(p.update(ACCEPT), []);
+        for d in [Dir::Down, Dir::Down] {
+            p.update(mv(d));
+        }
+        assert_eq!(p.focus.current(), lid::CAPE_APPLY);
+        assert_eq!(
+            p.update(ACCEPT),
+            [Cmd::CapeSet {
+                id: Some("cape-0".into())
+            }]
         );
     }
 
@@ -9479,13 +10046,29 @@ mod tests {
         code(&mut s, "WXYZ-1234");
         assert_eq!(s.copied, None);
 
-        // Steam's gaming mode: no clipboard to paste from, the QR code is the way; only the way back.
+        // Steam's gaming mode: no clipboard to paste from, the QR code is the way; only the way back, and the focus
+        // rests on the code, which takes no A: A never calls the sign-in off, B goes back.
         let mut s = state();
         s.gaming_mode = true;
         s.update(Msg::Backend(BackendEvent::Home(JavaTile::NeedsLogin)));
         s.update(ACCEPT);
+        assert_eq!(s.focus.current(), ids::LOGIN_REST);
         code(&mut s, "ABCD-EFGH");
-        assert_eq!(s.focus.top().rows(), [[ids::BACK]]);
+        assert_eq!(
+            s.focus.top().rows(),
+            [vec![ids::LOGIN_REST], vec![ids::BACK]]
+        );
+        assert_eq!(s.focus.current(), ids::LOGIN_REST);
+        assert!(!s.accepts(ids::LOGIN_REST) && s.accept_hint(ids::LOGIN_REST).is_none());
+        assert_eq!(s.update(ACCEPT), []);
+        assert!(matches!(s.login, LoginView::Code { .. }), "the code stays");
+        assert_eq!(s.screen(), Screen::Login);
+        s.update(Msg::Nav(NavInput::Move(Dir::Down)));
+        assert_eq!(s.focus.current(), ids::BACK);
+        s.update(Msg::Nav(NavInput::Move(Dir::Up)));
+        s.update(Msg::Nav(NavInput::Back));
+        assert_eq!(s.screen(), Screen::Home);
+        assert_eq!(s.login, LoginView::Idle);
     }
 
     #[test]
@@ -9510,7 +10093,6 @@ mod tests {
     fn logout_asks_first_and_defaults_to_no() {
         let mut s = with_tile(ready());
         s.update(mv(Dir::Down));
-        s.update(ACCEPT);
         s.update(ACCEPT);
         assert_eq!(s.screen(), Screen::Account);
         // Konto opens on „Dodaj konto”; the removal is the row above it (the name-change line lives on Profil).
@@ -9543,6 +10125,7 @@ mod tests {
     fn language_switches_at_once_and_is_saved() {
         let mut s = with_tile(ready());
         s.update(mv(Dir::Down));
+        s.update(mv(Dir::Right));
         s.update(ACCEPT);
         s.update(mv(Dir::Down));
         assert_eq!(s.focus.current(), ids::LANGUAGE);
@@ -9887,6 +10470,7 @@ mod tests {
             2,
         ))));
         s.update(mv(Dir::Down));
+        s.update(mv(Dir::Right));
         s.update(ACCEPT);
         s.update(mv(Dir::Down));
         assert!(matches!(
@@ -10576,12 +11160,12 @@ mod tests {
         use pgl_core::launch::LaunchWarning;
         let mut s = with_tile(ready());
         s.update(Msg::Backend(BackendEvent::Warnings(vec![
-            LaunchWarning::GamescopeMissing,
+            LaunchWarning::OptionLeftOut,
         ])));
         assert_eq!(
             s.toast.as_deref(),
             Some(
-                "Bez programu gamescope ustawienia obrazu nie działają. Więcej: Ustawienia, Zaawansowane."
+                "Jedna z\u{a0}opcji uruchamiania tej gry jest zablokowana i\u{a0}nie działa. Zobacz Zaawansowane."
             )
         );
         assert_eq!(s.toast_kind, ToastKind::Warning);
@@ -10589,20 +11173,21 @@ mod tests {
         let mut s = with_tile(ready());
         s.update(Msg::Backend(BackendEvent::Warnings(vec![])));
         assert_eq!(s.toast, None);
-        s.lang = Lang::En;
+        // Core's gamescope warnings are never said (the launcher starts no game under gamescope).
         s.update(Msg::Backend(BackendEvent::Warnings(vec![
             LaunchWarning::NestedGamescopeSkipped,
             LaunchWarning::GamescopeMissing,
         ])));
+        assert_eq!(s.toast, None);
+        s.lang = Lang::En;
+        s.update(Msg::Backend(BackendEvent::Warnings(vec![
+            LaunchWarning::OptionLeftOut,
+            LaunchWarning::WrapperMissing,
+        ])));
         let toast = s.toast.unwrap();
-        assert!(
-            toast.contains("Steam sets up the screen")
-                && toast.contains("Without the gamescope program")
-        );
+        assert!(toast.contains("launch options is blocked") && toast.contains("Launch command"));
     }
 
-    /// The game version the launcher cannot run yet: nothing in Zaawansowane can change it in
-    /// this stage, so the message offers only the way back.
     #[test]
     fn an_unsupported_version_offers_only_back() {
         let mut s = with_tile(ready());
@@ -10866,7 +11451,7 @@ mod tests {
                     .map(ids::home_tab)
                     .collect::<Vec<_>>(),
                 vec![ids::JAVA],
-                vec![ids::SETTINGS, ids::QUIT],
+                vec![ids::ACCOUNT, ids::SETTINGS, ids::QUIT],
                 vec![ids::OPEN_PAD]
             ]
         );
@@ -10900,18 +11485,11 @@ mod tests {
             "the focus never moves sideways"
         );
         // The hint bar says where Left and Right change something, and nowhere else.
-        assert!(s.steps(ids::ADV_HEAP) && s.steps(ids::ADV_GAMESCOPE));
+        assert!(s.steps(ids::ADV_HEAP) && s.steps(ids::ADV_GAMEMODE));
         assert!(!s.steps(ids::ADV_JVM_ARGS) && !s.steps(ids::ADV_REPAIR) && !s.steps(ids::BACK));
         assert!(!s.steps(ids::LANGUAGE), "that row is on another screen");
 
         // The mouse on a row's arrows is the same step.
-        s.update(Msg::Adjust {
-            id: ids::ADV_GAMESCOPE_REFRESH,
-            more: true,
-        });
-        assert_eq!(s.focus.current(), ids::ADV_GAMESCOPE_REFRESH);
-        // From "Auto" (0, the display's own) the first rate on offer.
-        assert_eq!(s.tuning.as_ref().unwrap().gamescope.refresh, 60);
         s.update(Msg::Adjust {
             id: ids::ADV_GAMEMODE,
             more: false,
@@ -11456,14 +12034,11 @@ mod tests {
         assert_eq!(s.update(BACK), []);
     }
 
+    /// A game whose file still asks for gamescope (an older launcher's setting): no row shows it on any host, no
+    /// section stands in its place, nothing is unavailable because of it, and leaving the screen saves nothing
+    /// (the file is not rewritten); a change to another row saves the table as it was.
     #[test]
-    fn gamescope_disabled_in_gaming_mode() {
-        let gamescope = [
-            ids::ADV_GAMESCOPE,
-            ids::ADV_GAMESCOPE_SIZE,
-            ids::ADV_GAMESCOPE_REFRESH,
-            ids::ADV_GAMESCOPE_FILTER,
-        ];
+    fn a_saved_gamescope_setting_is_not_shown_and_not_changed() {
         let stored = InstanceConfig {
             gamescope: GamescopeOpts {
                 enabled: true,
@@ -11480,65 +12055,27 @@ mod tests {
             gamescope: None,
             ..desktop()
         };
-        for (host, why) in [
-            (gaming, Str::GamescopeInGamingMode),
-            (missing, Str::GamescopeNotInstalled),
-        ] {
+        for host in [desktop(), gaming, missing] {
             let mut s = advanced(stored.clone(), host);
-            // One section says why in place of the four rows: they are not on the screen.
-            assert_eq!(s.screen_rows_folded(), Some(why));
-            assert_eq!(
-                s.advanced_rows(),
-                [
-                    ids::ADV_HEAP,
-                    ids::ADV_GAMEMODE,
-                    ids::ADV_MANGOHUD,
-                    ids::ADV_GAME_LANG,
-                    ids::ADV_JAVA_PATH,
-                    ids::ADV_JAVA,
-                    ids::ADV_REPAIR,
-                    ids::ADV_LOGS,
-                    ids::ADV_SHOTS,
-                    ids::ADV_JVM_ARGS,
-                    ids::ADV_ENV,
-                    ids::ADV_WRAPPER,
-                    ids::ADV_VERSION
-                ]
+            assert_eq!(s.screen_rows_folded(), None);
+            assert_eq!(s.advanced_rows(), ids::TUNING);
+            assert!(
+                (ids::TUNING.iter()).all(|id| !id.name.contains("gamescope")),
+                "{:?}",
+                ids::TUNING
             );
             assert_eq!(s.focus.current(), ids::ADV_HEAP);
-            for id in gamescope {
-                assert!(!s.is_available(id), "{id:?}");
-                assert!(!s.accepts(id), "{id:?}");
-                assert_eq!(s.why_unavailable(id), Some(why));
-                assert!(!s.steps(id), "{id:?}");
-                // Not focusable, and nothing changes it (a pointer that still names it).
-                s.update(Msg::Pointer { id, click: false });
-                assert_eq!(s.focus.current(), ids::ADV_HEAP, "{id:?}");
-                s.update(RIGHT);
-                s.update(LEFT);
-                s.update(ACCEPT);
-                s.update(Msg::Adjust { id, more: true });
-                s.update(Msg::Pointer { id, click: true });
-            }
-            // The other options work as ever, and what is stored for gamescope stays.
-            assert!(s.is_available(ids::ADV_HEAP));
-            assert!(s.is_available(ids::ADV_GAMEMODE));
+            assert!(s.is_available(ids::ADV_HEAP) && s.is_available(ids::ADV_GAMEMODE));
             assert_eq!(s.tuning, Some(Tuning::of(&stored)));
-            assert_eq!(s.update(BACK), []);
+            assert_eq!(s.update(BACK), [], "nothing changed, nothing saved");
         }
-        // The launcher's own knowledge of the mode counts too (the host of an instance
-        // event is the backend's).
         let mut s = advanced(stored.clone(), desktop());
-        assert!(s.is_available(ids::ADV_GAMESCOPE));
-        assert_eq!(s.why_unavailable(ids::ADV_GAMESCOPE), None);
-        assert_eq!(s.screen_rows_folded(), None);
-        assert_eq!(s.advanced_rows(), ids::TUNING);
-        s.gaming_mode = true;
-        assert!(!s.is_available(ids::ADV_GAMESCOPE));
-        s.gaming_mode = false;
-        focus(&mut s, ids::ADV_GAMESCOPE);
         s.update(RIGHT);
-        assert!(!s.tuning.as_ref().unwrap().gamescope.enabled);
+        let saved = s.update(BACK);
+        let [Cmd::SaveInstance(cfg)] = saved.as_slice() else {
+            panic!("{saved:?}");
+        };
+        assert_eq!(cfg.gamescope, stored.gamescope);
     }
 
     #[test]
@@ -11793,6 +12330,12 @@ mod tests {
         s.update(RIGHT);
         s.update(RIGHT);
         assert_eq!(s.focus.current(), ids::QUIT);
+        // „Sterowanie padem” is drawn to the right of the row, a line lower: Right reaches it as Down does, and
+        // Left comes back (`drawn_column`).
+        s.update(RIGHT);
+        assert_eq!(s.focus.current(), ids::OPEN_PAD);
+        s.update(mv(Dir::Left));
+        assert_eq!(s.focus.current(), ids::QUIT);
         assert!(s.accepts(ids::QUIT));
         assert_eq!(s.update(ACCEPT), []);
         assert!(s.take_quit());
@@ -11807,7 +12350,7 @@ mod tests {
 
         // B on Home still does nothing, wherever the focus is.
         let mut s = with_tile(ready());
-        for id in [ids::JAVA, ids::SETTINGS, ids::QUIT] {
+        for id in [ids::JAVA, ids::ACCOUNT, ids::SETTINGS, ids::QUIT] {
             focus(&mut s, id);
             assert_eq!(s.update(BACK), []);
             assert!(!s.take_quit(), "{id:?}");
@@ -12116,6 +12659,61 @@ mod tests {
         s
     }
 
+    /// install.sh added the launcher to Steam before its first start (`backend::steam_entry_exists`, asked by the app
+    /// while the offer is open): the setup has no Steam step (Język, Konto: 1 and 2 of 2), the first save carries the
+    /// offer as answered and the launcher as added, a setup saved at the Steam step resumes on the account, and a
+    /// later desktop start opens no Steam offer over Home.
+    #[test]
+    fn a_steam_entry_from_the_installer_skips_the_steam_step_and_the_offer() {
+        // A desktop start with these settings, after the app found our Steam entry.
+        let found = |settings: AppSettings| {
+            let mut s = AppState::new(&settings);
+            s.steam_start = SteamStart::Desktop;
+            assert!(s.offers_steam());
+            s.steam_entry_found();
+            assert!(!s.offers_steam());
+            s.settle_first_start();
+            s
+        };
+        let mut s = found(AppSettings {
+            lang: Lang::Pl,
+            first_start: Some(SetupStep::Language),
+            ..Default::default()
+        });
+        assert_eq!(setup_at(&s), (SetupStep::Language, (1, 2)));
+        assert_eq!(
+            s.setup().unwrap().steps(),
+            [SetupStep::Language, SetupStep::Account]
+        );
+        let cmds = s.update(Msg::Backend(BackendEvent::Home(ready())));
+        assert_eq!((s.screen(), s.modal()), (Screen::FirstStart, None));
+        let saved = saved_in(&cmds).expect("the unfinished setup saved");
+        assert!(saved.steam_setup_done && saved.steam_added);
+        s.focus_root_on(ids::LANG_PL);
+        s.update(ACCEPT);
+        assert_eq!(setup_at(&s), (SetupStep::Account, (2, 2)));
+        // B goes back to the language, never to a Steam step.
+        s.update(BACK);
+        assert_eq!(setup_at(&s).0, SetupStep::Language);
+
+        // Saved at the Steam step before install.sh ran again: resumed on the account.
+        let s = found(AppSettings {
+            lang: Lang::En,
+            first_start: Some(SetupStep::Steam),
+            ..Default::default()
+        });
+        assert_eq!(setup_at(&s), (SetupStep::Account, (2, 2)));
+
+        // A later desktop start whose offer was never answered: no offer over Home.
+        let mut s = found(AppSettings {
+            lang: Lang::Pl,
+            ..Default::default()
+        });
+        s.update(Msg::Backend(BackendEvent::Home(ready())));
+        assert_eq!((s.screen(), s.modal()), (Screen::Home, None));
+        assert!(s.settings().steam_setup_done && s.settings().steam_added);
+    }
+
     /// A fresh install's first start from the desktop: all three steps.
     fn first_start(guess: Lang) -> AppState {
         first_start_as(guess, SteamStart::Desktop, false)
@@ -12323,8 +12921,10 @@ mod tests {
         assert_eq!(s.screens, [Screen::Home, Screen::FirstStart]);
         assert_eq!(s.login, LoginView::Starting);
         assert_eq!(s.setup_buttons(), [ids::BACK, ids::SETUP_SKIP]);
-        // Waiting for the code: an A by mistake calls it off at most, never skips the sign-in.
-        assert_eq!(s.focus.current(), ids::BACK);
+        // Waiting for the code: an A by mistake neither calls it off nor skips the sign-in.
+        assert_eq!(s.focus.current(), ids::LOGIN_REST);
+        assert_eq!(s.update(ACCEPT), []);
+        assert_eq!(s.login, LoginView::Starting);
         s.update(Msg::Backend(code_event()));
         assert_eq!(
             s.setup_buttons(),
@@ -12492,6 +13092,415 @@ mod tests {
         };
         s.update(Msg::Backend(BackendEvent::Accounts(vec![stale])));
         assert_eq!(setup_at(&s), (SetupStep::Account, (3, 3)));
+    }
+
+    /// A fresh first start where VR can run (`vr_possible`), from the desktop or in gaming mode.
+    fn first_start_vr(steam: SteamStart, gaming: bool) -> AppState {
+        let mut s = first_start_as(Lang::Pl, steam, gaming);
+        s.vr_possible = true;
+        s.settle_first_start();
+        s
+    }
+
+    /// The VR step shows only where VR can run (an OpenVR runtime found: `vr_possible`), between Steam and the
+    /// account, and „Krok n z m” counts it there only: a start without VR (the Deck, most PCs) keeps its steps and
+    /// count. Its switch stands on a row above Wstecz / Dalej / Pomiń, Dalej focused; a quit on it resumes there,
+    /// and where VR is gone since, on the account.
+    #[test]
+    fn the_vr_step_shows_only_where_vr_can_run_and_is_counted() {
+        // No VR: today's three steps, never the VR step.
+        let mut s = first_start(Lang::Pl);
+        assert!(!s.vr_possible);
+        assert_eq!(setup_at(&s), (SetupStep::Language, (1, 3)));
+        s.update(ACCEPT);
+        s.update(Msg::Pointer {
+            id: ids::SETUP_STEAM_LATER,
+            click: true,
+        });
+        assert_eq!(setup_at(&s), (SetupStep::Account, (3, 3)));
+        // VR here: Język → Steam → VR → Konto.
+        let mut s = first_start_vr(SteamStart::Desktop, false);
+        assert_eq!(setup_at(&s), (SetupStep::Language, (1, 4)));
+        s.update(ACCEPT);
+        assert_eq!(setup_at(&s), (SetupStep::Steam, (2, 4)));
+        let cmds = s.update(Msg::Pointer {
+            id: ids::SETUP_STEAM_LATER,
+            click: true,
+        });
+        assert_eq!(setup_at(&s), (SetupStep::Vr, (3, 4)));
+        assert_eq!(saved_in(&cmds).unwrap().first_start, Some(SetupStep::Vr));
+        assert_eq!(
+            s.rows_for(Screen::FirstStart),
+            [
+                vec![library::ids::VR_SUPPORT],
+                vec![ids::BACK, ids::SETUP_NEXT, ids::SETUP_VR_SKIP]
+            ]
+        );
+        assert_eq!(
+            s.setup_buttons(),
+            [ids::BACK, ids::SETUP_NEXT, ids::SETUP_VR_SKIP]
+        );
+        assert_eq!(s.focus.current(), ids::SETUP_NEXT);
+        s.update(mv(Dir::Up));
+        assert_eq!(s.focus.current(), library::ids::VR_SUPPORT);
+        assert_eq!(
+            s.accept_hint(library::ids::VR_SUPPORT),
+            Some(Str::LibTurnOn)
+        );
+        s.update(mv(Dir::Down));
+        // Dalej with the switch untouched: VR stays off, on to the account.
+        let cmds = s.update(ACCEPT);
+        assert_eq!(setup_at(&s), (SetupStep::Account, (4, 4)));
+        assert!(!saved_in(&cmds).unwrap().vr);
+        s.update(BACK);
+        assert_eq!(setup_at(&s), (SetupStep::Vr, (3, 4)));
+        s.update(BACK);
+        assert_eq!(setup_at(&s), (SetupStep::Steam, (2, 4)));
+        // Gaming mode with VR (the Steam Frame): Język → VR → Konto.
+        let mut s = first_start_vr(SteamStart::BySteam, true);
+        assert_eq!(setup_at(&s), (SetupStep::Language, (1, 3)));
+        s.update(ACCEPT);
+        assert_eq!(setup_at(&s), (SetupStep::Vr, (2, 3)));
+        // A quit on the VR step: back on it; VR gone since: the account.
+        let resumed = |vr: bool| {
+            let mut s = AppState::new(&AppSettings {
+                first_start: Some(SetupStep::Vr),
+                ..Default::default()
+            });
+            s.steam_start = SteamStart::Desktop;
+            s.vr_possible = vr;
+            s.settle_first_start();
+            s
+        };
+        assert_eq!(setup_at(&resumed(true)), (SetupStep::Vr, (3, 4)));
+        assert_eq!(setup_at(&resumed(false)), (SetupStep::Account, (3, 3)));
+        assert_eq!(
+            AppSettings::default().first_start.map(SetupStep::code),
+            None,
+            "an existing install never starts one"
+        );
+    }
+
+    /// The setup at its VR step with the Library's packs and `games` listed, VR possible (the probe finds SteamVR)
+    /// and `favourite` the set game.
+    fn on_vr_step(games: Vec<library::Instance>, favourite: Option<&str>) -> AppState {
+        let mut s = first_start_vr(SteamStart::Desktop, false);
+        s.library.vr_probe = library::VrProbe(|| true);
+        s.library.favourite = favourite.map(String::from);
+        s.update(Msg::Library(library::Event::Packs(library::packs::ready())));
+        s.update(Msg::Library(library::Event::Instances(Ok(games))));
+        s.update(ACCEPT);
+        s.update(Msg::Pointer {
+            id: ids::SETUP_STEAM_LATER,
+            click: true,
+        });
+        assert_eq!(setup_at(&s).0, SetupStep::Vr);
+        s.take_library_requests();
+        s
+    }
+
+    /// The games of the sample services plus the VR pack's installed game `vr-game`.
+    fn games_with_vr() -> Vec<library::Instance> {
+        let mut list = library::fake::instances();
+        let mut vr = list[0].clone();
+        vr.id = "vr-game".into();
+        vr.pack = Some("vr".into());
+        vr.follows = None;
+        list.push(vr);
+        list
+    }
+
+    /// Biblioteka with one VR pack under Polecamy: the games' heading stands a line lower with its buttons at the
+    /// right, so Right from the VR tile's „Edytuj” reaches „Stwórz własną grę” and Left comes back. A full row
+    /// above the heading (no VR section: Polecamy's three tiles) has nothing to its right.
+    #[test]
+    fn right_from_a_short_vr_row_reaches_the_games_heading_buttons() {
+        let click = |id| Msg::Pointer { id, click: true };
+        for vr in [true, false] {
+            let mut s = with_tile(ready());
+            s.library.vr_probe = library::VrProbe(if vr { || true } else { || false });
+            s.update(click(ids::SETTINGS));
+            s.update(click(library::ids::VR_SUPPORT));
+            s.update(click(ids::BACK));
+            s.update(click(ids::home_tab(HomeTab::Library.index())));
+            s.update(Msg::Library(library::Event::Packs(library::packs::ready())));
+            s.update(Msg::Library(library::Event::Instances(Ok(
+                library::fake::instances(),
+            ))));
+            let rows = s.focus.top().rows().to_vec();
+            let head = (rows.iter())
+                .position(|r| r[0] == library::ids::NEW_GAME)
+                .expect("the heading's row");
+            let above = rows[head - 1].clone();
+            let end = *above.last().unwrap();
+            assert_eq!(end.name, library::ids::tile_edit(0).name);
+            assert_eq!(above.len() < 2 * library::TILES_PER_ROW, vr, "{above:?}");
+            assert!(s.focus.top_mut().set(end));
+            s.update(mv(Dir::Right));
+            if vr {
+                assert_eq!(s.focus.current(), library::ids::NEW_GAME);
+                s.update(mv(Dir::Left));
+                assert_eq!(s.focus.current(), end);
+                // Down is as before (the item under the one left), and the heading's row walks as a row.
+                s.update(mv(Dir::Down));
+                assert_eq!(s.focus.current(), library::ids::ADD_GAME);
+                s.update(mv(Dir::Left));
+                assert_eq!(s.focus.current(), library::ids::NEW_GAME);
+                s.update(mv(Dir::Right));
+                assert_eq!(s.focus.current(), library::ids::ADD_GAME);
+            } else {
+                assert_eq!(s.focus.current(), end, "a full row: nothing to its right");
+                assert!(s.focus.top_mut().set(library::ids::NEW_GAME));
+                s.update(mv(Dir::Left));
+                assert_eq!(s.focus.current(), library::ids::NEW_GAME);
+            }
+        }
+    }
+
+    /// The VR step's switch is Ustawienia's „Wsparcie VR” (the same setting saved, the Library's VR section with it),
+    /// and switching it on there is the player's act that sets the VR pack's game as the one Graj starts: installed,
+    /// at once; off again, the game set before is back. Pomiń leaves VR as it was before the step.
+    #[test]
+    fn the_vr_steps_switch_is_ustawienias_and_sets_the_vr_pack_as_the_game() {
+        let mut s = on_vr_step(games_with_vr(), Some("main"));
+        assert!(
+            s.library.instance_of("vr-game").is_none(),
+            "hidden with VR off"
+        );
+        let cmds = s.update(Msg::Pointer {
+            id: library::ids::VR_SUPPORT,
+            click: true,
+        });
+        let saved = saved_in(&cmds).unwrap();
+        assert!(saved.vr && s.library.vr_support && s.library.vr_runtime);
+        assert_eq!(saved.favourite.as_deref(), Some("vr-game"));
+        assert_eq!(s.library.favourite.as_deref(), Some("vr-game"));
+        assert!(
+            s.library.instance_of("vr-game").is_some(),
+            "the VR section shows it"
+        );
+        assert_eq!(setup_at(&s).0, SetupStep::Vr, "a switch, it does not go on");
+        assert!(s.toast.is_none(), "no toast over the setup");
+        assert_eq!(
+            s.accept_hint(library::ids::VR_SUPPORT),
+            Some(Str::LibTurnOff)
+        );
+        assert!(s.take_library_requests().iter().all(|r| !matches!(
+            r,
+            library::Request::Act(library::Act::NewPackInstance { .. })
+        )));
+        // Off again: the game set before is back, saved.
+        let cmds = s.update(Msg::Pointer {
+            id: library::ids::VR_SUPPORT,
+            click: true,
+        });
+        let saved = saved_in(&cmds).unwrap();
+        assert!(!saved.vr && !s.library.vr_support);
+        assert_eq!(saved.favourite.as_deref(), Some("main"));
+        // On, then Pomiń: VR as before the step (off), the set game back, on to the account.
+        s.update(Msg::Pointer {
+            id: library::ids::VR_SUPPORT,
+            click: true,
+        });
+        let cmds = s.update(Msg::Pointer {
+            id: ids::SETUP_VR_SKIP,
+            click: true,
+        });
+        assert_eq!(setup_at(&s).0, SetupStep::Account);
+        let saved = saved_in(&cmds).unwrap();
+        assert!(!saved.vr);
+        assert_eq!(saved.favourite.as_deref(), Some("main"));
+        // On, then Dalej: kept, on to the account, still the VR game at the setup's end.
+        s.update(BACK);
+        s.update(Msg::Pointer {
+            id: library::ids::VR_SUPPORT,
+            click: true,
+        });
+        s.update(Msg::Pointer {
+            id: ids::SETUP_NEXT,
+            click: true,
+        });
+        let cmds = s.update(Msg::Pointer {
+            id: ids::SETUP_SKIP,
+            click: true,
+        });
+        let saved = saved_in(&cmds).unwrap();
+        assert_eq!(s.screen(), Screen::Home);
+        assert!(saved.vr && saved.first_start.is_none());
+        assert_eq!(saved.favourite.as_deref(), Some("vr-game"));
+        // No game set before (a fresh install): off again leaves none.
+        let mut s = on_vr_step(games_with_vr(), None);
+        s.update(Msg::Pointer {
+            id: library::ids::VR_SUPPORT,
+            click: true,
+        });
+        assert_eq!(s.library.favourite.as_deref(), Some("vr-game"));
+        let cmds = s.update(Msg::Pointer {
+            id: library::ids::VR_SUPPORT,
+            click: true,
+        });
+        assert_eq!(saved_in(&cmds).unwrap().favourite, None);
+    }
+
+    /// The VR pack not installed yet: switched on in the VR step, it installs (as „Ustaw” on its tile installs it)
+    /// once someone is signed in – the VR step comes before the account step and nothing installs signed out – and is
+    /// the set game as soon as it is listed. Switched off before that, the game set before stays and nothing installs.
+    #[test]
+    fn the_vr_step_installs_the_vr_pack_after_the_sign_in_and_sets_it_once_listed() {
+        let installs = |s: &mut AppState| {
+            (s.take_library_requests().iter())
+                .filter(|r| {
+                    matches!(r, library::Request::Act(library::Act::NewPackInstance { pack }) if pack.id == "vr")
+                })
+                .count()
+        };
+        let vr = |s: &mut AppState| {
+            s.update(Msg::Pointer {
+                id: library::ids::VR_SUPPORT,
+                click: true,
+            })
+        };
+        let mut s = on_vr_step(library::fake::instances(), Some("main"));
+        vr(&mut s);
+        assert_eq!(installs(&mut s), 0, "installed signed out");
+        s.update(Msg::Backend(BackendEvent::Accounts(vec![steve()])));
+        assert_eq!(installs(&mut s), 1, "not installed at the sign-in");
+        s.update(Msg::Backend(BackendEvent::Accounts(vec![steve()])));
+        assert_eq!(installs(&mut s), 0, "installed twice");
+        assert_eq!(
+            s.library.favourite.as_deref(),
+            Some("main"),
+            "not listed yet"
+        );
+        let cmds = s.update(Msg::Library(library::Event::Instances(Ok(games_with_vr()))));
+        assert_eq!(s.library.favourite.as_deref(), Some("vr-game"));
+        assert_eq!(
+            saved_in(&cmds).unwrap().favourite.as_deref(),
+            Some("vr-game")
+        );
+        // Already signed in (a first start resumed after a sign-in): it installs at once.
+        let mut s = on_vr_step(library::fake::instances(), Some("main"));
+        s.update(Msg::Backend(BackendEvent::Accounts(vec![steve()])));
+        s.take_library_requests();
+        vr(&mut s);
+        assert_eq!(installs(&mut s), 1);
+        // Off again before the sign-in: nothing installs then, and the earlier game stays set.
+        let mut s = on_vr_step(library::fake::instances(), Some("main"));
+        vr(&mut s);
+        vr(&mut s);
+        s.update(Msg::Backend(BackendEvent::Accounts(vec![steve()])));
+        assert_eq!(installs(&mut s), 0, "installed after VR went off");
+        assert_eq!(s.library.favourite.as_deref(), Some("main"));
+        // Off while it installs: the earlier game stays set once the VR game is listed.
+        let mut s = on_vr_step(library::fake::instances(), Some("main"));
+        s.update(Msg::Backend(BackendEvent::Accounts(vec![steve()])));
+        s.take_library_requests();
+        vr(&mut s);
+        assert_eq!(installs(&mut s), 1);
+        vr(&mut s);
+        s.update(Msg::Library(library::Event::Instances(Ok(games_with_vr()))));
+        assert_eq!(s.library.favourite.as_deref(), Some("main"));
+        assert!(s.library.made_current.is_none());
+    }
+
+    /// A quit between the VR step and the sign-in does not forget the VR pack: the wait is saved, and after a
+    /// restart the pack installs once at the sign-in, whichever comes first, the account or the Library's lists
+    /// (never dropped while the lists are not there, never installed beside its game already listed), and the wait
+    /// is saved as over. Switched off in Ustawienia before the sign-in, nothing installs.
+    #[test]
+    fn the_vr_packs_wait_for_the_sign_in_survives_a_restart() {
+        let installs = |cmds: &[library::Request]| {
+            (cmds.iter())
+                .filter(|r| {
+                    matches!(r, library::Request::Act(library::Act::NewPackInstance { pack }) if pack.id == "vr")
+                })
+                .count()
+        };
+        let mut s = on_vr_step(library::fake::instances(), Some("main"));
+        let cmds = s.update(Msg::Pointer {
+            id: library::ids::VR_SUPPORT,
+            click: true,
+        });
+        let saved = saved_in(&cmds).unwrap();
+        assert!(saved.vr && saved.vr_pack_waits, "{saved:?}");
+        // Through the file, as a quit and the next start read it.
+        let saved = AppSettings::parse(&saved.to_toml().unwrap());
+        assert!(saved.vr_pack_waits);
+        let restarted = || {
+            let mut s = AppState::new(&saved);
+            s.steam_start = SteamStart::Desktop;
+            s.vr_possible = true;
+            s.settle_first_start();
+            s.library.vr_probe = library::VrProbe(|| true);
+            s.library.set_vr_support(true);
+            s
+        };
+        let accounts = || Msg::Backend(BackendEvent::Accounts(vec![steve()]));
+        let packs = || Msg::Library(library::Event::Packs(library::packs::ready()));
+        let games = |list| Msg::Library(library::Event::Instances(Ok(list)));
+        // The account first, the lists after it.
+        let mut s = restarted();
+        s.update(accounts());
+        s.update(packs());
+        assert_eq!(installs(&s.take_library_requests()), 0, "before the games");
+        let cmds = s.update(games(library::fake::instances()));
+        assert_eq!(installs(&s.take_library_requests()), 1, "not installed");
+        assert!(
+            !saved_in(&cmds).unwrap().vr_pack_waits,
+            "the wait not saved as over"
+        );
+        s.update(accounts());
+        assert_eq!(installs(&s.take_library_requests()), 0, "installed twice");
+        // The lists first, the account after them.
+        let mut s = restarted();
+        s.update(packs());
+        s.update(games(library::fake::instances()));
+        s.take_library_requests();
+        s.update(accounts());
+        assert_eq!(installs(&s.take_library_requests()), 1, "not installed");
+        // Its game already there: set as the game, nothing installed.
+        let mut s = restarted();
+        s.update(packs());
+        s.update(games(games_with_vr()));
+        s.take_library_requests();
+        s.update(accounts());
+        assert_eq!(installs(&s.take_library_requests()), 0);
+        assert_eq!(s.library.favourite.as_deref(), Some("vr-game"));
+        // VR switched off in Ustawienia before the sign-in: the wait is gone with it.
+        let mut s = restarted();
+        s.update(packs());
+        s.update(games(library::fake::instances()));
+        s.push(Screen::Settings);
+        let cmds = s.activate(library::ids::VR_SUPPORT);
+        assert!(!saved_in(&cmds).unwrap().vr_pack_waits);
+        s.take_library_requests();
+        s.update(accounts());
+        assert_eq!(installs(&s.take_library_requests()), 0);
+    }
+
+    /// Ustawienia's „Wsparcie VR” keeps what it did before the VR step: the setting and the VR section, never the
+    /// set game (only the first start's VR step sets it).
+    #[test]
+    fn ustawienias_vr_switch_never_moves_the_set_game() {
+        let mut s = state();
+        s.update(Msg::Backend(BackendEvent::Accounts(vec![steve()])));
+        s.library.vr_probe = library::VrProbe(|| true);
+        s.library.favourite = Some("main".into());
+        s.update(Msg::Library(library::Event::Packs(library::packs::ready())));
+        s.update(Msg::Library(library::Event::Instances(Ok(
+            library::fake::instances(),
+        ))));
+        s.push(Screen::Settings);
+        s.take_library_requests();
+        let cmds = s.activate(library::ids::VR_SUPPORT);
+        let saved = saved_in(&cmds).unwrap();
+        assert!(saved.vr);
+        assert_eq!(saved.favourite.as_deref(), Some("main"));
+        assert!(
+            s.take_library_requests()
+                .iter()
+                .all(|r| !matches!(r, library::Request::Act(_)))
+        );
     }
 
     /// Every install older than the setup, the rig's PGL_LANG and a finished setup never show it; an update's message
@@ -13199,7 +14208,7 @@ mod tests {
         assert_eq!(s.focus.current(), library::ids::slide(i - 1));
     }
 
-    /// One current pack. „Ustaw” on a Library tile saves its game
+    /// One current pack. „Wybierz” on a Library tile saves its game
     /// as the one Play starts; the backend's word on what Play starts moves the Library's choice (no save: it
     /// came from the saved one); playing a game from a slider makes it current; the star taken off stays off.
     #[test]
@@ -13787,6 +14796,35 @@ mod tests {
         }
     }
 
+    /// A Flatpak's „Aktualizuj” the portal refused: its message at once, worded for where the launcher runs (Gaming
+    /// Mode cannot ask; on a desktop the player said no).
+    #[test]
+    fn a_refused_portal_update_says_the_way_on_for_its_mode() {
+        use crate::update::{Event, Fail};
+        for gaming in [true, false] {
+            let mut s = AppState::new(&AppSettings::default());
+            s.gaming_mode = gaming;
+            s.update(Msg::Update(Event::Kind {
+                kind: pgl_update::InstallKind::Flatpak,
+                channel: pgl_update::Channel::Stable,
+            }));
+            s.update(Msg::Update(Event::Failed {
+                fail: Fail::Portal,
+                manual: true,
+            }));
+            let want = if gaming {
+                Str::UpdateFailPortal
+            } else {
+                Str::UpdateFailPortalDesktop
+            };
+            assert_eq!(
+                s.modal(),
+                Some(&Modal::Info(t(s.lang, want).to_string())),
+                "gaming {gaming}"
+            );
+        }
+    }
+
     /// The updates' offer (stage 4 A): only on Home, never while a game runs, once per version; „Aktualizuj”
     /// goes to the worker; „Uruchom ponownie” is the shell's restart.
     #[test]
@@ -13813,6 +14851,16 @@ mod tests {
         }));
         assert_eq!(s.modal(), Some(&Modal::UpdateOffer));
         assert_eq!(s.focus.current(), ids::MODAL_YES);
+        // Its notes open at their top; Up and Down are theirs (the shell scrolls them), the focus stays.
+        assert!(s.notes_top);
+        s.update(Msg::Nav(NavInput::Move(Dir::Down)));
+        s.update(Msg::Nav(NavInput::Move(Dir::Down)));
+        s.update(Msg::Nav(NavInput::Move(Dir::Up)));
+        assert_eq!(s.notes_step, 1);
+        assert_eq!(s.focus.current(), ids::MODAL_YES);
+        s.update(Msg::Nav(NavInput::Move(Dir::Right)));
+        assert_eq!(s.focus.current(), ids::MODAL_NO);
+        s.update(Msg::Nav(NavInput::Move(Dir::Left)));
         // „Później”: the same version is not offered again this run.
         s.update(Msg::Nav(NavInput::Back));
         assert_eq!(s.modal(), None);
@@ -13824,7 +14872,6 @@ mod tests {
             s.rows_for(Screen::Updates),
             vec![
                 vec![ids::UPDATE_MODE],
-                vec![ids::UPDATE_CHANNEL],
                 vec![ids::BACK, ids::UPDATE_ACTION, ids::OPEN_ABOUT]
             ]
         );
@@ -13852,25 +14899,20 @@ mod tests {
         use crate::update::Request;
         let mut s = AppState::new(&AppSettings::default());
         s.open(Screen::Updates);
-        assert!(s.steps(ids::UPDATE_MODE) && s.steps(ids::UPDATE_CHANNEL));
+        assert!(s.steps(ids::UPDATE_MODE));
         let cmds = s.update(Msg::Nav(NavInput::Move(Dir::Right)));
         assert_eq!(s.update.mode, pgl_update::Mode::Auto);
+        // The build's identity decides the channel; Ustawienia has no row for it.
+        assert_eq!(s.update.channel, crate::update::identity_channel());
+        assert!(
+            !s.rows_for(Screen::Updates)
+                .concat()
+                .iter()
+                .any(|r| r.name == "update-channel")
+        );
         assert!(cmds.contains(&Cmd::Update(Request::Prefs {
             mode: pgl_update::Mode::Auto,
-            channel: pgl_update::Channel::Stable
-        })));
-        assert!(
-            matches!(&cmds[0], Cmd::SaveSettings(a) if a.update_mode == pgl_update::Mode::Auto)
-        );
-        s.update(Msg::Nav(NavInput::Move(Dir::Left)));
-        s.update(Msg::Nav(NavInput::Move(Dir::Left)));
-        assert_eq!(s.update.mode, pgl_update::Mode::Manual);
-        s.update(Msg::Nav(NavInput::Move(Dir::Down)));
-        let cmds = s.update(Msg::Nav(NavInput::Accept));
-        assert_eq!(s.settings().update_channel, Some(pgl_update::Channel::Test));
-        assert!(cmds.contains(&Cmd::Update(Request::Prefs {
-            mode: pgl_update::Mode::Manual,
-            channel: pgl_update::Channel::Test
+            channel: crate::update::identity_channel()
         })));
         // No worker said anything: nothing to check, no button.
         assert_eq!(s.update_action(), None);

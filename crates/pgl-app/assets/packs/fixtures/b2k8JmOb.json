@@ -46,7 +46,7 @@
     "name": "Xaero's World Map",
     "schemaVersion": 1,
     "suggests": {},
-    "version": "1.47.4"
+    "version": "1.47.5"
   },
   "nested": {
     "META-INF/jars/xaerolib-fabric-26.4-1.8.12.jar": {

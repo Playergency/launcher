@@ -6,7 +6,8 @@
 //! updater released before such a need existed can never know it (the packs' clips were lost that way once, when a
 //! launcher older than the manifest's `media` list installed the first version that shipped them).
 //!
-//! What a version requires is compiled into it ([`Requirements`]); [`missing_media`] checks the files on disk first, so
+//! What a version requires is compiled into it (its data files as [`MediaReq`]s, the install record [`fix_record`]
+//! puts right, its [`Step`]s); [`missing_media`] checks the files on disk first, so
 //! a complete install makes no request at all. Missing or different data files are fetched from the channel's signed
 //! manifest ([`plan_fetch`]): only entries whose sha256 and size are exactly the compiled-in ones are taken, so a
 //! channel that already names a newer version still serves the files the two share, and one that no longer names a
@@ -43,16 +44,6 @@ impl MediaReq {
             size,
         })
     }
-}
-
-/// Everything the running version requires of its install.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Requirements {
-    /// The data files beside the program (the packs' clips).
-    pub media: Vec<MediaReq>,
-    /// The install record's `installed` names the running version (scripts/install.sh writes it; a self-update left
-    /// the old version's name there).
-    pub record_version: bool,
 }
 
 /// A one-off finishing step: run once per install by the first version that has it, marked in [`Finished`].

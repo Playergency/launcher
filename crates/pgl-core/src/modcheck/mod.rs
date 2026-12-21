@@ -38,9 +38,6 @@ pub const MAX_DEPTH: usize = 3;
 /// How many nested jars one `fabric.mod.json` may name before the rest is ignored.
 const MAX_NESTED_COUNT: usize = 256;
 
-/// The ids the game itself provides beside the mods. `mixinextras` ships inside Fabric Loader (0.15 and later).
-pub const BUILTIN: [&str; 4] = ["minecraft", "fabricloader", "java", "mixinextras"];
-
 /// One dependency or `breaks` entry: an id and its predicates (any holds). `None` predicates: a value this reading
 /// does not understand (never judged).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,7 +65,7 @@ pub struct ModMeta {
 
 /// Fabric's `fabric.mod.json` reader accepts raw control characters inside strings (Entity Texture Features 7.2.7
 /// has new lines in its description); serde does not. They become escapes; a BOM is dropped.
-fn lenient(bytes: &[u8]) -> Vec<u8> {
+pub(crate) fn lenient(bytes: &[u8]) -> Vec<u8> {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     let mut out = Vec::with_capacity(bytes.len());
     let (mut in_str, mut escaped) = (false, false);

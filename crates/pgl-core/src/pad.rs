@@ -964,12 +964,53 @@ fn mod_id_in<R: Read + Seek>(r: &mut R) -> io::Result<Option<String>> {
     let Some(json) = zip_entry(r, "fabric.mod.json", MAX_MOD_JSON)? else {
         return Ok(None);
     };
-    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&json) else {
+    // Read as Fabric reads it (`modcheck::lenient`): a description with raw new lines is still that mod.
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&crate::modcheck::lenient(&json))
+    else {
         return Ok(None);
     };
     Ok(v.get("id")
         .and_then(|id| id.as_str())
         .map(|s| s.to_ascii_lowercase()))
+}
+
+/// The mod id in a jar's `quilt.mod.json` (`quilt_loader.id`, lowercase), which Quilt Loader reads before a
+/// `fabric.mod.json`: `Ok(None)` for a file that is not a zip or has no such entry or id.
+pub fn quilt_mod_id(jar: &Path) -> io::Result<Option<String>> {
+    let mut f = fs::File::open(jar)?;
+    let Some(json) = zip_entry(&mut f, QUILT_MOD_JSON, MAX_MOD_JSON)? else {
+        return Ok(None);
+    };
+    Ok(quilt_id_in(&json))
+}
+
+/// Quilt's mod metadata file in a jar.
+pub const QUILT_MOD_JSON: &str = "quilt.mod.json";
+/// Fabric's mod metadata file in a jar.
+pub const FABRIC_MOD_JSON: &str = "fabric.mod.json";
+/// Forge's mod metadata file in a jar (also NeoForge's before 20.5, Minecraft 1.20.2–1.20.4).
+pub const FORGE_MODS_TOML: &str = "META-INF/mods.toml";
+
+fn quilt_id_in(json: &[u8]) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(&crate::modcheck::lenient(json)).ok()?;
+    (v.get("quilt_loader")?.get("id")?.as_str()).map(str::to_ascii_lowercase)
+}
+
+/// The mod ids a jar declares in Forge's `META-INF/mods.toml` (as [`neoforge_mod_ids`] reads NeoForge's file).
+pub fn forge_mod_ids(jar: &Path) -> io::Result<Vec<String>> {
+    let mut f = fs::File::open(jar)?;
+    let Some(text) = zip_entry(&mut f, FORGE_MODS_TOML, MAX_MOD_JSON)? else {
+        return Ok(Vec::new());
+    };
+    Ok(neoforge_ids_in(&String::from_utf8_lossy(&text)))
+}
+
+/// Whether `jar` has the entry `name` (a metadata file that is there but does not read is not "no mod").
+pub fn has_entry(jar: &Path, name: &str) -> bool {
+    fs::File::open(jar)
+        .ok()
+        .and_then(|mut f| zip_entry(&mut f, name, MAX_MOD_JSON).ok().flatten())
+        .is_some()
 }
 
 fn u16_at(b: &[u8], at: usize) -> Option<usize> {
@@ -1144,6 +1185,8 @@ pub(crate) mod tests {
 
     /// Without `all-jars` the build embeds exactly the released modules' jars (build.rs): each
     /// lists an id of a released module, the 26.3, 26.4 and NeoForge ones are there, and there is no join jar.
+    /// Every released version has its Fabric jar and its own NeoForge jar, built on that version's NeoForge (26.4.1's
+    /// on NeoForge 26.4.1.x: NeoForge numbers its builds per Minecraft release, so 26.4's jar is not 26.4.1's).
     #[test]
     fn the_shipped_build_embeds_the_released_jars_only() {
         let released = |j: &Jar| j.ids().any(crate::modules::is_released);
@@ -1160,8 +1203,17 @@ pub(crate) mod tests {
                     .any(|j| j.family() != Family::NeoForge && j.ids().any(|i| i == id)),
                 "{id}"
             );
-            assert!(neoforge_jar_for(id).is_some(), "{id}");
         }
+        for id in crate::modules::released_versions() {
+            let j = neoforge_jar_for(id).unwrap_or_else(|| panic!("{id}: no NeoForge jar"));
+            assert_eq!(j.ids().collect::<Vec<_>>(), [id], "{id}");
+            assert!(
+                j.loader().starts_with(&format!("{id}.")),
+                "{id}: {}",
+                j.loader()
+            );
+        }
+        assert_ne!(neoforge_jar_for("26.4"), neoforge_jar_for("26.4.1"));
         assert_eq!(Jar::by_key("26.3"), Some(Jar::Modern));
         assert_eq!(Jar::by_key("r125"), None);
         assert_eq!(ids_of("r125").count(), 0);
@@ -1516,6 +1568,54 @@ pub(crate) mod tests {
         fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
             self.inner.seek(to)
         }
+    }
+
+    /// The id is read as the loader reads the file: a raw new line in a description (BetterGrassify 1.8.8, Entity
+    /// Model Features 3.3.16, Entity Texture Features 7.2.9) hides no mod, so a controller mod, Iris or voice chat
+    /// written that way is still found. Quilt's and Forge's files give their ids too.
+    #[test]
+    fn mod_ids_are_read_as_leniently_as_the_loaders_read_them() {
+        let t = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let put = |file: &str, entry: &str, content: &str| {
+            let p = t.path().join(file);
+            let zip = crate::modcheck::testjar::zip_stored(&[(
+                entry.to_string(),
+                content.as_bytes().to_vec(),
+            )]);
+            fs::write(&p, zip).unwrap_or_else(|e| panic!("{e}"));
+            p
+        };
+        let raw = "{\n  \"schemaVersion\": 1,\n  \"id\": \"Controlify\",\n  \"description\": \"one\ntwo\"\n}";
+        assert!(serde_json::from_str::<serde_json::Value>(raw).is_err());
+        let fabric = put("a.jar", FABRIC_MOD_JSON, raw);
+        assert_eq!(
+            fabric_mod_id(&fabric).unwrap_or(None).as_deref(),
+            Some("controlify")
+        );
+        assert_eq!(
+            controller_mod_id(&fabric).unwrap_or(None).as_deref(),
+            Some("controlify")
+        );
+        assert_eq!(quilt_mod_id(&fabric).unwrap_or(None), None);
+        let quilt = put(
+            "q.jar",
+            QUILT_MOD_JSON,
+            "{\"schema_version\": 1, \"quilt_loader\": {\"id\": \"Some_Mod\", \"metadata\": {\"description\": \"a\nb\"}}}",
+        );
+        assert_eq!(
+            quilt_mod_id(&quilt).unwrap_or(None).as_deref(),
+            Some("some_mod")
+        );
+        assert_eq!(fabric_mod_id(&quilt).unwrap_or(None), None);
+        let forge = put(
+            "f.jar",
+            FORGE_MODS_TOML,
+            "modLoader = \"javafml\"\n[[mods]]\nmodId = \"JEI\"\n",
+        );
+        assert_eq!(forge_mod_ids(&forge).unwrap_or_default(), ["jei"]);
+        assert!(neoforge_mod_ids(&forge).unwrap_or_default().is_empty());
+        assert!(has_entry(&forge, FORGE_MODS_TOML) && !has_entry(&forge, FABRIC_MOD_JSON));
+        assert!(!has_entry(&t.path().join("none.jar"), FABRIC_MOD_JSON));
     }
 
     #[test]
@@ -1883,6 +1983,8 @@ pub(crate) mod tests {
         let n264 = neoforge_jar_for("26.4").expect("the NeoForge 26.4 jar");
         assert_eq!(n264.family(), Family::NeoForge);
         assert!(n264.file().contains("+neoforge-26.4"));
+        let n2641 = neoforge_jar_for("26.4.1").expect("the NeoForge 26.4.1 jar");
+        assert!(n2641.file().ends_with("+neoforge-26.4.1.jar"));
         // A NeoForge jar is never a Fabric (or Quilt) game's, whatever the id.
         for j in Jar::ALL.iter().filter(|j| j.family() == Family::NeoForge) {
             for id in j.ids() {

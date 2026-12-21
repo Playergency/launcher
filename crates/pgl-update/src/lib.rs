@@ -119,12 +119,17 @@ fn update_host_with(channel: Channel, fork: Option<&str>, private: &str) -> Opti
     }
 }
 
+/// The key this build trusts, chosen at compile time, so only that literal is compiled in: scripts/release.sh looks for
+/// scripts/release.pub's key in a binary before publishing it (also those it cannot run) and refuses one that trusts
+/// another key, e.g. a rehearsal build (scripts/release-rehearsal, a throwaway key through `PGL_UPDATE_PUBKEY`).
+const BUILD_PUBKEY: &str = match option_env!("PGL_UPDATE_PUBKEY") {
+    Some(k) if !k.trim_ascii().is_empty() => k.trim_ascii(),
+    _ => DEFAULT_PUBKEY,
+};
+
 /// The public key this build trusts.
 pub fn pubkey_text() -> &'static str {
-    match option_env!("PGL_UPDATE_PUBKEY") {
-        Some(k) if !k.trim().is_empty() => k,
-        _ => DEFAULT_PUBKEY,
-    }
+    BUILD_PUBKEY
 }
 
 #[cfg(test)]

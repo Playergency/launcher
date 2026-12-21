@@ -121,6 +121,8 @@ public final class MenuNav {
 	private boolean firstOptionDue;
 	/** Xaero's World Map and waypoint list. */
 	private final XaeroScreens xaero = new XaeroScreens();
+	/** The advancements screen: the tree's pan and its tabs (padadv). */
+	private final AdvancementsNav advancements = new AdvancementsNav();
 	/** The left stick and the triggers as last sampled (the map pans and zooms with them). */
 	private double lx;
 	private double ly;
@@ -285,8 +287,10 @@ public final class MenuNav {
 		inventoryMode = false;
 		List<Leaf> leaves = leaves(s);
 		// A screen without focusable widgets that can be left (a loading or progress screen cannot, and gets no
-		// cursor), or a container screen.
-		cursorMode = leaves.isEmpty() && s.shouldCloseOnEsc();
+		// cursor), or a container screen. The advancements screen too, whatever it has (Done from 1.20.5 on): its
+		// tree, tabs and tooltips are the pointer's (AdvancementsNav).
+		boolean adv = AdvancementsNav.is(s);
+		cursorMode = (leaves.isEmpty() || adv) && s.shouldCloseOnEsc();
 		pointer(cursorMode);
 		boolean first = fresh;
 		fresh = false;
@@ -300,6 +304,17 @@ public final class MenuNav {
 			}
 			cursor.advance(now);
 			cursor.takeRelease();
+			if (adv) {
+				if (s.getFocused() != null) {
+					// Vanilla focused Done for the pad's arrow input: A is the cursor's click here, never Done's Enter.
+					s.clearFocus();
+				}
+				boolean[] held = new boolean[4];
+				for (int i = 0; i < 4; i++) {
+					held[i] = dpad[i].isDown() && !dpadCarried[i];
+				}
+				sent |= advancements.frame(s, now, lx, ly, held, tabs);
+			}
 		} else {
 			if (first && entries.questionFocus(s)) {
 				// Delete's question from the world or server list: the focus starts on its cancel button.
@@ -806,6 +821,14 @@ public final class MenuNav {
 		return screen != null && cursorMode && padLeads ? new double[] {cursor.x(), cursor.y()} : null;
 	}
 
+	/**
+	 * Probe (padadv): on the advancements screen the selected tab's index, the number of tabs and the tree's scroll
+	 * ({@code adv_tab}, {@code adv_tabs}, {@code adv_x}, {@code adv_y}); null on any other screen.
+	 */
+	public double[] advancements() {
+		return screen == null ? null : AdvancementsNav.state(screen);
+	}
+
 	/** The pad's overlay after the screen: the cursor, or the ring on the focused widget while the pad leads. */
 	public void overlay(Screen s, GuiGraphicsExtractor g) {
 		ringShown = false;
@@ -838,6 +861,10 @@ public final class MenuNav {
 			return;
 		}
 		if (cursorMode) {
+			if (AdvancementsNav.is(s) && hintsOn()) {
+				// The strip first: the cursor stays on top of it.
+				advancements.hints(s, g, family, !leaves(s).isEmpty());
+			}
 			FocusRing.cursor(g, (int) cursor.x(), (int) cursor.y());
 			return;
 		}

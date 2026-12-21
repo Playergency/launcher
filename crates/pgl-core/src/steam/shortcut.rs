@@ -1,5 +1,5 @@
 //! Our entry in Steam's `shortcuts.vdf`: the appid, finding and updating the entry in place,
-//! and writing it plus the library artwork on every Steam account.
+//! and writing it plus the library artwork on the Steam account signed in last (`loginusers::targets`).
 
 use super::install::{InstallKind, SteamInstall, user_dirs};
 use super::vdf::{MAX_INPUT, Shortcuts, Value, VdfError};
@@ -16,18 +16,22 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The name the shortcut shows in Steam.
-pub const APP_NAME: &str = "Playergency Launcher";
+/// The name the shortcut shows in Steam: this build's identity's („Playergency Launcher”, the test build's
+/// „Playergency Launcher Test”; `crate::identity`).
+pub const APP_NAME: &str = crate::identity::current().name;
 
 /// The file name every copy of the launcher has; a hand-added entry is recognised by it.
 const BIN_NAME: &str = "playergency-launcher";
-/// install.sh's menu entry, which SteamOS's "Add to Steam" is given.
-const DESKTOP_ENTRY: &str = "playergency-launcher.desktop";
+/// install.sh's menu entry, which SteamOS's "Add to Steam" is given (its entry runs that file):
+/// `<app id>.desktop` of this build's identity.
+fn desktop_entry_name() -> String {
+    format!("{}.desktop", crate::identity::current().app_id)
+}
 
 /// The Flatpak's app id, and the program its shortcut runs (stage 4b): Steam runs `flatpak run <id>` on the host,
 /// as Steam's own Flatpak shortcuts do (`FlatpakAppID` set too). Passing [`FLATPAK_EXE`] as the `exe` of
 /// [`find_launcher`], [`upsert_launcher`] and [`apply`] makes that entry.
-pub const FLATPAK_ID: &str = "com.playergency.Launcher";
+pub const FLATPAK_ID: &str = crate::identity::current().flatpak_id;
 /// Earlier app ids of the Flatpak (`gg.playergency.Launcher`): their entry is ours too, and
 /// [`upsert_launcher`] rewrites it to [`FLATPAK_ID`] in place, so the player keeps the shortcut's appid, artwork,
 /// play time and Steam Input layout.
@@ -65,6 +69,45 @@ fn quoted(b: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The words of a Steam command field, each either in double quotes or up to the next space (Steam's "Add a Non-Steam
+/// Game" and SteamOS's "Add to Steam" write `"/usr/bin/flatpak" "run" "--branch=stable" … "<id>"` into `Exe`).
+fn command_words(mut rest: &[u8]) -> Vec<&[u8]> {
+    let mut words = Vec::new();
+    loop {
+        while let [b' ', tail @ ..] = rest {
+            rest = tail;
+        }
+        let Some(&first) = rest.first() else {
+            return words;
+        };
+        if first == b'"' {
+            let body = &rest[1..];
+            let end = body.iter().position(|c| *c == b'"').unwrap_or(body.len());
+            words.push(&body[..end]);
+            rest = body.get(end + 1..).unwrap_or_default();
+        } else {
+            let end = rest.iter().position(|c| *c == b' ').unwrap_or(rest.len());
+            words.push(&rest[..end]);
+            rest = &rest[end..];
+        }
+    }
+}
+
+/// The app a shortcut starts through Flatpak: its command (`Exe`, then `LaunchOptions`) runs a program named
+/// `flatpak` with `run`, and the app is the first word after `run` that is not an option.
+fn flatpak_app_of<'a>(exe: &'a [u8], launch: &'a [u8]) -> Option<&'a [u8]> {
+    let mut words = command_words(exe).into_iter().chain(command_words(launch));
+    let program = words.next()?;
+    if !Path::new(OsStr::from_bytes(program))
+        .file_name()
+        .is_some_and(|f| f.as_bytes() == b"flatpak")
+    {
+        return None;
+    }
+    words.find(|w| *w == b"run")?;
+    words.find(|w| !w.starts_with(b"-"))
+}
+
 fn unquoted(b: &[u8]) -> &[u8] {
     b.strip_prefix(b"\"")
         .and_then(|s| s.strip_suffix(b"\""))
@@ -82,9 +125,10 @@ pub struct Upserted {
 /// whose `Exe` file name is `playergency-launcher` wherever it lives (a copy added by hand or
 /// by `steamos-add-to-steam`), or install.sh's menu entry `playergency-launcher.desktop` (SteamOS's "Add to Steam" is
 /// handed that file).
-/// For the Flatpak ([`FLATPAK_EXE`]): the first entry whose `FlatpakAppID` is ours, or that runs `flatpak` with our
-/// id among its `LaunchOptions`; failing that, the same for an id in [`OLD_FLATPAK_IDS`]; an entry of the installed
-/// binary is another entry.
+/// For the Flatpak ([`FLATPAK_EXE`]): the first entry whose `FlatpakAppID` is ours, or that runs `flatpak run` with our
+/// id as the app ([`flatpak_app_of`]: ours in `LaunchOptions`, or the whole command in `Exe` as SteamOS's "Add to
+/// Steam" and Steam's "Add a Non-Steam Game" write it); failing that, the same for an id in [`OLD_FLATPAK_IDS`]; an
+/// entry of the installed binary is another entry.
 pub fn find_launcher(sc: &Shortcuts, exe: &Path) -> Option<usize> {
     let exe_of =
         |i: usize| -> Option<&[u8]> { Some(unquoted(sc.entries().get(i)?.get_str("Exe")?)) };
@@ -103,8 +147,7 @@ pub fn find_launcher(sc: &Shortcuts, exe: &Path) -> Option<usize> {
         let by = |id: &dyn Fn(&[u8]) -> bool| {
             (0..n).find(|&i| {
                 id(field(i, "FlatpakAppID"))
-                    || (exe_of(i).is_some_and(|b| b.ends_with(b"flatpak"))
-                        && field(i, "LaunchOptions").split(|c| *c == b' ').any(id))
+                    || flatpak_app_of(field(i, "Exe"), field(i, "LaunchOptions")).is_some_and(id)
             })
         };
         return by(&|b: &[u8]| b == FLATPAK_ID.as_bytes()).or_else(|| by(&is_id));
@@ -112,15 +155,49 @@ pub fn find_launcher(sc: &Shortcuts, exe: &Path) -> Option<usize> {
     let want = exe.as_os_str().as_bytes();
     (0..n).find(|&i| exe_of(i) == Some(want)).or_else(|| {
         (0..n).find(|&i| {
-            exe_of(i).is_some_and(|b| {
-                Path::new(OsStr::from_bytes(b))
-                    .file_name()
-                    .is_some_and(|f| {
-                        is_launcher_file_name(f.as_bytes())
-                            || f.as_bytes() == DESKTOP_ENTRY.as_bytes()
-                    })
-            })
+            !other_identitys(&sc.entries()[i])
+                && exe_of(i).is_some_and(|b| {
+                    Path::new(OsStr::from_bytes(b))
+                        .file_name()
+                        .is_some_and(|f| {
+                            is_launcher_file_name(f.as_bytes())
+                                || f.as_bytes() == desktop_entry_name().as_bytes()
+                        })
+                })
         })
+    })
+}
+
+/// Whether an entry is the OTHER launcher's (production's for the test build, the test build's for production;
+/// `crate::identity`): named as it is, or its program in a folder named as its data or program folder. The file-name
+/// match never takes such an entry, so the two launchers' shortcuts on one Steam account never take each other's
+/// place.
+fn other_identitys(e: &super::vdf::Entry) -> bool {
+    let me = crate::identity::current();
+    let other = if me.is_test() {
+        crate::identity::STABLE
+    } else {
+        crate::identity::TEST
+    };
+    if e.get_str("AppName") == Some(other.name.as_bytes()) {
+        return true;
+    }
+    let exe = unquoted(e.get_str("Exe").unwrap_or_default());
+    // The folders above the program (its own file name is the same for both).
+    let dir = Path::new(OsStr::from_bytes(exe))
+        .parent()
+        .unwrap_or(Path::new(""));
+    dir.components().any(|c| {
+        let c = c.as_os_str().as_bytes();
+        let is = |d: &str| {
+            if cfg!(windows) {
+                c.eq_ignore_ascii_case(d.as_bytes())
+            } else {
+                c == d.as_bytes()
+            }
+        };
+        // On Windows the two share one place for now (`crate::identity::TEST`): its folder names nobody else.
+        is(other.data_dir) || (other.windows_dir != me.windows_dir && is(other.windows_dir))
     })
 }
 
@@ -157,6 +234,19 @@ fn holds_old_flatpak_entry(user_dir: &Path) -> bool {
             .is_some_and(|sc| has_old_flatpak_entry(&sc))
 }
 
+/// Whether one of the account folders `accounts` has our entry for `exe` ([`find_launcher`]): read only, a
+/// `shortcuts.vdf` that is missing, too large, not a regular file or cannot be parsed counts as no entry. The first
+/// start asks this of the account „Dodaj do Steam” would write to (`loginusers::targets`) before it offers the step
+/// (install.sh may have added the entry already).
+pub fn entry_in(accounts: &[PathBuf], exe: &Path) -> bool {
+    accounts.iter().any(|u| {
+        super::read_file(&u.join("config").join(VDF), MAX_INPUT as u64 + 1)
+            .ok()
+            .and_then(|b| Shortcuts::parse(&b).ok())
+            .is_some_and(|sc| find_launcher(&sc, exe).is_some())
+    })
+}
+
 /// Whether any account of a native Steam in `installs` holds our entry under an old id.
 pub fn old_flatpak_entry_in(installs: &[SteamInstall]) -> bool {
     installs
@@ -189,6 +279,179 @@ pub fn migrate_old_flatpak_id(installs: &[SteamInstall], art: &Artwork) -> Vec<U
             r
         })
         .collect()
+}
+
+/// The test build moved out of the production launcher's place (`crate::testsplit`): on each account of a native
+/// Steam whose `shortcuts.vdf` holds an entry running `legacy_exe` (the old place's program), that entry becomes this
+/// build's own – its name, `exe`, start folder, a new appid (Steam's hash of the new program and name, so it never
+/// shares its library pictures with a production entry made later) and this build's artwork; play time, Steam Input
+/// and the rest of the entry are kept. The old appid's five pictures go. Where this build's own entry is there too
+/// (added meanwhile), the old one is removed instead. Backup first, as [`apply`]'s `Full`. Steam must not be running.
+/// Accounts without such an entry get nothing.
+pub fn migrate_legacy_exe(
+    installs: &[SteamInstall],
+    legacy_exe: &[&Path],
+    exe: &Path,
+    art: &Artwork,
+) -> Vec<UserReport> {
+    installs
+        .iter()
+        .filter(|i| i.kind == InstallKind::Native)
+        .flat_map(user_dirs)
+        .filter_map(|user_dir| {
+            let vdf = user_dir.join("config").join(VDF);
+            let bytes = super::read_file(&vdf, MAX_INPUT as u64 + 1).ok()?;
+            let sc = Shortcuts::parse(&bytes).ok()?;
+            legacy_index(&sc, legacy_exe)?;
+            let mut r = UserReport {
+                user_dir,
+                appid: None,
+                created: false,
+                problem: None,
+            };
+            if let Err(p) = migrate_user(
+                &r.user_dir.clone(),
+                &bytes,
+                sc,
+                legacy_exe,
+                exe,
+                art,
+                &mut r,
+            ) {
+                r.problem = Some(p);
+            }
+            Some(r)
+        })
+        .collect()
+}
+
+/// The first entry whose `Exe` is exactly one of `legacy_exe` (the old place's program, or the old menu entry SteamOS's
+/// "Add to Steam" made an entry of).
+fn legacy_index(sc: &Shortcuts, legacy_exe: &[&Path]) -> Option<usize> {
+    sc.entries().iter().position(|e| {
+        let exe = unquoted(e.get_str("Exe").unwrap_or_default());
+        legacy_exe.iter().any(|l| exe == l.as_os_str().as_bytes())
+    })
+}
+
+/// Whether any account of a native Steam holds an entry running one of `legacy_exe` (read only).
+pub fn legacy_exe_entry_in(installs: &[SteamInstall], legacy_exe: &[&Path]) -> bool {
+    installs
+        .iter()
+        .filter(|i| i.kind == InstallKind::Native)
+        .flat_map(user_dirs)
+        .any(|u| {
+            super::read_file(&u.join("config").join(VDF), MAX_INPUT as u64 + 1)
+                .ok()
+                .and_then(|b| Shortcuts::parse(&b).ok())
+                .is_some_and(|sc| legacy_index(&sc, legacy_exe).is_some())
+        })
+}
+
+fn migrate_user(
+    user_dir: &Path,
+    original: &[u8],
+    mut sc: Shortcuts,
+    legacy_exe: &[&Path],
+    exe: &Path,
+    art: &Artwork,
+    r: &mut UserReport,
+) -> Result<(), UserProblem> {
+    let cfg = user_dir.join("config");
+    let vdf = cfg.join(VDF);
+    let grid = cfg.join("grid");
+    let corrupt = |e: VdfError| UserProblem::CorruptVdf(e.to_string());
+    let Some(i) = legacy_index(&sc, legacy_exe) else {
+        return Ok(());
+    };
+    let old_appid = sc.entries()[i].get_u32("appid");
+    let want = exe.as_os_str().as_bytes();
+    let own = sc
+        .entries()
+        .iter()
+        .position(|e| unquoted(e.get_str("Exe").unwrap_or_default()) == want);
+    let appid = match own {
+        Some(_) => {
+            sc.remove(i).map_err(corrupt)?;
+            let own = legacy_index(&sc, &[exe]).ok_or(UserProblem::NoEntry)?;
+            sc.entries()[own]
+                .get_u32("appid")
+                .unwrap_or_else(|| shortcut_appid(&format!("\"{}\"", exe.display()), APP_NAME))
+        }
+        None => {
+            let exe_field = quoted(want);
+            let appid = appid_of(&exe_field, APP_NAME.as_bytes());
+            let dir = exe
+                .parent()
+                .map(|d| d.as_os_str().as_bytes())
+                .unwrap_or_default();
+            let icon = grid
+                .join(format!("{appid}_icon.png"))
+                .into_os_string()
+                .into_vec();
+            let e = sc
+                .entry_mut(i)
+                .ok_or(VdfError::NotShortcuts)
+                .map_err(corrupt)?;
+            e.set("appid", Value::I32(appid)).map_err(corrupt)?;
+            e.set("AppName", Value::Str(APP_NAME.as_bytes().to_vec()))
+                .map_err(corrupt)?;
+            e.set("Exe", Value::Str(exe_field)).map_err(corrupt)?;
+            e.set("StartDir", Value::Str(quoted(dir)))
+                .map_err(corrupt)?;
+            e.set("icon", Value::Str(icon)).map_err(corrupt)?;
+            appid
+        }
+    };
+    let bytes = sc.to_bytes().map_err(corrupt)?;
+    // The play time first: a failed write leaves both files as they were, and the next start tries again.
+    if let Some(old) = old_appid.filter(|&o| o != appid) {
+        carry_play_time(&cfg, old, appid)?;
+    }
+    if bytes != original {
+        backup(&cfg, original)?;
+        let file_mode = fs::metadata(&vdf).map_err(|e| io_problem(&vdf, e))?.mode() & 0o7777;
+        let write_to = fs::canonicalize(&vdf).map_err(|e| io_problem(&vdf, e))?;
+        write_atomic(&write_to, &bytes, file_mode).map_err(|e| UserProblem::Io(e.to_string()))?;
+    }
+    r.appid = Some(appid);
+    write_art(&grid, appid, art)?;
+    if let Some(old) = old_appid.filter(|&o| o != appid) {
+        for name in [
+            format!("{old}p.png"),
+            format!("{old}.png"),
+            format!("{old}_hero.png"),
+            format!("{old}_logo.png"),
+            format!("{old}_icon.png"),
+        ] {
+            let _ = fs::remove_file(grid.join(name));
+        }
+    }
+    Ok(())
+}
+
+/// Steam keeps a shortcut's play time in `localconfig.vdf` under its appid: the old appid's entry is renamed to the
+/// new one (`localconfig::with_app_renamed`; Steam closed, as for shortcuts.vdf; backup first). A file we cannot read
+/// or parse is left alone: the play time then stays under the old appid, as it would without this step.
+fn carry_play_time(cfg: &Path, old: u32, new: u32) -> Result<(), UserProblem> {
+    let path = cfg.join(super::localconfig::FILE);
+    let Ok(bytes) = super::read_file(&path, 64 << 20) else {
+        return Ok(());
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return Ok(());
+    };
+    let Ok(Some(new_text)) = super::localconfig::with_app_renamed(text, old, new) else {
+        return Ok(());
+    };
+    backup_named(cfg, super::localconfig::BACKUP, &bytes).map_err(|(p, e)| io_problem(&p, e))?;
+    let file_mode = fs::metadata(&path)
+        .map_err(|e| io_problem(&path, e))?
+        .mode()
+        & 0o7777;
+    let write_to = fs::canonicalize(&path).map_err(|e| io_problem(&path, e))?;
+    write_atomic(&write_to, new_text.as_bytes(), file_mode)
+        .map_err(|e| UserProblem::Io(e.to_string()))
 }
 
 /// Adds our entry, or updates the existing one in place. An existing entry keeps its `appid`
@@ -311,8 +574,11 @@ pub enum UserProblem {
     Io(String),
 }
 
-/// Writes our shortcut and artwork on every account of every native install (Flatpak Steam is
-/// skipped: nothing is written under it). The caller must make sure Steam is not running
+/// Writes our shortcut and artwork on each account folder of `accounts`. `Full` makes an entry, so its caller passes
+/// only the account signed in last (`loginusers::targets`), never every account of the install: on a shared PC the
+/// others are other people's. `ArtworkOnly` touches only an account that has our entry, so it may be given every
+/// account (`loginusers::all_accounts`; an older launcher wrote to all of them). A Flatpak Steam's folders are never
+/// passed. The caller must make sure Steam is not running for `Full`
 /// (`steam_running`): Steam rewrites `shortcuts.vdf` on exit and would drop our change.
 ///
 /// Per account: a missing `config/shortcuts.vdf` starts empty; an unparsable one is reported
@@ -322,11 +588,10 @@ pub enum UserProblem {
 /// writes the new one atomically with the old file's mode. Both modes write the five grid
 /// images into `config/grid/` only where their content differs. `ArtworkOnly` reports
 /// `NoEntry` when our entry is missing.
-pub fn apply(installs: &[SteamInstall], exe: &Path, art: &Artwork, mode: Mode) -> Vec<UserReport> {
-    installs
+pub fn apply(accounts: &[PathBuf], exe: &Path, art: &Artwork, mode: Mode) -> Vec<UserReport> {
+    accounts
         .iter()
-        .filter(|i| i.kind == InstallKind::Native)
-        .flat_map(user_dirs)
+        .cloned()
         .map(|user_dir| {
             let mut r = UserReport {
                 user_dir,
@@ -519,7 +784,27 @@ mod tests {
     use crate::steam::vdf::Value;
     use std::fs;
 
-    const EXE: &str = "/home/deck/.local/share/playergency-launcher/bin/playergency-launcher";
+    /// `apply` and `entry_in` over every account of `installs` (the folders the steps over an existing entry get;
+    /// which account a new entry goes to is `loginusers`' and the backend's test).
+    fn apply(installs: &[SteamInstall], exe: &Path, art: &Artwork, mode: Mode) -> Vec<UserReport> {
+        super::apply(
+            &crate::steam::loginusers::all_accounts(installs),
+            exe,
+            art,
+            mode,
+        )
+    }
+
+    fn entry_in(installs: &[SteamInstall], exe: &Path) -> bool {
+        super::entry_in(&crate::steam::loginusers::all_accounts(installs), exe)
+    }
+
+    /// This build's installed program (its identity's data folder).
+    const EXE: &str = if crate::identity::current().is_test() {
+        "/home/deck/.local/share/playergency-launcher-test/bin/playergency-launcher"
+    } else {
+        "/home/deck/.local/share/playergency-launcher/bin/playergency-launcher"
+    };
 
     fn s(v: &str) -> Value {
         Value::Str(v.as_bytes().to_vec())
@@ -602,12 +887,9 @@ mod tests {
         assert_eq!(e.get_str("Exe"), Some(&b"\"/usr/bin/flatpak\""[..]));
         assert_eq!(
             e.get_str("LaunchOptions"),
-            Some(&b"run com.playergency.Launcher"[..])
+            Some(format!("run {FLATPAK_ID}").as_bytes())
         );
-        assert_eq!(
-            e.get_str("FlatpakAppID"),
-            Some(&b"com.playergency.Launcher"[..])
-        );
+        assert_eq!(e.get_str("FlatpakAppID"), Some(FLATPAK_ID.as_bytes()));
         assert_eq!(find_launcher(&sc, Path::new(FLATPAK_EXE)), Some(1));
         assert_eq!(find_launcher(&sc, Path::new(EXE)), Some(0));
         // Another app's Flatpak entry is not ours; ours is found again by its id and updated in place.
@@ -620,6 +902,42 @@ mod tests {
         assert!(up.created);
         let again = upsert_launcher(&mut sc2, Path::new(FLATPAK_EXE), icon_in("/g")).unwrap();
         assert!(!again.created && again.index == up.index);
+    }
+
+    /// SteamOS's "Add to Steam" (and Steam's "Add a Non-Steam Game") on the Flatpak's menu entry: the whole command in
+    /// `Exe`, no `LaunchOptions`, no `FlatpakAppID`. It is ours, kept in place with its appid, never a second entry.
+    #[test]
+    fn steamoss_own_flatpak_entry_is_ours() {
+        let mut sc = Shortcuts::empty();
+        let exe = format!(
+            "\"/usr/bin/flatpak\" \"run\" \"--branch=stable\" \"--arch=x86_64\" \"--command=playergency-launcher\" \"{FLATPAK_ID}\""
+        );
+        sc.push(steam_entry(0x8000_4321, APP_NAME, &exe, 0))
+            .unwrap();
+        let moonlight = "\"/usr/bin/flatpak\" \"run\" \"--branch=stable\" \"--command=moonlight\" \"com.moonlight_stream.Moonlight\"";
+        sc.push(steam_entry(7, "Moonlight", moonlight, 0)).unwrap();
+        assert_eq!(find_launcher(&sc, Path::new(FLATPAK_EXE)), Some(0));
+        let up = upsert_launcher(&mut sc, Path::new(FLATPAK_EXE), icon_in("/g")).unwrap();
+        assert!(!up.created && up.index == 0 && up.appid == 0x8000_4321);
+        assert_eq!(reparse(&sc).entries().len(), 2);
+        // The same command split over Exe and LaunchOptions, and the words this reads.
+        assert_eq!(
+            flatpak_app_of(
+                b"\"/usr/bin/flatpak\"",
+                format!("run --branch=stable {FLATPAK_ID}").as_bytes()
+            ),
+            Some(FLATPAK_ID.as_bytes())
+        );
+        assert_eq!(
+            flatpak_app_of(b"flatpak", b"run --no-gui com.other.App"),
+            Some(&b"com.other.App"[..])
+        );
+        assert_eq!(flatpak_app_of(b"\"/usr/bin/notflatpak\"", b"run x"), None);
+        assert_eq!(flatpak_app_of(b"\"/usr/bin/flatpak\"", b"info x"), None);
+        assert_eq!(
+            command_words(b" \"a b\" c  \"d"),
+            vec![&b"a b"[..], b"c", b"d"]
+        );
     }
 
     #[test]
@@ -639,12 +957,9 @@ mod tests {
         let e = &sc.entries()[0];
         assert_eq!(
             e.get_str("LaunchOptions"),
-            Some(&b"run com.playergency.Launcher"[..])
+            Some(format!("run {FLATPAK_ID}").as_bytes())
         );
-        assert_eq!(
-            e.get_str("FlatpakAppID"),
-            Some(&b"com.playergency.Launcher"[..])
-        );
+        assert_eq!(e.get_str("FlatpakAppID"), Some(FLATPAK_ID.as_bytes()));
         assert_eq!(e.get_u32("LastPlayTime"), Some(77));
         // An entry of the current id wins over an old one beside it.
         let mut sc2 = Shortcuts::empty();
@@ -652,8 +967,7 @@ mod tests {
         sc2.push(with(old, "LaunchOptions", "run gg.playergency.Launcher"))
             .unwrap();
         let new = steam_entry(2, APP_NAME, "\"/usr/bin/flatpak\"", 0);
-        sc2.push(with(new, "FlatpakAppID", "com.playergency.Launcher"))
-            .unwrap();
+        sc2.push(with(new, "FlatpakAppID", FLATPAK_ID)).unwrap();
         assert_eq!(find_launcher(&sc2, Path::new(FLATPAK_EXE)), Some(1));
     }
 
@@ -695,7 +1009,7 @@ mod tests {
         assert_eq!(e.get_str("Exe"), Some(exe_field.as_bytes()));
         assert_eq!(
             e.get_str("StartDir"),
-            Some(b"\"/home/deck/.local/share/playergency-launcher/bin\"".as_slice())
+            Some(format!("\"{}\"", Path::new(EXE).parent().expect("bin").display()).as_bytes())
         );
         let icon = Path::new("/g")
             .join(format!("{}_icon.png", up.appid))
@@ -778,7 +1092,10 @@ mod tests {
             (b"exe".to_vec(), s(&exe_field)),
             (
                 b"startdir".to_vec(),
-                s("\"/home/deck/.local/share/playergency-launcher/bin\""),
+                s(&format!(
+                    "\"{}\"",
+                    Path::new(EXE).parent().expect("bin").display()
+                )),
             ),
             (
                 b"ICON".to_vec(),
@@ -830,8 +1147,11 @@ mod tests {
         .expect("push");
         sc.push(steam_entry(
             2999999998,
-            "Playergency Launcher",
-            "\"/home/steamos/.local/share/applications/playergency-launcher.desktop\"",
+            APP_NAME,
+            &format!(
+                "\"/home/steamos/.local/share/applications/{}\"",
+                desktop_entry_name()
+            ),
             0,
         ))
         .expect("push");
@@ -1309,6 +1629,44 @@ mod tests {
         assert!(migrate_old_flatpak_id(&[native(&root)], &art()).is_empty());
     }
 
+    /// The first start's question „is the launcher in Steam already?” (install.sh's add): read only, our entry on any
+    /// account of a native Steam; nothing, another game only, a broken file or a Flatpak Steam's entry is no.
+    #[test]
+    fn entry_in_finds_our_entry_and_writes_nothing() {
+        let t = tempfile::tempdir().expect("tmp");
+        let root = t.path().join("Steam");
+        let none = user(&root, "111");
+        let other = user(&root, "222");
+        assert!(!entry_in(&[native(&root)], Path::new(EXE)));
+        fs::write(vdf_of(&other), foreign_file()).unwrap();
+        fs::write(vdf_of(&none), b"not a vdf").unwrap();
+        assert!(!entry_in(&[native(&root)], Path::new(EXE)));
+        let flatpak = SteamInstall {
+            root: root.clone(),
+            kind: InstallKind::Flatpak,
+        };
+        let ours = user(&root, "333");
+        let mut sc = Shortcuts::empty();
+        sc.push(steam_entry(0x8000_0007, APP_NAME, &format!("\"{EXE}\""), 5))
+            .unwrap();
+        let bytes = sc.to_bytes().unwrap();
+        fs::write(vdf_of(&ours), &bytes).unwrap();
+        assert!(!entry_in(std::slice::from_ref(&flatpak), Path::new(EXE)));
+        assert!(entry_in(&[native(&root)], Path::new(EXE)));
+        // install.sh's copy elsewhere (found by its file name) counts too.
+        assert!(entry_in(
+            &[native(&root)],
+            Path::new("/opt/x/playergency-launcher")
+        ));
+        // Read only: the files are as they were, no grid, no backup.
+        assert_eq!(fs::read(vdf_of(&ours)).unwrap(), bytes);
+        assert_eq!(fs::read(vdf_of(&none)).unwrap(), b"not a vdf");
+        for u in [&none, &other, &ours] {
+            assert!(!u.join("config/grid").exists());
+            assert!(!u.join("config").join(BACKUP).exists());
+        }
+    }
+
     #[test]
     fn flatpak_install_is_not_written() {
         let t = tempfile::tempdir().expect("tmp");
@@ -1362,5 +1720,186 @@ mod tests {
         upsert_launcher(&mut again, Path::new(EXE), icon_in("/g")).expect("again");
         assert_eq!(again.to_bytes().expect("b"), once);
         eprintln!("appid kept: {}", up.appid);
+    }
+
+    // ---- the test build's move (crate::testsplit) ----
+
+    const LEGACY: &str = "/home/deck/.local/share/playergency-launcher/bin/playergency-launcher";
+    const MOVED: &str =
+        "/home/deck/.local/share/playergency-launcher-test/bin/playergency-launcher";
+
+    #[test]
+    fn the_legacy_entry_becomes_this_builds_own_with_a_new_appid() {
+        let t = tempfile::tempdir().expect("tmp");
+        let root = t.path().join("Steam");
+        let u = user(&root, "111");
+        let old_appid = shortcut_appid(&format!("\"{LEGACY}\""), "Playergency Launcher");
+        let mut sc = Shortcuts::parse(&foreign_file()).expect("p");
+        sc.push(steam_entry(
+            old_appid,
+            "Playergency Launcher",
+            &format!("\"{LEGACY}\""),
+            77,
+        ))
+        .expect("push");
+        fs::write(vdf_of(&u), sc.to_bytes().expect("b")).expect("write");
+        let grid = u.join("config").join("grid");
+        fs::create_dir_all(&grid).expect("grid");
+        for n in grid_names(old_appid) {
+            fs::write(grid.join(n), b"red").expect("art");
+        }
+        // Steam's play time of the entry, under its appid (a shortcut's minutes live there, not in the entry).
+        let key = |id: u32| crate::steam::localconfig::app_key(id);
+        let local = |id: u32| {
+            format!(
+                "\"UserLocalConfigStore\"\n{{\n\t\"Software\"\n\t{{\n\t\t\"Valve\"\n\t\t{{\n\t\t\t\"Steam\"\n\t\t\t{{\n\t\t\t\t\"apps\"\n\t\t\t\t{{\n\t\t\t\t\t\"{}\"\n\t\t\t\t\t{{\n\t\t\t\t\t\t\"Playtime\"\t\t\"2\"\n\t\t\t\t\t}}\n\t\t\t\t}}\n\t\t\t}}\n\t\t}}\n\t}}\n}}\n",
+                key(id)
+            )
+        };
+        let localconfig = u.join("config").join("localconfig.vdf");
+        fs::write(&localconfig, local(old_appid)).expect("localconfig");
+        let installs = [native(&root)];
+        assert!(legacy_exe_entry_in(&installs, &[Path::new(LEGACY)]));
+        let reports = migrate_legacy_exe(&installs, &[Path::new(LEGACY)], Path::new(MOVED), &art());
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].problem, None);
+        let appid = reports[0].appid.expect("appid");
+        assert_eq!(appid, shortcut_appid(&format!("\"{MOVED}\""), APP_NAME));
+        assert_ne!(appid, old_appid);
+        let sc = Shortcuts::parse(&fs::read(vdf_of(&u)).expect("read")).expect("p");
+        assert_eq!(
+            sc.entries().len(),
+            2,
+            "rewritten in place, never a second entry"
+        );
+        let e = &sc.entries()[1];
+        assert_eq!(e.get_str("AppName"), Some(APP_NAME.as_bytes()));
+        assert_eq!(e.get_str("Exe"), Some(format!("\"{MOVED}\"").as_bytes()));
+        assert_eq!(e.get_u32("LastPlayTime"), Some(77), "play time kept");
+        assert_eq!(
+            fs::read_to_string(&localconfig).expect("read"),
+            local(appid),
+            "Steam's play time follows the new appid"
+        );
+        assert_eq!(
+            fs::read_to_string(u.join("config").join("localconfig.vdf.pgl-bak")).expect("bak"),
+            local(old_appid)
+        );
+        for n in grid_names(appid) {
+            assert!(grid.join(&n).is_file(), "{n}");
+        }
+        for n in grid_names(old_appid) {
+            assert!(!grid.join(&n).exists(), "{n}");
+        }
+        assert!(!legacy_exe_entry_in(&installs, &[Path::new(LEGACY)]));
+        // Again: nothing to do.
+        assert!(
+            migrate_legacy_exe(&installs, &[Path::new(LEGACY)], Path::new(MOVED), &art())
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn the_legacy_entry_goes_when_this_builds_own_is_there() {
+        let t = tempfile::tempdir().expect("tmp");
+        let root = t.path().join("Steam");
+        let u = user(&root, "111");
+        let mut sc = Shortcuts::empty();
+        sc.push(steam_entry(
+            1,
+            "Playergency Launcher",
+            &format!("\"{LEGACY}\""),
+            0,
+        ))
+        .expect("push");
+        sc.push(steam_entry(2, "Other Game", "\"/usr/bin/x\"", 0))
+            .expect("push");
+        sc.push(steam_entry(3, APP_NAME, &format!("\"{MOVED}\""), 0))
+            .expect("push");
+        fs::write(vdf_of(&u), sc.to_bytes().expect("b")).expect("write");
+        let reports = migrate_legacy_exe(
+            &[native(&root)],
+            &[Path::new(LEGACY)],
+            Path::new(MOVED),
+            &art(),
+        );
+        assert_eq!(reports[0].problem, None);
+        assert_eq!(reports[0].appid, Some(3));
+        let sc = Shortcuts::parse(&fs::read(vdf_of(&u)).expect("read")).expect("p");
+        let keys: Vec<&[u8]> = sc.entries().iter().map(|e| e.key()).collect();
+        assert_eq!(keys, [b"0".as_slice(), b"1".as_slice()], "renumbered");
+        assert_eq!(
+            sc.entries()[0].get_str("AppName"),
+            Some(b"Other Game".as_slice())
+        );
+    }
+
+    #[test]
+    fn the_other_launchers_entry_is_never_taken_by_its_file_name() {
+        let other = if crate::identity::current().is_test() {
+            crate::identity::STABLE
+        } else {
+            crate::identity::TEST
+        };
+        let theirs = format!(
+            "\"/home/u/.local/share/{}/bin/playergency-launcher\"",
+            other.data_dir
+        );
+        let mut sc = Shortcuts::empty();
+        sc.push(steam_entry(1, other.name, &theirs, 0))
+            .expect("push");
+        assert_eq!(
+            find_launcher(&sc, Path::new("/elsewhere/playergency-launcher")),
+            None
+        );
+        // Named as ours but in the other's folder: still theirs.
+        let mut sc = Shortcuts::empty();
+        sc.push(steam_entry(1, "playergency-launcher", &theirs, 0))
+            .expect("push");
+        assert_eq!(
+            find_launcher(&sc, Path::new("/elsewhere/playergency-launcher")),
+            None
+        );
+        // A hand-added entry of no one in particular is still found.
+        let mut sc = Shortcuts::empty();
+        sc.push(steam_entry(
+            1,
+            "playergency-launcher",
+            "\"/opt/pgl/playergency-launcher\"",
+            0,
+        ))
+        .expect("push");
+        assert_eq!(
+            find_launcher(&sc, Path::new("/elsewhere/playergency-launcher")),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn steamos_s_entry_of_the_old_menu_file_is_migrated_too() {
+        // SteamOS's "Add to Steam" makes an entry that runs the menu file itself.
+        let desk = "/home/deck/.local/share/applications/playergency-launcher.desktop";
+        let t = tempfile::tempdir().expect("tmp");
+        let root = t.path().join("Steam");
+        let u = user(&root, "111");
+        let mut sc = Shortcuts::empty();
+        sc.push(steam_entry(
+            9,
+            "Playergency Launcher",
+            &format!("\"{desk}\""),
+            3,
+        ))
+        .expect("push");
+        fs::write(vdf_of(&u), sc.to_bytes().expect("b")).expect("write");
+        let legacy = [Path::new(LEGACY), Path::new(desk)];
+        let reports = migrate_legacy_exe(&[native(&root)], &legacy, Path::new(MOVED), &art());
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].problem, None);
+        let sc = Shortcuts::parse(&fs::read(vdf_of(&u)).expect("read")).expect("p");
+        assert_eq!(
+            sc.entries()[0].get_str("Exe"),
+            Some(format!("\"{MOVED}\"").as_bytes())
+        );
+        assert!(!legacy_exe_entry_in(&[native(&root)], &legacy));
     }
 }

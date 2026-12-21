@@ -317,6 +317,26 @@ impl Shortcuts {
         self.entries.get_mut(i)
     }
 
+    /// Removes the entry at `i` (out of range: nothing); the entries after it are renumbered (`"0"`, `"1"`, … as Steam
+    /// writes them) when every key is a decimal index, so the file stays as Steam would have it.
+    pub fn remove(&mut self, i: usize) -> Result<(), VdfError> {
+        if i >= self.entries.len() {
+            return Ok(());
+        }
+        let numbered = self
+            .entries
+            .iter()
+            .enumerate()
+            .all(|(n, e)| e.key == n.to_string().as_bytes());
+        self.entries.remove(i);
+        if numbered {
+            for (n, e) in self.entries.iter_mut().enumerate().skip(i) {
+                e.set_key(n.to_string().as_bytes())?;
+            }
+        }
+        Ok(())
+    }
+
     /// Appends an entry keyed with the next decimal index; returns its position.
     pub fn push(&mut self, fields: Vec<(Vec<u8>, Value)>) -> Result<usize, VdfError> {
         check_fields(&fields)?;

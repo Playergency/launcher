@@ -92,6 +92,9 @@ pub struct InstanceConfig {
     pub extra_jvm_args: Vec<String>,
     #[serde(default)]
     pub gamemode: GameModePref,
+    /// Read and kept, never used by the launcher: Zaawansowane's gamescope rows are gone and the launcher's starts
+    /// leave it out (`launch::PlanOpts::no_gamescope`); only `pgl` (the CLI, in no release) still honours it. The
+    /// field stays because the struct denies unknown fields: an older launcher's `[gamescope]` table must still load.
     #[serde(default)]
     pub gamescope: GamescopeOpts,
     /// The ready pack this instance was made for (`assets/packs/packs.toml`'s id): its name on
@@ -510,36 +513,6 @@ pub async fn resolve_versions(
         }
     };
     Ok((mc, loader))
-}
-
-/// Makes the game `name` a Forge game of Minecraft `minecraft` and installs it: the entry point of every caller that
-/// has a Forge version to install (a CurseForge pack's `forge-47.2.0`, the CLI, a `.mrpack`'s `forge`). `forge` is a
-/// build number (`47.2.0`), a Forge maven version (`1.20.1-47.2.0`), `recommended` or `latest` ([`crate::forge::
-/// resolve_version`]). The game is made when there is none (its other settings kept when there is); Fabric, Quilt and
-/// NeoForge are taken off it. Forge's installer and every file are hash-checked; nothing of the game's own folder
-/// (mods, saves) is touched.
-pub async fn install_forge(
-    ctx: &Ctx,
-    name: &str,
-    minecraft: &str,
-    forge: &str,
-    on_progress: impl Fn(Progress) + Send + Sync,
-) -> Result<Installed> {
-    let full = crate::forge::resolve_version(&ctx.client, &ctx.ep, minecraft, forge).await?;
-    let existing = load(&ctx.layout, name).ok();
-    let mut cfg = existing
-        .clone()
-        .unwrap_or_else(|| InstanceConfig::new(name, minecraft));
-    cfg.minecraft = minecraft.to_string();
-    cfg.forge = Some(full);
-    cfg.fabric_loader = None;
-    cfg.neoforge = None;
-    cfg.loader = LoaderKind::Fabric;
-    match existing {
-        Some(_) => save(&ctx.layout, &cfg)?,
-        None => create(&ctx.layout, &cfg)?,
-    }
-    install(ctx, name, on_progress).await
 }
 
 /// Quilt Loader's version for Minecraft `mc` (a concrete id): `want` is `"latest"` (Quilt's newest stable loader for
@@ -1661,7 +1634,11 @@ async fn sidecar_hash(client: &reqwest::Client, url: &str, strongest: bool) -> R
                     ))),
                 };
             }
-            Err(Error::Status { status, .. }) if (400..500).contains(&status) => continue,
+            // Only a file that is not there means "no such checksum"; a 429 or 408 is a failure of its own.
+            Err(Error::Status {
+                status: 403 | 404 | 410,
+                ..
+            }) => continue,
             Err(e) => return Err(e),
         }
     }
@@ -2304,6 +2281,34 @@ mod tests {
                 ..GamescopeOpts::default()
             }
         );
+    }
+
+    /// An instance.toml an older launcher wrote with gamescope on (Zaawansowane's rows, gone since): it still loads,
+    /// its table read as it is, and a save keeps it, so the file stays readable by that older launcher too.
+    #[test]
+    fn an_old_file_with_gamescope_settings_still_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        let d = layout.instances().join("old");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(
+            d.join(CONFIG_FILE),
+            "name = \"old\"\nminecraft = \"26.3\"\nfabric_loader = \"0.17.3\"\njava_heap_mb = 4096\n\
+             extra_jvm_args = []\ngamemode = \"auto\"\n\n[gamescope]\nenabled = true\nwidth = 1920\n\
+             height = 1080\nrefresh = 60\nupscale = \"fsr\"\n",
+        )
+        .unwrap();
+        let cfg = load(&layout, "old").unwrap();
+        let want = GamescopeOpts {
+            enabled: true,
+            width: 1920,
+            height: 1080,
+            refresh: 60,
+            upscale: Some("fsr".into()),
+        };
+        assert_eq!(cfg.gamescope, want);
+        save(&layout, &cfg).unwrap();
+        assert_eq!(load(&layout, "old").unwrap().gamescope, want);
     }
 
     #[tokio::test]

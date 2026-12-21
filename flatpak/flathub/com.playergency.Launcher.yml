@@ -18,6 +18,7 @@ finish-args:
 - --filesystem=~/.local/share/Steam/userdata
 - --filesystem=~/.local/share/Steam/steamapps/common/Steam Controller Configs
 - --filesystem=~/.local/share/Steam/config/virtualgamepadinfo.txt:ro
+- --filesystem=~/.local/share/Steam/config/loginusers.vdf:ro
 - --unset-env=ENABLE_GAMESCOPE_WSI
 - --filesystem=xdg-run/discord-ipc-0
 - --filesystem=xdg-run/app/com.discordapp.Discord:create
@@ -60,8 +61,11 @@ modules:
   - install -Dm644 crates/pgl-app/assets/steam/icon.png /app/share/icons/hicolor/256x256/apps/com.playergency.Launcher.png
   - install -Dm644 flatpak/com.playergency.Launcher.desktop /app/share/applications/com.playergency.Launcher.desktop
   - install -Dm644 flatpak/com.playergency.Launcher.metainfo.xml /app/share/metainfo/com.playergency.Launcher.metainfo.xml
-  - sed -i -e "s/[@]PGL_VERSION[@]/$PGL_VERSION/" -e "s/[@]PGL_RELEASE_DATE[@]/$PGL_RELEASE_DATE/" /app/share/metainfo/com.playergency.Launcher.metainfo.xml
-  - grep -Eq "<release version=\"[0-9][^\"@]*\" date=\"[0-9]{4}-[0-9]{2}-[0-9]{2}\"/>" /app/share/metainfo/com.playergency.Launcher.metainfo.xml
+  - sed -i -e "s/[@]PGL_VERSION[@]/$PGL_VERSION/" -e "s/[@]PGL_RELEASE_DATE[@]/$PGL_RELEASE_DATE/" -e "/[@]PGL_RELEASE_NOTES[@]/{r
+    target/release-notes/description.xml" -e "d}" /app/share/metainfo/com.playergency.Launcher.metainfo.xml
+  - grep -Eq "<release version=\"[0-9][^\"@]*\" date=\"20[0-9]{2}-[0-9]{2}-[0-9]{2}\">" /app/share/metainfo/com.playergency.Launcher.metainfo.xml
+  - '! grep -q "[@]PGL_" /app/share/metainfo/com.playergency.Launcher.metainfo.xml'
+  - grep -q '</description>' target/release-notes/description.xml
   - mkdir -p /app/share/playergency-launcher/media
   - install -m644 -t /app/share/playergency-launcher/media target/release-media/*
   - install -Dm644 -t /app/share/licenses/com.playergency.Launcher LICENSE TRADEMARKS.md THIRD-PARTY-NOTICES.md
@@ -93,23 +97,33 @@ modules:
     url: https://github.com/Playergency/launcher/releases/download/updates/split-tile-0604c989e746.webm
     sha256: 0604c989e74610678ea38ec5e9e6a81cc88aed606dced8678a67759b90dc1c72
     dest: target/release-media
+  - type: inline
+    contents: '@PGL_RELEASE_NOTES@
+
+      '
+    dest-filename: description.xml
+    dest: target/release-notes
   - type: git
     url: '@PUBLIC_REPO_URL@'
     commit: '@PUBLIC_COMMIT@'
   - cargo-sources.json
   - type: file
     url: '@JAR_BASE_URL@/playergency-pad-0.1.0.jar'
-    sha256: 8237380c21cd52ee8110b5fbf031a0c4ea5cca3cf4d7a72ae08bee031f767632
+    sha256: 69f33c9edf134ece1c079af9538e9b6be3d29fb777e9ded3e9cdbd1857750175
     dest: mod/fabric-26.3/build/libs
   - type: file
     url: '@JAR_BASE_URL@/playergency-pad-0.1.0+26.4.jar'
-    sha256: 2816b9b715532fe4a18b1b0175eb43114a07e1656cdd277376c840b232b882ac
+    sha256: 4e695508a92766c422b0adbd2c50f0f3d6607caa2c3684d89c462b484b0c147d
     dest: mod/fabric-26.4/build/libs
   - type: file
     url: '@JAR_BASE_URL@/playergency-pad-0.1.0+neoforge-26.3.jar'
-    sha256: a71ef95a43c7c58d0ff2ab6d946cd1a2f48f46044448e9f4227f7abe65124d16
+    sha256: adc8ce1c8fe4acd3c3de34d04610863c9130b7fa4e3bb9af0eb09666257379d1
     dest: mod/neoforge-26.3/build/libs
   - type: file
     url: '@JAR_BASE_URL@/playergency-pad-0.1.0+neoforge-26.4.jar'
-    sha256: f787417cb6b18f233d635083c90ca037f82dac4ae103357a0e5ff7e2b3f51a41
+    sha256: 04eced4908811fe084b739d55de423bd169f516cdf59d375309eda1455820e04
     dest: mod/neoforge-26.4/build/libs
+  - type: file
+    url: '@JAR_BASE_URL@/playergency-pad-0.1.0+neoforge-26.4.1.jar'
+    sha256: f4ec9f819cdfc36c2530c91cdf4f13ce9107f7ec36a05fd1f90da8867a82b597
+    dest: mod/neoforge-26.4.1/build/libs

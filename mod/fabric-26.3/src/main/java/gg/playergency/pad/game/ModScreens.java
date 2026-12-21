@@ -371,7 +371,7 @@ final class ModScreens {
 		}
 	}
 
-	private static String word(String key) {
+	static String word(String key) {
 		return Component.translatable("playergency_pad.menu.hint." + key).getString();
 	}
 

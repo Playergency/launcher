@@ -162,14 +162,6 @@ pub struct Pack {
     overrides: Vec<Override>,
 }
 
-/// Whether the zip at `path` is a CurseForge pack (has a `manifest.json` at its root); nothing else is read.
-pub fn is_pack(path: &Path) -> bool {
-    let Ok(f) = fs::File::open(path) else {
-        return false;
-    };
-    zip::ZipArchive::new(f).is_ok_and(|mut z| z.by_name(MANIFEST).is_ok())
-}
-
 /// Reads and checks the pack at `path`.
 pub fn open(path: &Path) -> Result<Pack> {
     let io = |source| Error::Io {

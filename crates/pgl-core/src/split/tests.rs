@@ -725,20 +725,6 @@ fn outcomes_and_summary() {
 }
 
 #[test]
-fn press_judge() {
-    let a = (p("/dev/input/event3"), vec![(1, BTN_SOUTH, 1)]);
-    let b = (p("/dev/input/event4"), vec![(3, 0, 1)]);
-    let release = (p("/dev/input/event5"), vec![(1, BTN_SOUTH, 0)]);
-    assert_eq!(
-        pressed_of(&[a.clone(), b.clone(), release]).unwrap(),
-        Some(p("/dev/input/event3"))
-    );
-    assert_eq!(pressed_of(std::slice::from_ref(&b)).unwrap(), None);
-    let a2 = (p("/dev/input/event4"), vec![(1, BTN_SOUTH, 1)]);
-    assert!(pressed_of(&[a, a2]).is_err(), "one press on two nodes");
-}
-
-#[test]
 fn pad_nodes_prefer_steam_virtual() {
     let tmp = tempfile::tempdir().unwrap();
     let mk = |ev: &str, vid: &str, pid: &str, name: &str, uniq: &str, js: bool| {
