@@ -92,16 +92,22 @@ impl ModrinthMods {
         })
     }
 
-    /// [`ModService::recover_move`] under the write lock.
-    fn recover_move_locked(&self, instance: &str) {
+    /// [`ModService::recover_move`] under the write lock; the error text when the game's folder is not whole.
+    fn recover_move_locked(&self, instance: &str) -> Result<(), String> {
         match pgl_core::packmove::recover(&self.layout, instance) {
             Ok(Some(done)) => eprintln!(
                 "modrinth: {instance}: a killed version move {}",
                 if done { "finished" } else { "undone" }
             ),
             Ok(None) => {}
-            Err(e) => eprintln!("modrinth: {instance}: a killed version move not recovered: {e}"),
+            Err(e) => {
+                eprintln!("modrinth: {instance}: a killed version move not recovered: {e}");
+                if matches!(e, pgl_core::Error::HalfMoved { .. }) {
+                    return Err(self.failed(&e));
+                }
+            }
         }
+        Ok(())
     }
 
     fn say(&self, pl: &str, en: &str) -> String {
@@ -164,6 +170,9 @@ impl ModrinthMods {
                      or disable one of them. Nothing was changed."
                 ),
             };
+        }
+        if let pgl_core::Error::HalfMoved { .. } = e {
+            return crate::i18n::t(self.lang.get(), crate::i18n::Str::ErrHalfMoved).to_string();
         }
         if let pgl_core::Error::Incompatible { by, other } = e {
             return format!(
@@ -1345,7 +1354,9 @@ impl ModSource for ModrinthMods {
     ) -> Outcome {
         use pgl_core::packmove;
         let _one = lock(&self.write);
-        self.recover_move_locked(instance);
+        if let Err(why) = self.recover_move_locked(instance) {
+            return Outcome::Failed(why);
+        }
         let Ok(cfg) = instance::load(&self.layout, instance) else {
             return Outcome::Done;
         };
@@ -1437,15 +1448,16 @@ impl ModSource for ModrinthMods {
                     &format!("The pack stays on Minecraft {from}: a copy of the {from} version is kept as a game of its own before the move to {to}, and the disk has too little space ({}\u{a0}MB needed, {}\u{a0}MB free).", mb(need), mb(free)),
                 ))
             }
+            Err(e @ pgl_core::Error::HalfMoved { .. }) => Outcome::Failed(self.failed(&e)),
             Err(e) => failed(self.failed(&e)),
         };
         progress(ModProgress { done: 2, total: 2 });
         outcome
     }
 
-    fn recover_move(&self, instance: &str) {
+    fn recover_move(&self, instance: &str) -> bool {
         let _one = lock(&self.write);
-        self.recover_move_locked(instance);
+        self.recover_move_locked(instance).is_ok()
     }
 
     fn pack_changed(&self, instance: &str, items: &[PackItem]) -> bool {
@@ -3747,6 +3759,41 @@ mod tests {
                 "TAA_MODE=3"
             ]
         );
+    }
+
+    /// A version move that cannot be undone yet: the pack step says so and touches nothing (no new move, no sync over
+    /// half a folder), and the start's migration is told not to judge the folder.
+    #[test]
+    fn a_half_moved_game_is_left_alone_with_a_clear_message() {
+        use pgl_core::packmove::{JOURNAL, WORK};
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().join("data"));
+        let uri = "http://127.0.0.1:9";
+        let mods = ModrinthMods::new(
+            GameDirs::core(layout.clone()),
+            &Endpoints::all(uri),
+            ClientOpts { allow_http: true },
+            Arc::new(LangCell::new(Lang::Pl)),
+        )
+        .unwrap();
+        let packs = super::super::packs::ready().unwrap();
+        let mut cfg = instance::InstanceConfig::new("p", "26.3");
+        cfg.pack = Some("shadery-plynne".into());
+        instance::create(&layout, &cfg).unwrap();
+        let inst = layout.instance("p").unwrap();
+        let aside = inst.join(WORK).join("old/mods/a.jar");
+        std::fs::create_dir_all(aside.parent().unwrap()).unwrap();
+        std::fs::write(&aside, b"jar").unwrap();
+        std::fs::write(inst.join(JOURNAL), b"\0").unwrap();
+        assert!(!mods.recover_move("p"));
+        let out = mods.move_pack("p", &packs, &|_| {});
+        let text = crate::i18n::t(Lang::Pl, crate::i18n::Str::ErrHalfMoved);
+        assert_eq!(out, Outcome::Failed(text.into()));
+        assert!(aside.is_file());
+        let journal = r#"{"from":"26.3","to":"26.4"}"#;
+        std::fs::write(inst.join(JOURNAL), journal).unwrap();
+        assert!(mods.recover_move("p"));
+        assert!(inst.join(".minecraft/mods/a.jar").is_file());
     }
 
     /// The VR pack's pin: its game never moves, even where the pack names a newer version than the game's

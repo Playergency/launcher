@@ -119,6 +119,9 @@ pub enum PadEvent {
     Connected(PadInfo, bool),
     /// A pad went away.
     Disconnected(PadInfo),
+    /// The device on this node drives the launcher (`true`: here and accepted) or no longer does (`false`: gone,
+    /// asleep, or hidden behind Steam's virtual pad). What the split setup's cards are kept by.
+    Drives(String, bool),
     /// gilrs could not start (no udev, no permission); the text says why.
     Unavailable(String),
     /// One gilrs event exactly as it arrived, before any filtering (`#<pad> <event>`). Sent

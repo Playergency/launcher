@@ -19,6 +19,7 @@
 pub use libc;
 
 pub mod beneath;
+pub mod open;
 
 /// The `libc` constants the crate uses (Windows stand-ins; see the module text).
 #[cfg(windows)]

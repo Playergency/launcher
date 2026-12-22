@@ -165,6 +165,9 @@ pub struct PlanOpts {
     /// The instance's own gamescope options are left out as if they were off, with no warning: the launcher's
     /// starts set this (its settings no longer offer them; a file that still says `enabled = true` is not changed).
     pub no_gamescope: bool,
+    /// „Rozdzielczość gry” of a single-play game in Steam's gaming mode: the height it is drawn at
+    /// ([`crate::gameres`]), `None` the screen's own size. Not split's: there sway's output has the size.
+    pub game_height: Option<u32>,
 }
 
 /// The screen's size in Steam's gaming mode (width in the high half, height in the low; 0: not known), kept by the
@@ -182,7 +185,8 @@ fn gaming_screen() -> Option<(u32, u32)> {
     (v != 0).then_some(((v >> 32) as u32, (v & 0xffff_ffff) as u32))
 }
 
-/// `--width/--height` of the screen for a single-play game in gaming mode. Without them Minecraft opens at its
+/// `--width/--height` of the screen (or of the smaller size chosen for the game, [`crate::gameres`]) for a single-play
+/// game in gaming mode. Without them Minecraft opens at its
 /// default 854×480 and gamescope stretches that window to the screen – 2.25× on a 1080p TV: blocky, shimmering edges
 /// and flickering water under shaders (TV PC: `xwininfo` showed the game at 854×480 on the 1920×1080
 /// screen). Only for named arguments (`--gameDir`, 1.6 and newer: the oldest take positional ones, as
@@ -204,6 +208,12 @@ pub fn gaming_window_args(screen: Option<(u32, u32)>, game_args: &[String]) -> V
         }
         _ => Vec::new(),
     }
+}
+
+/// Whether a gaming-mode game starts with its own full screen off: exactly when [`gaming_window_args`] gives its window a
+/// size. Without one (an old game, a screen not known) the player's option stays: the window would be 854×480.
+fn opens_as_window(screen: Option<(u32, u32)>, game_args: &[String]) -> bool {
+    !gaming_window_args(screen, game_args).is_empty()
 }
 
 /// What a pre-1.6 game gets as its session string: no token. Mojang's pre-1.6 clients read the session id in exactly three places
@@ -379,7 +389,8 @@ pub fn plan_in(
     let game_args = expand(&v.game_args, &vars)?;
     // A split player's size is its tile's (`split::window_args`, added by the split start): only single play here.
     if host.gaming_mode && !opts.bare {
-        jvm.extend(gaming_window_args(gaming_screen(), &game_args));
+        let window = gaming_screen().map(|s| crate::gameres::size_or_screen(opts.game_height, s));
+        jvm.extend(gaming_window_args(window, &game_args));
     }
     jvm.extend(game_args);
 
@@ -522,6 +533,19 @@ pub async fn prepare_with(
         eprintln!("split overrides in {}: {e}", game_dir.display());
     }
     prepare_game_dir(ctx, &inst, &cfg, &game_dir, host)?;
+    // In gaming mode the game is a window of the size it was given: gamescope makes one in its own full screen the whole
+    // screen's size, and 26.x holds such a game at about 10 FPS (its window has no focus there). The player's option
+    // comes back after the game (`split::restore_overrides`).
+    if host.gaming_mode
+        && !opts.bare
+        && opens_as_window(gaming_screen(), &inst.version.game_args)
+        && let Err(e) = crate::split::override_fullscreen(&game_dir)
+    {
+        eprintln!(
+            "game size: full screen stays on in {}: {e}",
+            game_dir.display()
+        );
+    }
     let opts = chosen_java(&inst, &cfg, opts)?;
     plan_in(&ctx.layout, &inst, &cfg, session, host, &opts)
 }
@@ -1994,6 +2018,55 @@ mod tests {
             .map(String::from)
             .to_vec();
         assert!(gaming_window_args(Some((1280, 800)), &sized).is_empty());
+    }
+
+    /// „Rozdzielczość gry”: the plan of a gaming-mode game has the chosen size, the screen's own without a choice or
+    /// with one the screen does not exceed; never a split player's plan, nor one outside gaming mode.
+    #[test]
+    fn full_screen_is_off_only_where_the_window_gets_a_size() {
+        let args = |a: &[&str]| -> Vec<String> { a.iter().map(|s| s.to_string()).collect() };
+        let modern = args(&["--gameDir", "/g"]);
+        let tv = Some((1920, 1080));
+        assert!(opens_as_window(tv, &modern));
+        assert!(!opens_as_window(None, &modern));
+        assert!(!opens_as_window(Some((0, 0)), &modern));
+        assert!(!opens_as_window(
+            tv,
+            &args(&["Player", "-", "--gameDirectory"])
+        ));
+    }
+
+    #[test]
+    fn a_gaming_mode_game_opens_at_the_size_chosen_for_it() {
+        let (_d, layout, cfg) = setup();
+        let mut inst = installed("j");
+        inst.version.game_args = ["--gameDir", "${game_directory}"]
+            .map(String::from)
+            .to_vec();
+        let size = |gaming: bool, bare: bool, height: Option<u32>| -> Option<(String, String)> {
+            let mut h = host();
+            h.gaming_mode = gaming;
+            let opts = PlanOpts {
+                bare,
+                game_height: height,
+                ..PlanOpts::default()
+            };
+            let args = plain(&plan_in(&layout, &inst, &cfg, &session(), &h, &opts).unwrap());
+            let of = |k: &str| Some(args[args.iter().position(|a| a == k)? + 1].clone());
+            Some((of("--width")?, of("--height")?))
+        };
+        let px = |w: &str, h: &str| Some((w.to_string(), h.to_string()));
+        set_gaming_screen(3840, 2160);
+        assert_eq!(size(true, false, None), px("3840", "2160"));
+        assert_eq!(size(true, false, Some(1440)), px("2560", "1440"));
+        assert_eq!(size(true, false, Some(2160)), px("3840", "2160"));
+        assert_eq!(size(true, true, Some(1440)), None);
+        assert_eq!(size(false, false, Some(1440)), None);
+        // The same choice on the Deck's own screen.
+        set_gaming_screen(1280, 800);
+        assert_eq!(size(true, false, Some(1440)), px("1280", "800"));
+        assert_eq!(size(true, false, Some(600)), px("960", "600"));
+        set_gaming_screen(0, 0);
     }
 
     #[test]

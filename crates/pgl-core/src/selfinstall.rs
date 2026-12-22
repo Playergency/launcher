@@ -15,6 +15,10 @@ use std::{
 /// symlink at the target counts as not installed and is replaced by a copy: the copy Steam
 /// starts never depends on a file elsewhere (a build in `~/Downloads`), and the link's own
 /// target is never changed (its mode, its bytes).
+///
+/// The updater's install ([`managed`]) is left as it is, whichever copy is newer: its version only goes up, through
+/// the signed manifest (or `install.sh`, which writes the record with the program), and a copy run by hand carries
+/// neither a signature nor the files and the update state that belong to the program there.
 pub fn install_self(layout: &Layout, current: &Path) -> Result<PathBuf> {
     let target = layout.bin_path();
     let io = |path: &Path| {
@@ -30,6 +34,9 @@ pub fn install_self(layout: &Layout, current: &Path) -> Result<PathBuf> {
         && t.dev() == src_meta.dev()
         && t.ino() == src_meta.ino()
     {
+        return Ok(target);
+    }
+    if target_meta.is_some() && managed(&target) {
         return Ok(target);
     }
     let bytes = fs::read(current).map_err(io(current))?;
@@ -52,6 +59,16 @@ pub fn install_self(layout: &Layout, current: &Path) -> Result<PathBuf> {
     write_atomic(&target, &bytes, 0o755)?;
     ensure_mode(&target)?;
     Ok(target)
+}
+
+/// Whether the installed copy at `target` is the updater's: the install record beside it (`install.toml`,
+/// scripts/install.sh) says `kind = "own"`, as `pgl_update::channel::detect` reads it. No record, or one that cannot
+/// be read: no.
+fn managed(target: &Path) -> bool {
+    fs::read_to_string(target.with_file_name("install.toml"))
+        .ok()
+        .and_then(|t| t.parse::<toml::Table>().ok())
+        .is_some_and(|t| t.get("kind").and_then(|k| k.as_str()) == Some("own"))
 }
 
 /// Windows: no mode bits; the copy inherits the data folder's ACL (`crate::os`).
@@ -119,6 +136,43 @@ mod tests {
         // A missing source is an error, and the installed copy stays.
         assert!(install_self(&layout, &t.path().join("gone")).is_err());
         assert_eq!(fs::read(&target).expect("r"), b"binary v3, longer");
+    }
+
+    /// The updater's install (`install.toml` says `own`) is never written over by a copy run by hand, older or newer;
+    /// it is still the copy Steam starts. Where there is no such install, or its program is gone, the copy goes in.
+    #[test]
+    fn the_updaters_install_is_never_written_over() {
+        let t = tempfile::tempdir().expect("tmp");
+        let layout = Layout::new(t.path().join("data"));
+        let target = layout.bin_path();
+        let src = t.path().join("download").join("playergency-launcher");
+        fs::create_dir_all(src.parent().expect("p")).expect("mkdir");
+        fs::write(&src, b"1.0.0, run by hand").expect("w");
+        fs::create_dir_all(target.parent().expect("p")).expect("mkdir");
+        fs::write(&target, b"1.0.1, the updater's").expect("w");
+        let record = target.with_file_name("install.toml");
+        fs::write(
+            &record,
+            "kind = \"own\"\nchannel = \"stable\"\ninstalled = \"1.0.1\"\n",
+        )
+        .expect("w");
+        assert_eq!(install_self(&layout, &src).expect("kept"), target);
+        assert_eq!(fs::read(&target).expect("r"), b"1.0.1, the updater's");
+        // Its program gone (deleted by hand): put back, so Steam's entry starts something.
+        fs::remove_file(&target).expect("rm");
+        install_self(&layout, &src).expect("install");
+        assert_eq!(fs::read(&target).expect("r"), b"1.0.0, run by hand");
+        // No record of ours (the first install, a developer's build): a new build replaces the old one.
+        for text in ["", "kind = \"package\"\n", "not toml ["] {
+            fs::write(&record, text).expect("w");
+            fs::write(&target, b"old").expect("w");
+            install_self(&layout, &src).expect("install");
+            assert_eq!(
+                fs::read(&target).expect("r"),
+                b"1.0.0, run by hand",
+                "{text}"
+            );
+        }
     }
 
     #[cfg(unix)]

@@ -504,6 +504,9 @@ async fn a_readied_version_is_not_downloaded_again() {
     // A staged file that is not the manifest's program (same size, one byte changed) is never used: downloaded again.
     let mut changed = body.clone();
     changed[12] ^= 1;
+    // A new file under the name, never the old one rewritten in place: the install just ran it (`--version`), and
+    // Windows refuses to truncate a program file while its mapping lingers (os error 1224).
+    std::fs::rename(&again.path, dir.path().join("ran-before")).unwrap();
     std::fs::write(&again.path, &changed).unwrap();
     let fresh = up.download(&offer, &pause, &|_, _| {}).await.unwrap();
     assert_eq!(fetched().await, 2);
@@ -514,6 +517,39 @@ async fn a_readied_version_is_not_downloaded_again() {
         install::Applied::Swapped(up.paths.target())
     );
     assert_eq!(std::fs::read(up.paths.target()).unwrap(), body);
+}
+
+/// A download goes into place also while the file under its name is still mapped as a program: Windows neither
+/// overwrites nor deletes such a file (its mapping outlives the `--version` check by a moment), only renames it.
+#[cfg(windows)]
+#[test]
+fn a_download_replaces_a_staged_program_that_is_still_held() {
+    use std::io::BufRead as _;
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(dir.path().join("bin"), "playergency-launcher");
+    let staged = paths.staged(&v("0.2.0"));
+    std::fs::create_dir_all(staged.parent().unwrap()).unwrap();
+    let mut held = fake_launcher("0.2.0");
+    held.extend_from_slice(b"sleep 60000\n");
+    std::fs::write(&staged, &held).unwrap();
+    let mut child = std::process::Command::new(&staged)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufReader::new(child.stdout.as_mut().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    assert!(line.contains("0.2.0"), "{line:?}");
+    let body = fake_launcher("0.2.0");
+    std::fs::write(install::part_path(&staged), &body).unwrap();
+    let sha = install::sha256_file(&install::part_path(&staged)).unwrap();
+    let done = install::finish_staging(&paths, &v("0.2.0"), body.len() as u64, &sha);
+    let now = std::fs::read(&staged);
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(done.unwrap().path, staged);
+    assert_eq!(now.unwrap(), body);
 }
 
 #[tokio::test]

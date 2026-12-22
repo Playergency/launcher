@@ -220,6 +220,16 @@ pub fn showcase_capes(n: usize, worn: Option<usize>) -> Vec<crate::library::skin
         .collect()
 }
 
+/// What a named state needs before its first message: the `-game-res` ones are Steam's gaming mode on a Deck-sized
+/// screen, where „Rozdzielczość gry” is offered.
+pub fn showcase_prepare(name: &str, state: &mut AppState) {
+    if name.contains("-game-res") {
+        state.gaming_mode = true;
+        state.library.gaming = true;
+        state.set_screen_px((1280, 800));
+    }
+}
+
 /// What a named state needs that no message brings: the saved report's line, and on the split setup's cards the
 /// keyboards' access (the app reads it from the host when „Dalej” is pressed) with the pads that joined. For the
 /// example and the layout tests, after the state's messages.
@@ -233,7 +243,7 @@ pub fn showcase_finish(name: &str, state: &mut AppState) {
         state.report_written(Ok(std::path::Path::new(SHOWCASE_REPORT)));
     }
     let (access, failed, pads) = match name {
-        "split-lobby" => (Access::OneKeyboard, false, 2),
+        "split-lobby" | "split-lobby-game-res" => (Access::OneKeyboard, false, 2),
         "split-lobby-four" => (Access::OneKeyboard, false, 4),
         "split-lobby-allow" => (Access::Missing, false, 1),
         "split-lobby-allow-failed" => (Access::Missing, true, 1),
@@ -441,6 +451,28 @@ pub fn showcase() -> Vec<(&'static str, Vec<Msg>)> {
                 advanced(ids::ADV_HEAP),
                 vec![nav(Dir::Left), nav(Dir::Left), nav(Dir::Left)],
             ),
+        ),
+        // „Rozdzielczość gry” (gaming mode only; the names say so to `examples/home.rs`): the screen's own size, two
+        // sizes down, and a game from before 1.6.
+        ("advanced-game-res", advanced(ids::ADV_GAME_RES)),
+        (
+            "advanced-game-res-smaller",
+            with(
+                advanced(ids::ADV_GAME_RES),
+                vec![nav(Dir::Left), nav(Dir::Left)],
+            ),
+        ),
+        (
+            "advanced-game-res-old",
+            join(vec![
+                vec![event(BackendEvent::Instance(
+                    InstanceConfig::new("main", "b1.7.3"),
+                    showcase_host(),
+                    Some(java()),
+                ))],
+                settings(),
+                vec![games(), click(ids::OPEN_ADVANCED), hover(ids::ADV_GAME_RES)],
+            ]),
         ),
         ("advanced-gamemode", advanced(ids::ADV_GAMEMODE)),
         (
@@ -957,6 +989,7 @@ mod tests {
                 .into_iter()
                 .find(|(n, _)| *n == name)
                 .unwrap_or_else(|| panic!("no state named {name}"));
+            showcase_prepare(name, &mut state);
             for msg in steps {
                 state.update(msg);
             }

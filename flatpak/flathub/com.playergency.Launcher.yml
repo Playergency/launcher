@@ -109,21 +109,21 @@ modules:
   - cargo-sources.json
   - type: file
     url: '@JAR_BASE_URL@/playergency-pad-0.1.0.jar'
-    sha256: 69f33c9edf134ece1c079af9538e9b6be3d29fb777e9ded3e9cdbd1857750175
+    sha256: c2662c9dab3597da7340b628139f31fe1eca3f2f7b5a3b1cf3dc71acc31257c2
     dest: mod/fabric-26.3/build/libs
   - type: file
     url: '@JAR_BASE_URL@/playergency-pad-0.1.0+26.4.jar'
-    sha256: 4e695508a92766c422b0adbd2c50f0f3d6607caa2c3684d89c462b484b0c147d
+    sha256: 1192ddb7e58fb4ff18b3bb5b4148dbb53f2279d9045eb843806d278b18a1ba19
     dest: mod/fabric-26.4/build/libs
   - type: file
     url: '@JAR_BASE_URL@/playergency-pad-0.1.0+neoforge-26.3.jar'
-    sha256: adc8ce1c8fe4acd3c3de34d04610863c9130b7fa4e3bb9af0eb09666257379d1
+    sha256: f27c4ee206ed2e1536144f89b367714f0ca341bea9609fa19c2cfae3a1fbda18
     dest: mod/neoforge-26.3/build/libs
   - type: file
     url: '@JAR_BASE_URL@/playergency-pad-0.1.0+neoforge-26.4.jar'
-    sha256: 04eced4908811fe084b739d55de423bd169f516cdf59d375309eda1455820e04
+    sha256: 4070c612e9e677cb6e226c7695824c8d4660c05e024d7120c4efd6ad926fb844
     dest: mod/neoforge-26.4/build/libs
   - type: file
     url: '@JAR_BASE_URL@/playergency-pad-0.1.0+neoforge-26.4.1.jar'
-    sha256: f4ec9f819cdfc36c2530c91cdf4f13ce9107f7ec36a05fd1f90da8867a82b597
+    sha256: 696ef419da4decd15ab4b0a7bc948d7bb7d69652f8001bfa9aff1e522a36dc95
     dest: mod/neoforge-26.4.1/build/libs

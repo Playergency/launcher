@@ -1078,8 +1078,11 @@ pub trait ModSource: Send + Sync {
     ) -> Outcome {
         Outcome::Done
     }
-    /// A version move a killed launcher left in `instance`, undone or finished (offline, at the start).
-    fn recover_move(&self, _instance: &str) {}
+    /// A version move a killed launcher left in `instance`, undone or finished (offline, at the start). `false`: it
+    /// cannot be undone yet, the game's folder is not whole and says nothing about the game.
+    fn recover_move(&self, _instance: &str) -> bool {
+        true
+    }
 }
 
 /// An instance's server list (its `servers.dat`).
@@ -1624,7 +1627,7 @@ pub enum Act {
     Import {
         path: PathBuf,
     },
-    /// „Pobierz ręcznie”: a file's page in the desktop's browser (`https` only; a desktop with `xdg-open`).
+    /// „Pobierz ręcznie”: a file's page in the desktop's browser (`https` only; a desktop, `pgl_core::os::open`).
     OpenLink {
         url: String,
     },
@@ -2727,7 +2730,10 @@ impl Services {
         let retired = packs::retired();
         for inst in self.instances.instances().unwrap_or_default() {
             // A version move a killed launcher left: undone or finished before anything reads the folder.
-            self.mods.recover_move(&inst.id);
+            // One that cannot be undone yet (a program holds its folder): half a folder is no change of the player's.
+            if !self.mods.recover_move(&inst.id) {
+                continue;
+            }
             // Packs v2: a retired pack's game becomes the player's own, keeping its title (no
             // pins to sync to, so also one installed before sync memos existed).
             if let Some((_, title)) = (inst.pack.as_ref())
@@ -3362,6 +3368,8 @@ pub mod ids {
     pub const SPLIT_START: FocusId = FocusId::new("split-start");
     /// „Układ” (two players: top and bottom or side by side).
     pub const SPLIT_LAYOUT: FocusId = FocusId::new("split-layout");
+    /// „Rozdzielczość gry” of player 1's game, in Steam's gaming mode only.
+    pub const SPLIT_RES: FocusId = FocusId::new("split-res");
     pub const SKIN_MODEL: FocusId = FocusId::new("skin-model");
     pub const SKIN_FILE: FocusId = FocusId::new("skin-file");
     pub const SKIN_APPLY: FocusId = FocusId::new("skin-apply");
@@ -4354,6 +4362,10 @@ pub struct LibraryState {
     pack_updates_asking: bool,
     /// Gaming mode: no file chooser opens there (Dodaj grę lists the instances found instead).
     pub gaming: bool,
+    /// The gaming-mode screen's size in device pixels, `None` outside gaming mode („Rozdzielczość gry”).
+    pub game_screen: Option<(u32, u32)>,
+    /// „Rozdzielczość gry” by the game's id (`AppSettings::game_height`): the height it is drawn at in gaming mode.
+    pub game_height: std::collections::BTreeMap<String, u32>,
     /// The file chooser the shell is to open (`Some(true)`: a folder), taken by the shell.
     pub pick: Option<bool>,
     /// „Wgraj własną ikonę”: the file chooser for a picture, taken by the shell.
@@ -4453,6 +4465,8 @@ impl LibraryState {
             packs: Load::Loading,
             players: 2,
             split_side_by_side: false,
+            game_screen: None,
+            game_height: Default::default(),
             skins: Load::Loading,
             server_seeded: Default::default(),
             servers_asked: false,
@@ -6466,6 +6480,9 @@ impl LibraryState {
                 if self.players == 2 {
                     rows.push(vec![ids::SPLIT_LAYOUT]);
                 }
+                if self.offers_game_size() && self.split_seed().is_some() {
+                    rows.push(vec![ids::SPLIT_RES]);
+                }
                 rows.push(vec![ids::SPLIT_START]);
             }
             // „Skórka” and „Peleryna” on top (LB and RB switch them), then the list of the one shown.
@@ -6617,7 +6634,7 @@ impl LibraryState {
             (Page::NewGame, ids::NEW_VERSION) => self.new_game_versions().len() > 1,
             (Page::NewGame, ids::NEW_LOADER) => self.new_game_loaders().len() > 1,
             (Page::Mods, ids::KIND) => self.previewing(),
-            (Page::Split, ids::PLAYERS | ids::SPLIT_LAYOUT) => true,
+            (Page::Split, ids::PLAYERS | ids::SPLIT_LAYOUT | ids::SPLIT_RES) => true,
             (Page::Skins, ids::SKIN_MODEL) => true,
             (Page::Modpacks, ids::PACK_MC | ids::PACK_LOADER) => true,
             // Left and Right on Sterowanie padem's tabs and on Skórka's switch show the view beside (the focus
@@ -6625,6 +6642,40 @@ impl LibraryState {
             (Page::PadControls | Page::Skins, id) => id.name == ids::tab(0).name,
             _ => false,
         }
+    }
+
+    /// Whether „Rozdzielczość gry” has anything to offer: Steam's gaming mode, on a screen with smaller sizes.
+    pub fn offers_game_size(&self) -> bool {
+        (self.game_screen).is_some_and(|s| !pgl_core::gameres::offered(s).is_empty())
+    }
+
+    /// The size game `id` is drawn at in gaming mode when it is smaller than the screen; `None`: the screen's own.
+    pub fn game_size(&self, id: &str) -> Option<(u32, u32)> {
+        pgl_core::gameres::size_at(self.game_height.get(id).copied(), self.game_screen?)
+    }
+
+    /// Keeps game `id`'s „Rozdzielczość gry” (`None`: the screen's own).
+    pub fn set_game_height(&mut self, id: &str, height: Option<u32>) {
+        match height {
+            Some(h) => self.game_height.insert(id.to_string(), h),
+            None => self.game_height.remove(id),
+        };
+    }
+
+    /// The game player 1 starts the split setup on (`AppState::split_begin`): the Library's, where a split can play
+    /// it, else the first that can.
+    pub fn split_seed(&self) -> Option<&Instance> {
+        let list = self.instance_list();
+        let can = |i: &&Instance| i.split != Some(false);
+        (list.iter().filter(can).find(|i| i.id == self.instance)).or_else(|| list.iter().find(can))
+    }
+
+    /// One step of the split page's „Rozdzielczość gry”: player 1's game and its new height.
+    pub fn split_height_step(&self, more: bool) -> Option<(String, Option<u32>)> {
+        let id = &self.split_seed()?.id;
+        let height = self.game_height.get(id).copied();
+        let next = pgl_core::gameres::step(height, self.game_screen?, more)?;
+        Some((id.clone(), next))
     }
 
     /// Left (`more` false) or Right on a choice row.
@@ -6727,6 +6778,11 @@ impl LibraryState {
                 };
             }
             (Page::Split, ids::SPLIT_LAYOUT) => self.split_side_by_side = !self.split_side_by_side,
+            (Page::Split, ids::SPLIT_RES) => {
+                if let Some((game, height)) = self.split_height_step(more) {
+                    self.set_game_height(&game, height);
+                }
+            }
             (Page::Modpacks, ids::PACK_MC) => {
                 let list = self.pack_mc_choices();
                 let n = list.len();
@@ -7741,6 +7797,14 @@ impl LibraryState {
             }
             (Page::Split, "split-layout") => {
                 self.split_side_by_side = !self.split_side_by_side;
+                Effect::SplitLayout
+            }
+            // A (or a click) goes on to the next smaller size, from the smallest back to the screen's own.
+            (Page::Split, "split-res") => {
+                if let Some(game) = self.split_seed().map(|g| g.id.clone()) {
+                    let next = self.split_height_step(false).and_then(|(_, h)| h);
+                    self.set_game_height(&game, next);
+                }
                 Effect::SplitLayout
             }
             (Page::Split, "split-start") => Effect::SplitNext,
@@ -8923,6 +8987,7 @@ impl LibraryState {
                 if self.favourite.as_deref() == Some(id.as_str()) {
                     self.favourite = None;
                 }
+                self.game_height.remove(&id);
                 if self.instance == id {
                     self.instance = self.fallback_instance(&id);
                 }
@@ -9734,6 +9799,13 @@ pub fn showcase() -> Vec<(&'static str, Vec<crate::state::Msg>)> {
     )));
     let mut split_lobby = hub(Page::Split);
     split_lobby.push(click(ids::SPLIT_START));
+    // „Rozdzielczość gry” two sizes down (gaming mode only), on the first step and said on the cards' page.
+    let mut split_res = hub(Page::Split);
+    split_res.extend(served(Request::Instances));
+    split_res.push(click(ids::SPLIT_RES));
+    split_res.push(click(ids::SPLIT_RES));
+    let mut split_lobby_res = split_res.clone();
+    split_lobby_res.push(click(ids::SPLIT_START));
     // The same page with a pad connected, last moved on by the pad or by the keyboard: the hint
     // bar's glyphs for each (`AppState::glyph_style`).
     let by = |nav: Msg| {
@@ -10422,6 +10494,8 @@ pub fn showcase() -> Vec<(&'static str, Vec<crate::state::Msg>)> {
         }),
         ("lib-worlds-delete", worlds_delete),
         ("lib-split", split.clone()),
+        ("lib-split-game-res", split_res),
+        ("split-lobby-game-res", split_lobby_res),
         // The split setup's cards („Dalej”): what the host's keyboards allow is set by
         // `ui::screens::settings::showcase_finish`, with the pads that joined.
         ("split-lobby", split_lobby.clone()),

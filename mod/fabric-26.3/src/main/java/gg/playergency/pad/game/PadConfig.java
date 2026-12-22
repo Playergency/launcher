@@ -1,10 +1,6 @@
 package gg.playergency.pad.game;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.function.UnaryOperator;
 
 import org.slf4j.Logger;
@@ -13,11 +9,13 @@ import org.slf4j.LoggerFactory;
 import gg.playergency.pad.core.diag.Doctor;
 import gg.playergency.pad.core.settings.PadSettings;
 import gg.playergency.pad.core.settings.SettingsFile;
+import gg.playergency.pad.core.settings.SettingsStore;
 import net.fabricmc.loader.api.FabricLoader;
 
 /**
  * The pad's settings in the game folder, {@code config/playergency-pad.json} (gamepad plan Task 12; per instance, and
- * per player in split screen, where every player has a game folder of his own), through core's {@link SettingsFile}:
+ * per player in split screen, where every player has a game folder of his own), through core's {@link SettingsStore}
+ * (an unreadable file is never saved over, a broken one is kept beside it) and {@link SettingsFile}:
  * one {@link PadSettings} per pad profile, so one player's pad keeps its own settings. A missing file gives the
  * defaults; an unreadable one too, plus one toast ({@link #takeInvalidNotice}), never a crash; keys this version does
  * not know are kept when it writes. One per {@link PadSession} ({@link PadSession#config}; the mod keeps no static
@@ -26,6 +24,7 @@ import net.fabricmc.loader.api.FabricLoader;
 public final class PadConfig {
 	private static final Logger LOG = LoggerFactory.getLogger("Playergency Pad");
 
+	private SettingsStore store;
 	private SettingsFile file;
 	private String profile;
 	private PadSettings settings;
@@ -46,26 +45,9 @@ public final class PadConfig {
 			return;
 		}
 		Path f = path();
-		String text = null;
-		if (Files.isRegularFile(f)) {
-			try {
-				text = Files.readString(f, StandardCharsets.UTF_8);
-			} catch (IOException e) {
-				LOG.warn(Doctor.PREFIX + "pad settings " + f + " unreadable, the defaults are used: " + e);
-				invalidNotice = true;
-			}
-		}
-		file = SettingsFile.parse(text);
-		if (file.invalid()) {
-			LOG.warn(Doctor.PREFIX + "pad settings " + f + " are not valid JSON, the defaults are used");
-			invalidNotice = true;
-			// The broken file is kept beside the new one, so nothing the player wrote is lost.
-			try {
-				Files.copy(f, f.resolveSibling(f.getFileName() + ".broken"), StandardCopyOption.REPLACE_EXISTING);
-			} catch (IOException e) {
-				LOG.warn(Doctor.PREFIX + "pad settings " + f + " not copied aside: " + e);
-			}
-		}
+		store = SettingsStore.read(f, why -> LOG.warn(Doctor.PREFIX + why));
+		file = store.file();
+		invalidNotice = store.invalid();
 		if (file.migrated()) {
 			LOG.info(Doctor.PREFIX + "pad settings " + f + ": version 1 read into version " + SettingsFile.VERSION);
 		}
@@ -100,7 +82,7 @@ public final class PadConfig {
 			profile = key;
 			settings = file.use(key);
 			LOG.info(Doctor.PREFIX + "pad settings: profile " + key + (known ? "" : " (new, from the last one's)"));
-			save();
+			store.save();
 		}
 		listener.run();
 	}
@@ -115,7 +97,7 @@ public final class PadConfig {
 			}
 			settings = next;
 			file.put(profile, next);
-			save();
+			store.save();
 		}
 		listener.run();
 	}
@@ -141,7 +123,7 @@ public final class PadConfig {
 		synchronized (this) {
 			load();
 			file.putCommands(address, commands);
-			save();
+			store.save();
 		}
 		listener.run();
 	}
@@ -162,17 +144,5 @@ public final class PadConfig {
 		boolean n = invalidNotice;
 		invalidNotice = false;
 		return n;
-	}
-
-	private void save() {
-		Path f = path();
-		try {
-			Files.createDirectories(f.getParent());
-			Path tmp = f.resolveSibling(f.getFileName() + ".tmp");
-			Files.writeString(tmp, file.text(), StandardCharsets.UTF_8);
-			Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-		} catch (IOException e) {
-			LOG.warn(Doctor.PREFIX + "pad settings " + f + " not saved: " + e);
-		}
 	}
 }

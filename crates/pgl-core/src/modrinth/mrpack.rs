@@ -26,7 +26,7 @@ use crate::os::beneath;
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Digest, Sha512};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -43,9 +43,38 @@ pub const ENTRIES_MAX: usize = 20_000;
 pub const UNPACKED_MAX: u64 = 4 << 30;
 /// The largest index read.
 pub const INDEX_MAX: u64 = 16 << 20;
+/// The largest `options.txt` merged.
+const OPTIONS_MAX: u64 = 1 << 20;
 
 /// Files an update never writes: the player's options, server list and worlds.
 const KEPT_ON_UPDATE: [&str; 3] = ["options.txt", "servers.dat", "saves"];
+
+/// Whether `rel` is one of [`KEPT_ON_UPDATE`] or lies in one. In any case, on every system: to Windows `Options.txt`
+/// is the player's `options.txt`, and no pack means another file by it.
+fn kept_on_update(rel: &Path) -> bool {
+    (rel.components().next()).is_some_and(|c| {
+        KEPT_ON_UPDATE
+            .iter()
+            .any(|k| c.as_os_str().eq_ignore_ascii_case(k))
+    })
+}
+
+/// Whether `rel` is a shader loader's settings file, in any case ([`kept_on_update`]).
+fn shader_config(rel: &Path) -> bool {
+    let rel = key(rel);
+    crate::packopts::SHADER_CONFIGS
+        .iter()
+        .any(|k| rel.eq_ignore_ascii_case(k))
+}
+
+/// `path` as this system tells file names apart: Windows does not by case, so one file may be written two ways there.
+fn same_name(path: &str) -> String {
+    if cfg!(windows) {
+        path.to_lowercase()
+    } else {
+        path.to_string()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -429,6 +458,69 @@ fn zip_err(path: &Path, e: zip::result::ZipError) -> Error {
     Error::BadData(format!("{}: {e}", path.display()))
 }
 
+/// Passes zip entry `f` whole to `sink`: at most the `size` its header names (a lying one cannot fill the disk), and an
+/// error (`InvalidData`) when it is shorter, longer or not what its CRC-32 says. The zip reader compares the CRC only
+/// once it has been read to its end, so stopping at `size` bytes would never have checked it.
+pub(crate) fn read_whole(
+    f: &mut impl Read,
+    size: u64,
+    mut sink: impl FnMut(&[u8]) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let bad = |why: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, why.to_string());
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut left = size;
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        left = (left.checked_sub(n as u64)).ok_or_else(|| bad("longer than its size"))?;
+        sink(&buf[..n])?;
+    }
+    match left {
+        0 => Ok(()),
+        _ => Err(bad("shorter than its size")),
+    }
+}
+
+/// A failed [`read_whole`] of entry `name` of the zip at `zip`, written to `to`: a damaged entry is the pack's fault,
+/// anything else the disk's.
+pub(crate) fn entry_err(zip: &Path, name: &Path, to: &Path, e: std::io::Error) -> Error {
+    match e.kind() {
+        std::io::ErrorKind::InvalidData => Error::BadData(format!(
+            "{}: {} is damaged ({e})",
+            zip.display(),
+            name.display()
+        )),
+        _ => Error::Io {
+            path: to.to_path_buf(),
+            source: e,
+        },
+    }
+}
+
+/// The sha512 of override `o` of the open zip at `path`.
+fn override_sha(zip: &mut zip::ZipArchive<fs::File>, path: &Path, o: &Override) -> Result<String> {
+    let mut f = zip.by_index(o.entry).map_err(|e| zip_err(path, e))?;
+    let mut h = Sha512::new();
+    read_whole(&mut f, o.size, |b| {
+        h.update(b);
+        Ok(())
+    })
+    .map_err(|e| entry_err(path, &o.rel, path, e))?;
+    Ok(hex::encode(h.finalize()))
+}
+
+/// The sha512 of override `o` in the zip at `path`.
+fn ships_override(path: &Path, o: &Override) -> Result<String> {
+    let file = fs::File::open(path).map_err(|source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|e| zip_err(path, e))?;
+    override_sha(&mut zip, path, o)
+}
+
 impl Pack {
     /// The index files a client install takes.
     pub fn client_files(&self) -> impl Iterator<Item = &IndexFile> {
@@ -643,7 +735,18 @@ pub(crate) async fn install_files(
     })?;
     let updating = previous.is_some();
     // An update keeps what the player made his: a file he changed since the old version wrote it (kept, its old
-    // record kept), and one he switched off (the new version written switched off).
+    // record kept), and one he switched off (the new version written switched off). A file that is already the new
+    // version's is no change of his: an update that stopped half way wrote it.
+    let ships = |path: &str, at: &Path, sha: &str| {
+        pack_files
+            .iter()
+            .any(|f| same_name(&f.path) == same_name(path) && f.hash.matches_file(at))
+            || overrides.is_some_and(|(zip, os)| {
+                (os.iter()
+                    .rfind(|o| same_name(&key(&o.rel)) == same_name(path)))
+                .is_some_and(|o| ships_override(zip, o).is_ok_and(|h| h == sha))
+            })
+    };
     let mut changed: BTreeMap<String, String> = BTreeMap::new();
     let mut disabled: Vec<String> = Vec::new();
     if let Some(old) = previous {
@@ -651,7 +754,7 @@ pub(crate) async fn install_files(
             let Ok(rel) = safe_path(path) else { continue };
             let Ok(at) = dest(game, &rel) else { continue };
             match super::content::sha512_file(&at) {
-                Ok(h) if !h.eq_ignore_ascii_case(sha) => {
+                Ok(h) if !h.eq_ignore_ascii_case(sha) && !ships(path, &at, &h) => {
                     changed.insert(path.clone(), sha.clone());
                 }
                 Ok(_) => {}
@@ -662,10 +765,9 @@ pub(crate) async fn install_files(
             }
         }
     }
+    let changed_names: HashSet<String> = changed.keys().map(|k| same_name(k)).collect();
     let kept = |rel: &Path| {
-        updating
-            && (KEPT_ON_UPDATE.iter().any(|k| rel.starts_with(k))
-                || changed.contains_key(&key(rel)))
+        updating && (kept_on_update(rel) || changed_names.contains(&same_name(&key(rel))))
     };
 
     let mut files: BTreeMap<String, String> = changed.clone();
@@ -784,8 +886,9 @@ pub(crate) async fn install_files(
     // What the player had switched off stays off in its new version (the old switched-off copy goes below).
     for path in &disabled {
         let old_project = previous.and_then(|o| o.projects.get(path));
-        let new_path = if files.contains_key(path) {
-            Some(path.clone())
+        let listed = files.keys().find(|k| same_name(k) == same_name(path));
+        let new_path = if let Some(listed) = listed {
+            Some(listed.clone())
         } else {
             old_project.and_then(|p| {
                 projects
@@ -826,9 +929,7 @@ fn write_overrides(
     let mut zip = zip::ZipArchive::new(file).map_err(|e| zip_err(zip_path, e))?;
     let mut out = BTreeMap::new();
     for o in overrides {
-        if (updating && KEPT_ON_UPDATE.iter().any(|k| o.rel.starts_with(k)))
-            || skip.contains(&o.rel)
-        {
+        if (updating && kept_on_update(&o.rel)) || skip.contains(&o.rel) {
             continue;
         }
         let (dir, name) = folder(game, &o.rel, true)?;
@@ -846,21 +947,26 @@ fn write_overrides(
         };
         // The shader loaders' settings hold the player's shader choice: an update writes one only where the game has
         // none yet (a pack version that newly ships it), never over the player's.
-        if updating
-            && crate::packopts::SHADER_CONFIGS
-                .iter()
-                .any(|k| o.rel == Path::new(k))
-            && dir.open_read(name).is_ok()
-        {
+        if updating && shader_config(&o.rel) && dir.open_read(name).is_ok() {
             continue;
         }
         let mut f = zip.by_index(o.entry).map_err(|e| zip_err(zip_path, e))?;
-        if o.rel == Path::new("options.txt")
+        if o.rel.as_os_str().eq_ignore_ascii_case("options.txt")
             && let Ok(mut old_f) = dir.open_read(name)
         {
-            // Merged (small: an options file is read up to 1 MiB).
+            // Merged in memory: an options file is small.
+            if o.size > OPTIONS_MAX {
+                return Err(Error::BadData(format!(
+                    "modpack: options.txt of {} bytes",
+                    o.size
+                )));
+            }
             let mut bytes = Vec::new();
-            (&mut f).take(1 << 20).read_to_end(&mut bytes).map_err(io)?;
+            read_whole(&mut f, o.size, |b| {
+                bytes.extend_from_slice(b);
+                Ok(())
+            })
+            .map_err(|e| entry_err(zip_path, &o.rel, &to, e))?;
             let mut old = Vec::new();
             old_f.read_to_end(&mut old).map_err(io)?;
             let merged = merge_options(&old, &bytes);
@@ -869,26 +975,18 @@ fn write_overrides(
             continue;
         }
         // Streamed to a temporary file beside it (hashed on the way), then renamed, all inside the folder opened
-        // without following a link: never more than the entry says (a lying size cannot fill the disk), never whole
-        // in memory.
+        // without following a link: never more than the entry says, never whole in memory, and nothing at the name
+        // when the entry is damaged.
         let sha = dir
             .write_with(name, |out_f| {
                 let mut h = Sha512::new();
-                let mut buf = vec![0u8; 64 * 1024];
-                let mut left = o.size;
-                while left > 0 {
-                    let want = buf.len().min(left as usize);
-                    let n = f.read(&mut buf[..want])?;
-                    if n == 0 {
-                        break;
-                    }
-                    h.update(&buf[..n]);
-                    out_f.write_all(&buf[..n])?;
-                    left -= n as u64;
-                }
+                read_whole(&mut f, o.size, |b| {
+                    h.update(b);
+                    out_f.write_all(b)
+                })?;
                 Ok(hex::encode(h.finalize()))
             })
-            .map_err(io)?;
+            .map_err(|e| entry_err(zip_path, &o.rel, &to, e))?;
         out.insert(key(&o.rel), sha);
     }
     Ok(out)
@@ -946,12 +1044,14 @@ fn sha512_of(mut r: impl Read) -> std::io::Result<String> {
 /// After an update: the old version's files the new one does not list, removed where the player left them as the
 /// pack wrote them (same sha512; a disabled copy too). A changed or missing file is left alone.
 fn remove_stale(game: &Path, old: &Installed, now: &BTreeMap<String, String>) {
+    let now: HashSet<String> = now.keys().map(|k| same_name(k)).collect();
     for (path, sha) in &old.files {
-        if now.contains_key(path) {
+        if now.contains(&same_name(path)) {
             continue;
         }
         let Ok(rel) = safe_path(path) else { continue };
-        if KEPT_ON_UPDATE.iter().any(|k| rel.starts_with(k)) {
+        // A shader loader's settings the new version ships too are not listed (they were not written): never stale.
+        if kept_on_update(&rel) || shader_config(&rel) {
             continue;
         }
         for name in [rel.clone(), PathBuf::from(format!("{path}.disabled"))] {
@@ -989,23 +1089,12 @@ pub fn recorded(pack: &Pack, game: &Path) -> Result<BTreeMap<String, String>> {
         let Ok(on_disk) = super::content::sha512_file(&game.join(&o.rel)) else {
             continue;
         };
-        let mut f = zip.by_index(o.entry).map_err(|e| zip_err(&pack.path, e))?;
-        let mut h = Sha512::new();
-        let mut buf = vec![0u8; 64 * 1024];
-        let mut left = o.size;
-        while left > 0 {
-            let want = buf.len().min(left as usize);
-            let n = f.read(&mut buf[..want]).map_err(|source| Error::Io {
-                path: pack.path.clone(),
-                source,
-            })?;
-            if n == 0 {
-                break;
-            }
-            h.update(&buf[..n]);
-            left -= n as u64;
-        }
-        let sha = hex::encode(h.finalize());
+        // A damaged entry is nothing the game can have from the pack: left out.
+        let sha = match override_sha(&mut zip, &pack.path, o) {
+            Ok(sha) => sha,
+            Err(Error::BadData(_)) => continue,
+            Err(e) => return Err(e),
+        };
         if sha == on_disk {
             out.insert(key(&o.rel), sha);
         }

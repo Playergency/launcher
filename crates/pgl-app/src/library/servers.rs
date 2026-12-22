@@ -116,7 +116,7 @@ impl DatServers {
                 &format!("The server list cannot be saved: {e}"),
             ));
         }
-        match pgl_core::write_atomic(&dir.join(FILE), &nbt::write(name, root), 0o644) {
+        match pgl_core::write_players_file(&dir.join(FILE), &nbt::write(name, root)) {
             Ok(()) => Outcome::Done,
             Err(e) => Outcome::Failed(self.say(
                 &format!("Nie da się zapisać listy serwerów: {e}"),
@@ -220,7 +220,7 @@ pub fn seed_default(game_dir: &Path) -> Result<Seeded, String> {
         ]),
     );
     std::fs::create_dir_all(game_dir).map_err(|e| e.to_string())?;
-    pgl_core::write_atomic(&game_dir.join(FILE), &nbt::write(&name, &root), 0o644)
+    pgl_core::write_players_file(&game_dir.join(FILE), &nbt::write(&name, &root))
         .map_err(|e| e.to_string())?;
     mark("added")?;
     Ok(Seeded::Added)
@@ -710,6 +710,40 @@ fn ms(since: Instant) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The player's own servers.dat linked in from elsewhere stays a link: our server and the player's changes go
+    /// into the file it names. A planted link at our own marker is replaced, as ever.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_server_list_stays_a_link() {
+        use std::os::unix::fs::symlink;
+        let d = tempfile::tempdir().unwrap();
+        let game = d.path().join("game");
+        std::fs::create_dir_all(&game).unwrap();
+        let own = d.path().join("servers.dat");
+        seed_default(d.path()).unwrap();
+        let (name, mut root) = read_file(&own).unwrap();
+        if let Tag::Compound(items) = &mut root
+            && let Some((_, Tag::List(_, l))) = items.iter_mut().find(|(k, _)| k == b"servers")
+        {
+            l.clear();
+        }
+        std::fs::write(&own, nbt::write(&name, &root)).unwrap();
+        std::fs::write(d.path().join("other"), "other").unwrap();
+        symlink(&own, game.join(FILE)).unwrap();
+        assert_eq!(seed_default(&game).unwrap(), Seeded::Added);
+        let link = std::fs::symlink_metadata(game.join(FILE)).unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(
+            std::fs::read(&own).unwrap(),
+            std::fs::read(game.join(FILE)).unwrap()
+        );
+        assert_ne!(std::fs::read(&own).unwrap(), nbt::write(&name, &root));
+        std::fs::remove_file(game.join(SEED_MARKER)).unwrap();
+        symlink(d.path().join("other"), game.join(SEED_MARKER)).unwrap();
+        assert_eq!(seed_default(&game).unwrap(), Seeded::Before);
+        assert_eq!(std::fs::read(d.path().join("other")).unwrap(), b"other");
+    }
 
     fn system() -> Arc<dyn Resolve> {
         Arc::new(SystemResolver)

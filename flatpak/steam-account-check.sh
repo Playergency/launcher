@@ -1,7 +1,7 @@
 #!/bin/bash
-# The built Flatpak picks the Steam account signed in last from loginusers.vdf (its read-only grant), proved with a
-# fixture Steam under a fixture HOME: with the grant the entry goes to the MostRecent account only; with the file taken
-# away (--nofilesystem) nothing is written (exit 7). Installs the bundle into the user installation only when no
+# The built Flatpak adds the launcher to every Steam account, proved with a fixture Steam under a fixture HOME: both
+# accounts get the entry, whichever loginusers.vdf says signed in last, and the same with that file taken away
+# (--nofilesystem). Installs the bundle into the user installation only when no
 # com.playergency.Launcher is there, and uninstalls it after; never touches the real Steam. Run where the bundle was
 # built:  flatpak/steam-account-check.sh [BUNDLE]
 set -u
@@ -24,7 +24,8 @@ w2=$(ls "$S"/userdata/*/config/shortcuts.vdf 2>/dev/null | sed "s|$S/||"); echo 
 flatpak --user uninstall -y --noninteractive com.playergency.Launcher >/dev/null 2>&1
 echo "uninstalled: $(flatpak --user list --app --columns=application | grep -cx com.playergency.Launcher) left"
 rm -rf "$FX"
-if [ "$rc1" = 0 ] && [ "$w1" = userdata/22222222/config/shortcuts.vdf ] && [ "$rc2" = 7 ] && [ -z "$w2" ]; then
+both=$'userdata/11111111/config/shortcuts.vdf\nuserdata/22222222/config/shortcuts.vdf'
+if [ "$rc1" = 0 ] && [ "$w1" = "$both" ] && [ "$rc2" = 0 ] && [ "$w2" = "$both" ]; then
   echo "steam-account-check: OK"
 else
   echo "steam-account-check: FAILED"; exit 1

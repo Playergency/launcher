@@ -1070,6 +1070,46 @@ impl RealGames {
         })
     }
 
+    /// A pack's update with its way back: `change` (the pack's files, its record, the game's versions) goes in whole,
+    /// or the content, the pack's record and the game's versions are as they were before it and the error says why.
+    /// Without a way back it does not start.
+    pub(super) fn update_or_undo<T>(
+        &self,
+        instance: &str,
+        t: &Target,
+        old: &Installed,
+        change: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        let before =
+            (instance::load(&self.layout, instance).map_err(|e| e.to_string())).and_then(|cfg| {
+                pgl_core::modrinth::snapshot::before_update(t, "modpack update")
+                    .map(|undo| (cfg, undo))
+                    .map_err(|e| e.to_string())
+            });
+        let (cfg, undo) = before.map_err(|e| {
+            self.say(
+                &format!("Nie udało się zapisać stanu gry sprzed aktualizacji ({e}). Paczka nie została zaktualizowana."),
+                &format!("The game's state from before the update could not be kept ({e}). The pack was not updated."),
+            )
+        })?;
+        let why = match change() {
+            Ok(done) => {
+                undo.done();
+                return Ok(done);
+            }
+            Err(why) => why,
+        };
+        let back = [
+            undo.roll_back(t),
+            old.save(&t.dir),
+            instance::save(&self.layout, &cfg),
+        ];
+        for e in back.into_iter().filter_map(Result::err) {
+            eprintln!("addgame: {instance}: a failed pack update not wholly undone: {e}");
+        }
+        Err(why)
+    }
+
     /// The game's versions as they are, noted in the content snapshot just taken: „Przywróć stan sprzed
     /// aktualizacji” puts them back with the content ([`pgl_core::modrinth::snapshot::keep_game`]).
     pub(super) fn note_versions(&self, instance: &str, t: &Target) {
@@ -1120,6 +1160,44 @@ impl RealGames {
             pgl_core::modrinth::snapshot::drop_previous(&dir);
         }
         Ok(())
+    }
+
+    /// The records of an update whose files are in: the pack's and, last, the game's versions.
+    pub(super) fn save_update(
+        &self,
+        instance: &str,
+        t: &Target,
+        installed: &Installed,
+        to: Option<&str>,
+        follow: Option<&(Loader, String)>,
+    ) -> Result<(), String> {
+        if to.is_some() {
+            // Before the new record is written: the note keeps the old one.
+            self.note_versions(instance, t);
+        }
+        installed.save(&t.dir).map_err(|e| e.to_string())?;
+        match (to, follow) {
+            (Some(to), _) => self.save_move(instance, to, follow),
+            (None, Some((l, v))) => self.save_pack_loader(instance, *l, v),
+            (None, None) => Ok(()),
+        }
+    }
+
+    /// The pad and the records for the Minecraft an updated game is on now, and what the update says.
+    pub(super) fn updated_note(
+        &self,
+        instance: &str,
+        t: &Target,
+        to: Option<&str>,
+        copies: Option<&super::worlds::WorldCopies>,
+    ) -> Result<Option<String>, String> {
+        Ok(match (to, copies) {
+            (Some(to), Some(copies)) => {
+                let t = self.target(instance)?;
+                Some(self.moved_note(to, copies, self.finish(instance, &t)))
+            }
+            _ => self.finish(instance, t),
+        })
     }
 
     /// What a finished move says: the game's new Minecraft and where the worlds' copies are, then `note` (the pad's).
@@ -1243,38 +1321,16 @@ impl RealGames {
                     None => None,
                 };
                 // The content as it was, for „Przywróć stan sprzed aktualizacji” and a failure.
-                let _ = pgl_core::modrinth::snapshot::take(&t, "modpack update");
-                if to.is_some() {
-                    self.note_versions(instance, &t);
-                }
-                let step = |done: usize, total: usize| progress(ModProgress { done, total });
-                let installed =
-                    self.rt
-                        .block_on(mrpack::install(&self.api, &pack, &t, Some(&old), &step));
-                let mut installed = match installed {
-                    Ok(i) => i,
-                    Err(e) => {
-                        let _ = pgl_core::modrinth::snapshot::restore(&t);
-                        return Err(self.bad_pack(&e));
-                    }
-                };
-                installed.project_id = Some(project.clone());
-                installed.version_id = Some(v.id.clone());
-                installed.save(&t.dir).map_err(|e| e.to_string())?;
-                match (&to, &copies) {
-                    (Some(to), Some(copies)) => {
-                        self.save_move(instance, to, follow.as_ref())?;
-                        // The pad and the records for the Minecraft the game is on now.
-                        let t = self.target(instance)?;
-                        Ok(Some(self.moved_note(to, copies, self.finish(instance, &t))))
-                    }
-                    _ => {
-                        if let Some((l, v)) = &follow {
-                            self.save_pack_loader(instance, *l, v)?;
-                        }
-                        Ok(self.finish(instance, &t))
-                    }
-                }
+                self.update_or_undo(instance, &t, &old, || {
+                    let step = |done: usize, total: usize| progress(ModProgress { done, total });
+                    let mut installed = (self.rt)
+                        .block_on(mrpack::install(&self.api, &pack, &t, Some(&old), &step))
+                        .map_err(|e| self.bad_pack(&e))?;
+                    installed.project_id = Some(project.clone());
+                    installed.version_id = Some(v.id.clone());
+                    self.save_update(instance, &t, &installed, to.as_deref(), follow.as_ref())
+                })?;
+                self.updated_note(instance, &t, to.as_deref(), copies.as_ref())
             })();
             self.used(&file, result.is_ok());
             result

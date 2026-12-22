@@ -77,6 +77,8 @@ wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "flatpak", "game_mode"] }
 
 [dev-dependencies]
+# Paused time (the update worker's schedule).
+tokio = { workspace = true, features = ["test-util"] }
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
 # The text shaper the real app uses (already in the tree through gpui-pre-linux): layout tests
 # measure the embedded font with it instead of the test platform's fixed-width stand-in.

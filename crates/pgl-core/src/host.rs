@@ -22,11 +22,18 @@ impl HostInfo {
     /// Reads the real environment, files and `PATH`.
     pub fn detect() -> HostInfo {
         let path = std::env::var_os("PATH");
-        Self::from_sources(
+        let host = Self::from_sources(
             |k| std::env::var(k).ok(),
             |p| std::fs::read_to_string(p).ok(),
             |bin| search_path(path.as_deref(), bin),
-        )
+        );
+        // Windows has no /proc/meminfo: the system says it.
+        #[cfg(windows)]
+        let host = HostInfo {
+            total_ram_mb: winsafe::GlobalMemoryStatusEx().map_or(0, |m| m.ullTotalPhys >> 20),
+            ..host
+        };
+        host
     }
 
     /// Same as `detect` with every source injected (for tests).
@@ -259,6 +266,18 @@ mod tests {
             is_steam_deck: deck,
             total_ram_mb: ram,
         }
+    }
+
+    /// The real machine's RAM on every system we ship for (Windows has no /proc/meminfo).
+    #[test]
+    fn this_machines_ram_is_read() {
+        let h = HostInfo::detect();
+        println!(
+            "RAM: {} MB, heap {}",
+            h.total_ram_mb,
+            h.recommended_heap_mb()
+        );
+        assert!(h.total_ram_mb >= 1024, "{} MB", h.total_ram_mb);
     }
 
     #[test]

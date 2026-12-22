@@ -5,7 +5,7 @@
 <h1 align="center">Playergency Launcher</h1>
 
 <p align="center">
-  <b>Minecraft: Java Edition from the couch: everything on a gamepad, up to four players on one screen.</b><br>
+  <b>A full Minecraft: Java Edition launcher for your PC, and the only one made for the couch: everything on a gamepad, up to four players on one screen.</b><br>
   Steam Deck · SteamOS · Bazzite · Linux · Windows — free and open source
 </p>
 
@@ -20,16 +20,13 @@
 
 > NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
-## Features
+## On the couch, the TV and the Steam Deck
 
 - <img src="docs/img/icons/pad-support.svg" width="20" height="20" alt=""> **Gamepad from menu to last block** – launcher and game, also in Steam Deck Game Mode
 - <img src="docs/img/icons/split.svg" width="20" height="20" alt=""> **Split screen for up to four** – each player with their own account, pad or keyboard and mouse
 - <img src="docs/img/icons/lan.svg" width="20" height="20" alt=""> **LAN games** – play together on your home network
 - <img src="docs/img/icons/vr.svg" width="20" height="20" alt=""> **VR** – our VR pack with Vivecraft (needs SteamVR)
-- **Ready packs** – mods and shaders tuned by us, always on the newest Minecraft
-- **Every Minecraft version, Beta and Alpha included** – Fabric, Quilt, Forge, NeoForge; mods and modpacks from Modrinth
 - **Sign in on your phone** – a code on Microsoft's page, no password on the pad
-- **Server management**, world backups, skins with a 3D preview
 - Xbox, PlayStation and Steam Deck glyphs · gyro aiming · rumble · on-screen keyboard
 - The gamepad also works in mod screens: Sodium, Iris, Xaero's Minimap and World Map
 
@@ -38,6 +35,15 @@
   <img src="docs/img/split-2p.webp" alt="Two players in split screen, each in their own game." width="49%"><br>
   <sub>Real split-screen play.</sub>
 </p>
+
+## On a PC, with mouse and keyboard
+
+- **Every Minecraft version, Beta and Alpha included**
+- **Every loader** – Fabric, Quilt, Forge, NeoForge, Legacy Fabric, Babric, Ornithe
+- **Modpacks** from Modrinth and ATLauncher; MultiMC and Prism import
+- **Mods, shaders and resource packs** per game, from Modrinth
+- **Server management**, worlds, world backups, skins with a 3D preview
+- **Discord status** – what you play, if you want it there
 
 ## Ready packs
 

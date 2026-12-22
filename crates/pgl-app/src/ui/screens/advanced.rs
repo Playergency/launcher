@@ -70,6 +70,7 @@ fn value_text(state: &AppState, tuning: &Tuning, opt: Opt, recommended_heap_mb: 
         Opt::Wrapper if tuning.wrapper.is_empty() => word(Str::Nothing),
         Opt::Wrapper => tuning.wrapper.join(" "),
         Opt::GameLang => i18n::game_lang_value(lang, tuning.game_lang.as_deref()),
+        Opt::GameRes => i18n::game_size_value(lang, tuning.game_size()),
         Opt::MangoHud => word(if tuning.mangohud { Str::On } else { Str::Off }),
         Opt::Java => match &tuning.java_path {
             None => word(Str::JavaAuto),
@@ -91,6 +92,7 @@ fn option_texts(opt: Opt) -> (Str, Str) {
         Opt::Env => (Str::AdvEnv, Str::AdvEnvHelp),
         Opt::Wrapper => (Str::AdvWrapper, Str::AdvWrapperHelp),
         Opt::GameLang => (Str::AdvGameLang, Str::AdvGameLangHelp),
+        Opt::GameRes => (Str::AdvGameRes, Str::AdvGameResHelp),
         // MangoHud's line is its status too; Java's names the path when one is chosen (below).
         Opt::MangoHud => (Str::AdvMangoHud, Str::MangoHudFound),
         Opt::Java => (Str::AdvJavaPath, Str::AdvJavaPathHelp),
@@ -820,6 +822,7 @@ mod tests {
             .into_iter()
             .find(|(n, _)| *n == name)
             .unwrap_or_else(|| panic!("no state named {name}"));
+        settings::showcase_prepare(name, &mut state);
         for msg in steps {
             state.update(msg);
         }
@@ -955,7 +958,8 @@ mod tests {
                 assert_eq!(shown[0].id, ids::ADV_HEAP, "{name}");
                 assert_eq!(shown[1].id, ids::ADV_GAMEMODE, "{name}");
                 assert_eq!(section(&state), None, "{name}");
-                assert_eq!(item_count(&state), ids::TUNING.len(), "{name}");
+                // (All but „Rozdzielczość gry”: the example's screen is a desktop's.)
+                assert_eq!(item_count(&state), ids::TUNING.len() - 1, "{name}");
                 for row in &shown {
                     let said = format!(
                         "{} {}",

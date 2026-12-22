@@ -47,6 +47,8 @@
     <id>gg.playergency.Launcher</id>
   </replaces>
   <url type="homepage">https://playergency.com/launcher</url>
+  <url type="bugtracker">https://github.com/Playergency/launcher/issues</url>
+  <url type="vcs-browser">https://github.com/Playergency/launcher</url>
   <branding>
     <color type="primary" scheme_preference="light">#ef4444</color>
     <color type="primary" scheme_preference="dark">#0d0f19</color>

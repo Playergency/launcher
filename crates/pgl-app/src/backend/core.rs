@@ -739,7 +739,8 @@ impl Worker {
 
     /// Started from the desktop by another copy than the one Steam starts (a new build in
     /// `~/playergency-launcher`): that copy is brought up to date at once, so gaming mode
-    /// never keeps starting an old build until "Dodaj" is pressed again. Under Steam the
+    /// never keeps starting an old build until "Dodaj" is pressed again (the updater's own install is never written
+    /// over: `selfinstall`). Under Steam the
     /// files are not ours to change (Steam runs the installed copy itself).
     fn should_install_self(&self) -> bool {
         self.install_self
@@ -835,6 +836,10 @@ impl Worker {
                 let _files = files.lock().await;
                 job.await
             };
+            // The one word every Play ends with, whatever else it has to say (a panic is `Failed(Origin::Backend)`).
+            if kind == JobKind::Play {
+                worker.emit(BackendEvent::PlayEnded);
+            }
             for event in last {
                 worker.emit(event);
             }
@@ -1580,6 +1585,8 @@ impl Worker {
         if name == DEFAULT_INSTANCE && instance::ensure_default(ctx).await?.is_none() {
             return Err(Error::Config(format!("no instance named {name}")));
         }
+        // A version move that was interrupted and cannot be undone yet: half a game never starts.
+        pgl_core::packmove::recover(&ctx.layout, name)?;
         self.server_precheck(name, how)?;
         // A newer Java runtime, when Mojang has one. A failure here never blocks the game:
         // core keeps the runtime in use, and a missing install is `prepare`'s to make.
@@ -1597,12 +1604,15 @@ impl Worker {
         // A crash file an earlier launcher or session left in the game folder loses its token now.
         self.collect_crashes(name, &[own_dir.as_path()], &[]);
         // A pack's heap floor (Najlepsza grafika: 4 GB on a 16 GB machine) where the player set no heap.
+        let settings = crate::settings::AppSettings::load(&ctx.layout);
         let opts = launch::PlanOpts {
             heap_floor_mb: (instance::load(&ctx.layout, name).ok())
                 .and_then(|c| crate::library::packs::heap_floor_mb(c.pack.as_deref())),
             crash_dir: crash_dir.clone(),
             // The device's „MangoHud” (launcher.toml); core leaves it out where it does not apply.
-            mangohud: crate::settings::AppSettings::load(&ctx.layout).mangohud,
+            mangohud: settings.mangohud,
+            // „Rozdzielczość gry” (launcher.toml, by the game): counts in Steam's gaming mode only.
+            game_height: settings.game_height.get(name).copied(),
             // No gamescope around the game, whatever an older file of the game says (the option left the settings).
             no_gamescope: true,
             ..launch::PlanOpts::default()
@@ -1668,6 +1678,10 @@ impl Worker {
         drop(join);
         forward.abort();
         self.game_stop.end();
+        // The game's own full screen, off for a start drawn smaller than the screen („Rozdzielczość gry”), is on again.
+        if let Err(e) = pgl_core::split::restore_overrides(&game_dir) {
+            self.log.line(&format!("play: options.txt: {e}"));
+        }
         let exited = exited?;
         // Fabric's own refusal, read from the game's log, after its exit.
         let why = match &exited {
@@ -1878,6 +1892,15 @@ impl Worker {
                 .line(&format!("split: player {player:?}: {message}"));
             vec![BackendEvent::SplitFailed { player, message }]
         };
+        if req.players.first().is_some_and(|p| p.guest) {
+            let lang = AppSettings::load(&self.ctx.layout)
+                .with_env_lang(|k| std::env::var(k).ok())
+                .lang;
+            return fail(
+                Some(1),
+                crate::i18n::t(lang, crate::i18n::Str::SplitGuestHost).into(),
+            );
+        }
         // sway and gamescope: the Flatpak's own (/app/bin), the system's (AUR, the installed binary), or a test
         // host's prefix (PGL_SPLIT_TOOLS).
         // The installed binary's own sway (SteamOS and Bazzite have none; their system is read-only).
@@ -2021,6 +2044,13 @@ impl Worker {
             let ready = async {
                 if g == DEFAULT_INSTANCE && instance::ensure_default(ctx).await?.is_none() {
                     return Err(Error::Config(format!("no instance named {g}")));
+                }
+                // As in Play: a version move left half undone never starts ([`HALF_MOVED`]).
+                if let Err(e) = pgl_core::packmove::recover(&ctx.layout, g) {
+                    return Err(match e {
+                        Error::HalfMoved { .. } => Error::Config(HALF_MOVED.into()),
+                        e => e,
+                    });
                 }
                 let inst = launch::ensure_installed(ctx, g, &sessions[first], |p| {
                     self.emit(BackendEvent::Progress(p));
@@ -2186,6 +2216,8 @@ impl Worker {
                 // Split's sandbox binds the launcher's runtimes only, and no overlay over the tiles.
                 mangohud: false,
                 java: None,
+                // The session's output has the size (`SplitRequest::outer`), its tiles follow.
+                game_height: None,
                 no_gamescope: true,
             };
             let mut plan = launch::plan_in(&ctx.layout, &g.inst, &g.cfg, s, &self.host, &opts)?;
@@ -2836,6 +2868,10 @@ fn early_connect_refusal(minecraft: &str) -> String {
     )
 }
 
+/// The split's own words for `Error::HalfMoved` (Play's message is `Str::ErrHalfMoved`).
+const HALF_MOVED: &str = "Przejście tej gry na nowszą wersję zostało przerwane, a inny program blokuje jej folder. Pliki są \
+                          bezpieczne. Zamknij inne programy i spróbuj ponownie.";
+
 /// Why a server cannot be joined from the launcher: its address is not one a game may be started into
 /// (`split::valid_server_address`).
 const SERVER_UNUSABLE: &str = "Tego serwera nie da się otworzyć.";
@@ -2882,11 +2918,14 @@ pub(crate) fn server_join_args(
     Ok(out)
 }
 
+/// The log a game about to start writes: a name no file has. The game's oldest logs go now
+/// ([`pgl_core::runlogs::prune_runs`]).
 pub(crate) fn fresh_game_log(
     layout: &pgl_core::Layout,
     instance: &str,
     now: SystemTime,
 ) -> Result<PathBuf> {
+    pgl_core::runlogs::prune_runs(layout, instance);
     let mut at = now;
     for _ in 0..120 {
         let path = launch::log_path(layout, instance, at)?;

@@ -271,7 +271,7 @@ pub fn apply_user(user_dir: &Path) -> Result<Outcome, String> {
     Ok(Outcome::Written(path))
 }
 
-/// The account folders `accounts` (the account „Dodaj do Steam” wrote our entry to, `loginusers::targets`, and any
+/// The account folders `accounts` (the account „Dodaj do Steam” wrote our entry to, `loginusers::all_accounts`, and any
 /// whose old entry of ours was just renamed – never every account: the others may be other people's), only on a
 /// Steam Deck: the file is the Deck controller's (`controller_neptune`), so a desktop Steam is left alone.
 pub fn apply(accounts: &[PathBuf], steam_deck: bool) -> Vec<Result<Outcome, String>> {

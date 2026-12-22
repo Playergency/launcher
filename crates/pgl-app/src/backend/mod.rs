@@ -37,12 +37,6 @@ pub fn steam_entry_exists(layout: &pgl_core::Layout) -> bool {
     steam::entry_exists(&env, layout)
 }
 
-/// The name Steam shows for the account „Dodaj do Steam” writes to, when this device has several Steam accounts
-/// (`steam::target_name`). Read only; for the screen only, never logged.
-pub fn steam_target_name(layout: &pgl_core::Layout) -> Option<String> {
-    steam::target_name(&steam::SteamEnv::real(layout))
-}
-
 /// What `--add-to-steam` exits with besides 0 (added, or already there, on at least one account) and 1 (failed),
 /// so install.sh can tell the cases apart without reading the lines.
 pub mod add_exit {
@@ -54,8 +48,6 @@ pub mod add_exit {
     pub const FLATPAK_ONLY: u8 = 5;
     /// Started by Steam (gaming mode): its files are not ours to change now.
     pub const NOT_NOW: u8 = 6;
-    /// Several Steam accounts and none known to be the one signed in last: nothing written.
-    pub const ACCOUNT_UNKNOWN: u8 = 7;
 }
 
 /// `playergency-launcher --add-to-steam`: „Dodaj do Steam” on the real machine, without a window and without closing
@@ -154,13 +146,6 @@ pub(crate) fn add_report(outcome: &SteamOutcome) -> (Vec<String>, u8) {
         SteamOutcome::ShutdownTimedOut => (
             vec!["steam: Steam did not close in time; nothing written".into()],
             add_exit::STEAM_RUNNING,
-        ),
-        SteamOutcome::AccountUnknown => (
-            vec![
-                "steam: several Steam accounts and none signed in last: nothing written (sign in to Steam, then add again)"
-                    .into(),
-            ],
-            add_exit::ACCOUNT_UNKNOWN,
         ),
     }
 }
@@ -443,8 +428,12 @@ pub enum BackendEvent {
     /// `LastPlayed`, Zaawansowane's repair, Java update and versions reset are about it. Sent
     /// before those events whenever it may have changed.
     Target(String),
-    /// The state of the Java tile.
+    /// The state of the Java tile. How things stand, never the answer to a Play: a refresh sends it too.
     Home(JavaTile),
+    /// The Play asked for ([`Cmd::Play`] and its LAN, server and split kin) is over, however it ended (the game
+    /// closed, a failure, a refusal, a logout meanwhile that has nothing else to say). Sent for every one of them,
+    /// before its last events, so a new Play sent in answer to those is never taken for this one.
+    PlayEnded,
     /// The stored accounts, the device's primary account first (single play and Home's face
     /// use the first).
     Accounts(Vec<PlayerSummary>),
@@ -873,10 +862,6 @@ pub enum SteamOutcome {
     NoSteam,
     /// Steam did not close in time; nothing was written, and it still runs.
     ShutdownTimedOut,
-    /// Several Steam accounts on this device and none known to be the one signed in last (`loginusers.vdf` has no
-    /// `MostRecent` of a folder here): nothing was written, Steam was left alone. Adding never writes to every
-    /// account, which on a shared PC are other people's; the screen asks to sign in to Steam and check again.
-    AccountUnknown,
 }
 
 /// Where the UI sends its commands.

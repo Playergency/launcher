@@ -23,6 +23,10 @@
 //!   the staged work and this move's copy of the old version: the old pack plays as before.
 //! - **Journal:** `.pgl-pack-move.json` is written before the first change; a launcher killed mid-move finds it at the
 //!   next start ([`recover`], offline and quick): before the commit everything is put back, after it the leftovers go.
+//! - **An undo that cannot finish** (a program holds the game's folder, a disk that became read-only) is
+//!   [`Error::HalfMoved`]: the journal and `.pgl-move/old`, the only copy of the folders renamed aside, stay, nothing
+//!   new starts over them and the game is not played with half its files. Every Play and every start tries again. The
+//!   copy of the old version then stays for good: the player may have played it meanwhile.
 //! - After the switch the old version's restore points (`.pgl-snapshot`, `.pgl-previous`) are removed: they hold the
 //!   old version's jars, which would break the moved game. The copy of the old version is the way back.
 //! - A copy the player changed (note 17's own pack, „(moja)”) remembers the pack it came from in `.pgl-pack-origin.json`
@@ -185,9 +189,12 @@ pub async fn run(
     free: FreeSpace<'_>,
 ) -> Result<Moved> {
     let layout = &ctx.layout;
-    recover(layout, name)?;
-    let cfg = instance::load(layout, name)?;
     let dir = layout.instance(name)?;
+    let Some(_moving) = Moving::begin(&dir) else {
+        return Err(Error::Config(format!("{name} is being moved already")));
+    };
+    recover_left(layout, name)?;
+    let cfg = instance::load(layout, name)?;
     if !newer(&mv.to_minecraft, &cfg.minecraft) {
         return Err(Error::Config(format!(
             "{name}: {} is not newer than {}",
@@ -252,26 +259,75 @@ pub async fn run(
             Ok(moved)
         }
         Err(e) => {
-            undo(layout, &target.game_dir, &dir, &journal);
+            if let Err(half) = undo(layout, &target.game_dir, &dir, &journal) {
+                eprintln!("packmove: {name}: {e}; not undone: {half}");
+                return Err(half);
+            }
             Err(e)
         }
     }
 }
 
+/// The instances a move works on in this process: a running move is not one a killed launcher left.
+static MOVING: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+struct Moving(PathBuf);
+
+impl Moving {
+    /// `None` when `dir` is being moved (or recovered) right now.
+    fn begin(dir: &Path) -> Option<Self> {
+        let mut all = MOVING.lock().unwrap_or_else(|e| e.into_inner());
+        if all.iter().any(|d| d == dir) {
+            return None;
+        }
+        all.push(dir.to_path_buf());
+        Some(Moving(dir.to_path_buf()))
+    }
+}
+
+impl Drop for Moving {
+    fn drop(&mut self) {
+        let mut all = MOVING.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|d| *d != self.0);
+    }
+}
+
 /// A move a killed launcher left (its journal): before the commit (the config still on the old version) everything is
 /// put back and this move's world copies removed; after it the leftovers go. Offline and quick; nothing to do without
-/// a journal. `Some(true)`: a finished move was completed, `Some(false)`: an unfinished one undone.
+/// a journal, or while this process is moving the game. `Some(true)`: a finished move was completed, `Some(false)`: an
+/// unfinished one undone. [`Error::HalfMoved`]: it could not be undone now (module docs); the game must not start.
 pub fn recover(layout: &crate::layout::Layout, name: &str) -> Result<Option<bool>> {
     let dir = layout.instance(name)?;
-    let Some(journal) = std::fs::read(dir.join(JOURNAL))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Journal>(&b).ok())
-    else {
-        // A work folder without a journal is a move that never started changing anything.
-        if dir.join(WORK).exists() && !dir.join(JOURNAL).exists() {
-            let _ = std::fs::remove_dir_all(dir.join(WORK));
+    match Moving::begin(&dir) {
+        Some(_moving) => recover_left(layout, name),
+        None => Ok(None),
+    }
+}
+
+fn recover_left(layout: &crate::layout::Layout, name: &str) -> Result<Option<bool>> {
+    let dir = layout.instance(name)?;
+    let at = dir.join(JOURNAL);
+    let work = dir.join(WORK);
+    let bytes = match std::fs::read(&at) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // A work folder without a journal is a move that never started changing anything.
+            if work.exists() {
+                let _ = std::fs::remove_dir_all(&work);
+            }
+            return Ok(None);
         }
-        return Ok(None);
+        Err(e) => return Err(io(&at)(e)),
+    };
+    let Ok(journal) = serde_json::from_slice::<Journal>(&bytes) else {
+        // Not readable as a journal: with anything moved aside that is the only copy, so nothing is touched.
+        let old = work.join("old");
+        if std::fs::read_dir(&old).is_ok_and(|mut d| d.next().is_some()) {
+            return Err(Error::HalfMoved { kept: old });
+        }
+        let _ = std::fs::remove_dir_all(&work);
+        std::fs::remove_file(&at).map_err(io(&at))?;
+        return Ok(Some(false));
     };
     let cfg = instance::load(layout, name)?;
     let target = Target::for_instance(layout, &cfg)?;
@@ -286,7 +342,7 @@ pub fn recover(layout: &crate::layout::Layout, name: &str) -> Result<Option<bool
         finish(&dir, &moved);
         Ok(Some(true))
     } else {
-        undo(layout, &target.game_dir, &dir, &journal);
+        undo(layout, &target.game_dir, &dir, &journal)?;
         Ok(Some(false))
     }
 }
@@ -313,8 +369,14 @@ fn remove_any(path: &Path) {
 }
 
 /// Before the commit: every live thing renamed aside comes back (the staged one in its place goes), the work folder
-/// and this move's world copies go, the journal last.
-fn undo(layout: &crate::layout::Layout, game_dir: &Path, dir: &Path, journal: &Journal) {
+/// and this move's world copies go, the journal last. [`Error::HalfMoved`] when something does not come back: the
+/// journal and the folder it is in stay, the next start tries again.
+fn undo(
+    layout: &crate::layout::Layout,
+    game_dir: &Path,
+    dir: &Path,
+    journal: &Journal,
+) -> Result<()> {
     let old = dir.join(WORK).join("old");
     for key in FOLDERS
         .iter()
@@ -325,10 +387,23 @@ fn undo(layout: &crate::layout::Layout, game_dir: &Path, dir: &Path, journal: &J
         let live = live_path(game_dir, dir, &key);
         if std::fs::symlink_metadata(&aside).is_ok() {
             remove_any(&live);
+            // The game folder itself may be gone (the player's doing): its content still comes back.
+            if let Some(parent) = live.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
             if let Err(e) = std::fs::rename(&aside, &live) {
                 eprintln!("packmove: {} not put back: {e}", live.display());
-                // Kept where it is: the journal stays, the next start tries again.
-                return;
+                // The copy of the old version is the player's from now on: he may play it until this works.
+                if journal.kept_game.is_some() {
+                    let kept = Journal {
+                        kept_game: None,
+                        ..journal.clone()
+                    };
+                    if let Err(e) = write_json(&dir.join(JOURNAL), &kept) {
+                        eprintln!("packmove: the journal not written: {e}");
+                    }
+                }
+                return Err(Error::HalfMoved { kept: old });
             }
         } else if std::fs::symlink_metadata(old.join(format!("{key}.new"))).is_ok() {
             // It did not exist before the switch: the staged one goes.
@@ -357,7 +432,8 @@ fn undo(layout: &crate::layout::Layout, game_dir: &Path, dir: &Path, journal: &J
             let _ = std::fs::remove_dir_all(kept.join(k));
         }
     }
-    let _ = std::fs::remove_file(dir.join(JOURNAL));
+    let at = dir.join(JOURNAL);
+    std::fs::remove_file(&at).map_err(io(&at))
 }
 
 /// After the commit: the old version's restore points and the work folder go, the note is written, the journal last.

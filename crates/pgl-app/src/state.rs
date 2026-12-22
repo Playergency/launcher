@@ -144,6 +144,8 @@ pub mod ids {
     pub const ADV_GAMEMODE: FocusId = FocusId::new("adv-gamemode");
     /// „MangoHud” (the device's, beside GameMode).
     pub const ADV_MANGOHUD: FocusId = FocusId::new("adv-mangohud");
+    /// „Rozdzielczość gry”, in Steam's gaming mode only.
+    pub const ADV_GAME_RES: FocusId = FocusId::new("adv-game-res");
     /// „Java gry”: „Automatyczna” or a system Java.
     pub const ADV_JAVA_PATH: FocusId = FocusId::new("adv-java-path");
     /// „Dzienniki i awarie”: the game's last logs and crash reports.
@@ -168,8 +170,9 @@ pub mod ids {
 
     /// Every item that tunes the game or changes its install: they live under Zaawansowane
     /// and nowhere else.
-    pub const TUNING: [FocusId; 13] = [
+    pub const TUNING: [FocusId; 14] = [
         ADV_HEAP,
+        ADV_GAME_RES,
         ADV_GAMEMODE,
         ADV_MANGOHUD,
         ADV_GAME_LANG,
@@ -189,6 +192,7 @@ pub mod ids {
         use crate::tuning::Opt;
         Some(match id {
             ADV_HEAP => Opt::Heap,
+            ADV_GAME_RES => Opt::GameRes,
             ADV_GAMEMODE => Opt::GameMode,
             ADV_JVM_ARGS => Opt::JvmArgs,
             ADV_ENV => Opt::Env,
@@ -680,17 +684,6 @@ pub fn steam_tone(outcome: &SteamOutcome) -> ToastKind {
         SteamOutcome::NeedsRestart | SteamOutcome::DesktopOnly => ToastKind::Info,
         SteamOutcome::NoSteam | SteamOutcome::FlatpakOnly { .. } => ToastKind::Warning,
         SteamOutcome::ShutdownTimedOut => ToastKind::Error,
-        SteamOutcome::AccountUnknown => ToastKind::Warning,
-    }
-}
-
-/// A Steam account's name for the screen ([`AppState::steam_target`]): its `Debug` never shows it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct SteamTargetName(pub String);
-
-impl std::fmt::Debug for SteamTargetName {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("SteamTargetName(..)")
     }
 }
 
@@ -721,8 +714,6 @@ pub fn steam_actions(outcome: &SteamOutcome) -> Vec<FocusId> {
         }
         SteamOutcome::NoSteam => vec![ids::STEAM_DONE, ids::STEAM_RETRY],
         SteamOutcome::ShutdownTimedOut => vec![ids::STEAM_DONE, ids::STEAM_RETRY],
-        // Signing in to Steam names the account: then "Sprawdź ponownie".
-        SteamOutcome::AccountUnknown => vec![ids::STEAM_DONE, ids::STEAM_RETRY],
         SteamOutcome::FlatpakOnly { .. }
         | SteamOutcome::DesktopOnly
         | SteamOutcome::NeedsRestart => vec![ids::STEAM_DONE],
@@ -737,7 +728,6 @@ struct RealStart {
     steam_start: SteamStart,
     steam_setup_done: bool,
     steam_added: bool,
-    steam_target: Option<SteamTargetName>,
 }
 
 /// What "try again" on a failure message does.
@@ -1147,10 +1137,6 @@ pub struct AppState {
     steam_added: bool,
     /// How the launcher was started (set by the app before the first event).
     pub steam_start: SteamStart,
-    /// The name Steam shows for the account „Dodaj do Steam” writes to, only when this device has several Steam
-    /// accounts (`backend::steam_target_name`; set by the app while the offer is open). The offer and the Steam screen
-    /// name it. For the screen only: never logged, never saved, hidden from `Debug`.
-    pub steam_target: Option<SteamTargetName>,
     /// The first `Home` was seen: what a start does about Steam by itself was done.
     steam_greeted: bool,
     /// The first start's setup while it is unfinished (`AppSettings::first_start`); `None` once finished and for
@@ -1272,7 +1258,6 @@ impl AppState {
             banner: None,
             fixed_player: false,
             vr_possible: false,
-            steam_target: None,
             profile_wide: true,
             notes_step: 0,
             notes_top: false,
@@ -1393,6 +1378,7 @@ impl AppState {
         state.library.set_vr_support(settings.vr);
         state.library.vr_pack_waits = settings.vr && settings.vr_pack_waits;
         state.library.split_side_by_side = settings.split_side_by_side;
+        state.library.game_height = settings.game_height.clone();
         state.focus = FocusStack::new(state.layer_for(screen));
         state
     }
@@ -1425,7 +1411,26 @@ impl AppState {
             vr: self.library.vr_support,
             vr_pack_waits: self.library.vr_pack_waits,
             discord: self.discord,
+            game_height: self.library.game_height.clone(),
         }
+    }
+
+    /// The screen's size in device pixels ([`AppState::outer_px`], told by the shell at every frame); in Steam's gaming
+    /// mode „Rozdzielczość gry” offers its sizes for it.
+    pub fn set_screen_px(&mut self, px: (u32, u32)) {
+        self.outer_px = px;
+        self.library.game_screen = self.gaming_mode.then_some(px);
+        if let Some(tuning) = &mut self.tuning {
+            tuning.game_screen = self.library.game_screen;
+        }
+    }
+
+    /// The size of a split session's output: the screen's, in Steam's gaming mode player 1's game's own size
+    /// („Rozdzielczość gry”). A ready pack still to install goes by the game it becomes.
+    pub fn split_outer(&self, setup: &crate::split_setup::Setup) -> (u32, u32) {
+        let host = setup.pack_of(0);
+        let host = (host.strip_prefix(crate::split_setup::INSTALL_PREFIX)).unwrap_or(host);
+        self.library.game_size(host).unwrap_or(self.outer_px)
     }
 
     /// The name Home's tile puts in front of the versions: the instance's, when it is not the
@@ -1647,16 +1652,11 @@ impl AppState {
                 steam_start: self.steam_start,
                 steam_setup_done: self.steam_setup_done,
                 steam_added: self.steam_added,
-                steam_target: self.steam_target.take(),
             });
             self.gaming_mode = false;
             self.steam_start = SteamStart::Desktop;
             self.steam_setup_done = !first_start;
             self.steam_added = !first_start;
-            // The offer names no account: „Dodaj do Steam” writes to every one.
-            self.steam_target = scenario
-                .steam_target()
-                .map(|n| SteamTargetName(n.to_string()));
         }
     }
 
@@ -1667,7 +1667,6 @@ impl AppState {
             self.steam_start = real.steam_start;
             self.steam_setup_done = real.steam_setup_done;
             self.steam_added = real.steam_added;
-            self.steam_target = real.steam_target;
         }
     }
 
@@ -1821,6 +1820,13 @@ impl AppState {
             // The instance's settings are not known: nothing to edit.
             return Some(self.why_no_settings());
         };
+        // The oldest games open a fixed window whatever they are told; the row says where the size still counts.
+        if opt == crate::tuning::Opt::GameRes
+            && let Some((config, _, _)) = &self.instance
+            && !pgl_core::gameres::takes_size(&config.minecraft)
+        {
+            return Some(Str::AdvGameResOld);
+        }
         // Steam's gaming mode has its own performance overlay (MangoHud itself): the row says where it is.
         if opt == crate::tuning::Opt::MangoHud && (self.gaming_mode || host.gaming_mode) {
             return Some(Str::MangoHudInGamingMode);
@@ -1850,6 +1856,7 @@ impl AppState {
                 && matches!(
                     *id,
                     ids::ADV_GAMEMODE
+                        | ids::ADV_GAME_RES
                         | ids::ADV_MANGOHUD
                         | ids::ADV_JAVA_PATH
                         | ids::ADV_JVM_ARGS
@@ -1859,6 +1866,8 @@ impl AppState {
                 ))
                 && !(lacks.java_update && *id == ids::ADV_JAVA)
                 && !(lacks.version_reset && *id == ids::ADV_VERSION)
+                // Only where it works: Steam's gaming mode, on a screen with something smaller to offer.
+                && (*id != ids::ADV_GAME_RES || self.library.offers_game_size())
         };
         match (&self.instance, self.no_settings) {
             (Some(_), _) => ids::TUNING.into_iter().filter(shown).collect(),
@@ -2917,6 +2926,7 @@ impl AppState {
         }
         // No file chooser opens in gaming mode: Dodaj grę lists the instances found there.
         self.library.gaming = self.gaming_mode;
+        self.set_screen_px(self.outer_px);
         // Live data may have changed what the screen offers; the focus stays where it is.
         let before = self.focus.root().current();
         let rows = self.rows_for(self.screen());
@@ -3227,6 +3237,10 @@ impl AppState {
                         if page == Page::Skins && id.name == library::ids::tab(0).name {
                             self.focus_root_on(library::ids::tab(self.library.tab_index(page)));
                         }
+                        // The game's size: single play reads it from launcher.toml at its next start.
+                        if id == library::ids::SPLIT_RES {
+                            return vec![Cmd::SaveSettings(self.settings())];
+                        }
                         return Vec::new();
                     }
                     // On a tuning row Left and Right change its value; the focus stays.
@@ -3485,6 +3499,14 @@ impl AppState {
             self.mangohud = draft.mangohud;
             cmds.push(Cmd::SaveSettings(self.settings()));
         }
+        // So does the game's size, by the game.
+        if let Some((config, _, _)) = &self.instance
+            && self.library.game_height.get(&config.name).copied() != draft.game_height
+        {
+            let game = config.name.clone();
+            self.library.set_game_height(&game, draft.game_height);
+            cmds.push(Cmd::SaveSettings(self.settings()));
+        }
         if let Some((config, _, _)) = &mut self.instance {
             let changed = draft.apply(config);
             if changed != *config {
@@ -3520,6 +3542,8 @@ impl AppState {
         {
             let mut draft = Tuning::of(config);
             draft.mangohud = self.mangohud;
+            draft.game_height = self.library.game_height.get(&config.name).copied();
+            draft.game_screen = self.library.game_screen;
             draft.java_choices = self.java_choices();
             self.tuning = Some(draft);
         }
@@ -5186,13 +5210,15 @@ impl AppState {
                 self.resting = Some(tile.clone());
                 self.java = Some(tile);
                 self.java_progress = None;
-                self.starting = false;
+                // `starting` stays: a refresh (a favourite saved, a game list read) is no answer to a Play on its way;
+                // the Play says itself that it is over (`PlayEnded`).
                 // A start by Steam refreshes its pictures at once; a desktop start's offer is never made after a
                 // first start's setup (its Steam step was the offer, `setup_ran`).
                 if !std::mem::replace(&mut self.steam_greeted, true) {
                     cmds.extend(self.greet_steam());
                 }
             }
+            BackendEvent::PlayEnded => self.starting = false,
             BackendEvent::Accounts(accounts) => {
                 // The capes are the primary's: another primary (or none) forgets them until its own arrive.
                 let primary = |a: &[PlayerSummary]| a.first().map(|p| p.uuid.clone());
@@ -5211,6 +5237,7 @@ impl AppState {
                         accounts: &self.accounts,
                         worlds: &worlds,
                         packs: &packs,
+                        lang: self.lang,
                     });
                     self.split_setup = Some(setup);
                 }
@@ -5262,14 +5289,14 @@ impl AppState {
                     self.accounts.push(player.clone());
                 }
                 if let Some(setup) = &mut self.split_setup {
-                    setup.login_done(&player.uuid);
+                    setup.login_done(&player.uuid, self.lang);
                 }
             }
             BackendEvent::GuestDone(guest) => {
                 // A card's „Zaloguj się jednorazowo”: the guest is that card's, and nowhere in the accounts.
                 self.login = LoginView::Idle;
                 if let Some(setup) = &mut self.split_setup {
-                    setup.guest_done(guest);
+                    setup.guest_done(guest, self.lang);
                 }
             }
             BackendEvent::LoginDone(player) if self.signs_in_on_setup() => {
@@ -5882,6 +5909,7 @@ impl AppState {
                     self.pads.remove(i);
                 }
             }
+            PadEvent::Drives(node, here) => return self.split_device(&node, here),
             // The keyboard closed before its input arrived: nothing to type into.
             PadEvent::Osk(_) => {}
             PadEvent::Unavailable(why) => self.pad_error = Some(why),
@@ -6098,6 +6126,7 @@ impl AppState {
             accounts: &self.accounts,
             worlds: &worlds,
             packs: &packs,
+            lang: self.lang,
         };
         let table =
             pgl_core::split::overrides(pgl_core::split::Device::of(&self.machine), setup.slots)
@@ -6125,6 +6154,7 @@ impl AppState {
             accounts: &self.accounts,
             worlds: &[],
             packs: &packs,
+            lang: self.lang,
         });
         // „Nowy świat”: the pad mod in player 1's game opens the create-world screen, so only a
         // game with our mod (a game not listed yet is not refused, as the pack rule).
@@ -6179,8 +6209,79 @@ impl AppState {
         out
     }
 
+    /// A device of the split setup's cards went or is back ([`PadEvent::Drives`]), whatever screen is shown.
+    fn split_device(&mut self, node: &str, here: bool) -> Vec<Cmd> {
+        self.split_cards(|setup, choices| setup.device(node, here, choices))
+    }
+
+    /// Runs `change`, which may take cards away, on the split setup and does what follows from it.
+    fn split_cards(
+        &mut self,
+        change: impl FnOnce(
+            &mut crate::split_setup::Setup,
+            &crate::split_setup::Choices,
+        ) -> Vec<crate::split_setup::Action>,
+    ) -> Vec<Cmd> {
+        use crate::split_setup::Action;
+        let Some(mut setup) = self.split_setup.take() else {
+            return Vec::new();
+        };
+        let worlds = self.split_worlds_of(&setup);
+        let packs = self.split_packs();
+        let actions = change(
+            &mut setup,
+            &crate::split_setup::Choices {
+                accounts: &self.accounts,
+                worlds: &worlds,
+                packs: &packs,
+                lang: self.lang,
+            },
+        );
+        let mut cmds = Vec::new();
+        for a in actions {
+            match a {
+                Action::CancelLogin => {
+                    self.login = LoginView::Idle;
+                    cmds.push(Cmd::CancelLogin);
+                }
+                Action::HostPack(id) => {
+                    self.split_follow_pack(&id);
+                    self.split_follow_host(&setup);
+                }
+                _ => {}
+            }
+        }
+        self.split_setup = Some(setup);
+        cmds
+    }
+
+    /// The Library follows player 1's game: its worlds and servers are player 1's list. A ready pack not installed
+    /// yet has no game to follow (no worlds; its servers come with the install).
+    fn split_follow_pack(&mut self, id: &str) {
+        if !id.starts_with(crate::split_setup::INSTALL_PREFIX) {
+            self.library.split_host(id);
+        }
+    }
+
+    /// Player 1 as an account that is not the device's primary: its own worlds in player 1's game are read.
+    fn split_follow_host(&mut self, setup: &crate::split_setup::Setup) {
+        let host = setup.cards.first().and_then(|c| c.pick.clone());
+        let primary = self.accounts.first().map(|a| a.uuid.clone());
+        if let Some(host) = host.filter(|h| Some(h) != primary.as_ref()) {
+            let game = setup.host_pack.clone();
+            self.library.split_player_worlds(&game, &host);
+        }
+    }
+
     /// A press on the setup by `who`: a pad's own card (joining with A), or the keyboard's.
     fn split_press(&mut self, who: crate::split_setup::Who, nav: NavInput) -> Vec<Cmd> {
+        // The cards of pads that went while a start that failed was under way.
+        let mut cmds = self.split_cards(|setup, choices| setup.drop_gone(choices));
+        cmds.extend(self.split_press_card(who, nav));
+        cmds
+    }
+
+    fn split_press_card(&mut self, who: crate::split_setup::Who, nav: NavInput) -> Vec<Cmd> {
         use crate::split_setup::{Action, Choices, Who};
         let Some(mut setup) = self.split_setup.take() else {
             return Vec::new();
@@ -6217,6 +6318,7 @@ impl AppState {
             accounts: &self.accounts,
             worlds: &worlds,
             packs: &packs,
+            lang: self.lang,
         };
         let action = setup.press(who, nav, port, hint.as_deref(), &choices);
         let cmds = match action {
@@ -6234,14 +6336,10 @@ impl AppState {
                 vec![Cmd::CancelLogin]
             }
             Action::HostPack(id) => {
-                // The Library follows player 1's game: its worlds and servers are player 1's list. A ready pack not
-                // installed yet has no game to follow (no worlds; its servers come with the install).
-                if !id.starts_with(crate::split_setup::INSTALL_PREFIX) {
-                    self.library.split_host(&id);
-                }
+                self.split_follow_pack(&id);
                 Vec::new()
             }
-            Action::Start => match setup.request(self.outer_px) {
+            Action::Start => match setup.request(self.split_outer(&setup)) {
                 // A ready pack still to install: installed first, its cards show the progress.
                 Some(req)
                     if (req.players.iter())
@@ -6279,13 +6377,7 @@ impl AppState {
                 };
             }
         };
-        // Player 1 as an account that is not the device's primary: its own worlds in player 1's game are read.
-        let host = setup.cards.first().and_then(|c| c.pick.clone());
-        let primary = self.accounts.first().map(|a| a.uuid.clone());
-        if let Some(host) = host.filter(|h| Some(h) != primary.as_ref()) {
-            let game = setup.host_pack.clone();
-            self.library.split_player_worlds(&game, &host);
-        }
+        self.split_follow_host(&setup);
         self.split_setup = Some(setup);
         cmds
     }
@@ -6567,6 +6659,176 @@ mod tests {
             )));
             assert!(s.split_setup.is_none());
         }
+    }
+
+    /// The split setup open with 3 slots and pads on `event1`, `event2`… joined (no sysfs: event nodes as they are).
+    #[cfg(unix)]
+    fn joined(pads: u8) -> AppState {
+        let mut s = state();
+        s.sys_input = "/nonexistent-sysfs".into();
+        s.update(Msg::Backend(BackendEvent::Accounts(vec![
+            steve(),
+            PlayerSummary {
+                name: "Alex".into(),
+                uuid: "2".into(),
+                needs_sign_in: false,
+            },
+            PlayerSummary {
+                name: "Kai".into(),
+                uuid: "3".into(),
+                needs_sign_in: false,
+            },
+        ])));
+        s.home_tab = HomeTab::Split;
+        s.library.players = pads;
+        s.apply(library::Effect::SplitNext);
+        for n in 1..=pads {
+            s.update(pad_of(n, NavInput::Accept));
+        }
+        assert_eq!(cards(&s).len(), usize::from(pads));
+        s
+    }
+
+    #[cfg(unix)]
+    fn pad_of(n: u8, nav: NavInput) -> Msg {
+        Msg::Pad(PadEvent::NavOf(format!("/dev/input/event{n}"), nav))
+    }
+
+    #[cfg(unix)]
+    fn drives(n: u8, here: bool) -> Msg {
+        Msg::Pad(PadEvent::Drives(format!("/dev/input/event{n}"), here))
+    }
+
+    #[cfg(unix)]
+    fn cards(s: &AppState) -> &[crate::split_setup::Card] {
+        &s.split_setup.as_ref().unwrap().cards
+    }
+
+    /// A pad that went leaves its slot free, player 1's too: the next player hosts and the others go on.
+    #[cfg(unix)]
+    #[test]
+    fn a_pad_that_goes_gives_its_card_back() {
+        use crate::split_setup::{Phase, Who};
+        let node = |n: u8| Who::Pad(format!("/dev/input/event{n}"));
+        let mut s = joined(3);
+        s.update(pad_of(2, NavInput::Accept));
+        s.update(drives(3, false));
+        assert_eq!(cards(&s).len(), 2);
+        // A device without a card changes nothing.
+        s.update(drives(9, false));
+        assert_eq!(cards(&s).len(), 2);
+        s.update(drives(1, false));
+        assert_eq!(cards(&s).len(), 1);
+        assert_eq!(cards(&s)[0].who, node(2), "the next player hosts");
+        assert_eq!(cards(&s)[0].pick.as_deref(), Some("2"));
+        // The new player 1's pad reaches his world list: his card is player 1's now.
+        s.update(pad_of(2, NavInput::Move(crate::input::Dir::Down)));
+        s.update(pad_of(2, NavInput::Accept));
+        assert!(matches!(cards(&s)[0].phase, Phase::World { .. }));
+        // The slots are free for others.
+        s.update(pad_of(5, NavInput::Accept));
+        assert_eq!(cards(&s)[1].who, node(5));
+    }
+
+    /// A pad that slept and is back needs one A: its account and game are still picked.
+    #[cfg(unix)]
+    #[test]
+    fn a_pad_that_comes_back_keeps_its_sign_in() {
+        let mut s = joined(2);
+        s.update(pad_of(1, NavInput::Accept));
+        s.update(Msg::Backend(BackendEvent::Accounts(s.accounts.clone())));
+        // Player 2 as a guest: a sign-in no list could give back.
+        for _ in 0..4 {
+            s.update(pad_of(2, NavInput::Move(crate::input::Dir::Down)));
+        }
+        let cmds = s.update(pad_of(2, NavInput::Accept));
+        assert!(matches!(cmds[..], [Cmd::StartGuestLogin]), "{cmds:?}");
+        s.update(Msg::Backend(BackendEvent::GuestDone(PlayerSummary {
+            name: "Gosia".into(),
+            uuid: "g".into(),
+            needs_sign_in: false,
+        })));
+        assert!(s.split_setup.as_ref().unwrap().ready());
+        s.update(drives(2, false));
+        assert_eq!(cards(&s).len(), 1);
+        s.update(drives(2, true));
+        s.update(pad_of(2, NavInput::Accept));
+        assert_eq!(cards(&s)[1].pick.as_deref(), Some("g"));
+        assert!(s.split_setup.as_ref().unwrap().ready());
+        // Player 1 slept: the guest cannot host, player 1 comes back with his account.
+        s.update(drives(1, false));
+        assert_eq!(cards(&s)[0].pick, None, "a guest is no player 1");
+        s.update(pad_of(1, NavInput::Accept));
+        assert_eq!(cards(&s)[1].pick.as_deref(), Some("1"));
+        // The guest makes room and joins behind: no new code.
+        s.update(pad_of(2, NavInput::Back));
+        assert_eq!(cards(&s)[0].pick.as_deref(), Some("1"));
+        s.update(pad_of(2, NavInput::Accept));
+        assert_eq!(cards(&s)[1].pick.as_deref(), Some("g"));
+        // Another player took the account meanwhile: it is his.
+        let mut s = joined(3);
+        s.update(pad_of(1, NavInput::Accept));
+        s.update(pad_of(2, NavInput::Accept));
+        s.update(drives(2, false));
+        s.update(pad_of(3, NavInput::Move(crate::input::Dir::Up)));
+        s.update(pad_of(3, NavInput::Accept));
+        assert_eq!(cards(&s)[1].pick.as_deref(), Some("2"));
+        s.update(pad_of(2, NavInput::Accept));
+        assert_eq!(cards(&s)[2].pick, None);
+    }
+
+    /// A pad that goes while its card waits for a code: the code is cancelled and another card can ask for one.
+    #[cfg(unix)]
+    #[test]
+    fn a_pad_that_goes_during_its_sign_in_cancels_the_code() {
+        let mut s = joined(2);
+        for _ in 0..3 {
+            s.update(pad_of(2, NavInput::Move(crate::input::Dir::Down)));
+        }
+        s.update(pad_of(2, NavInput::Move(crate::input::Dir::Up)));
+        let cmds = s.update(pad_of(2, NavInput::Accept));
+        assert!(matches!(cmds[..], [Cmd::StartLogin]), "{cmds:?}");
+        let cmds = s.update(drives(2, false));
+        assert!(matches!(cmds[..], [Cmd::CancelLogin]), "{cmds:?}");
+        assert_eq!(s.login, LoginView::Idle);
+        assert_eq!(cards(&s).len(), 1);
+    }
+
+    /// Nothing moves while the session starts; a pad still gone when the start failed leaves with the next press,
+    /// one that is back stays. The failed start's words stand on the right cards.
+    #[cfg(unix)]
+    #[test]
+    fn a_pad_that_goes_during_the_start_leaves_after_it_failed() {
+        let fail = |n| {
+            Msg::Backend(BackendEvent::SplitFailed {
+                player: Some(n),
+                message: format!("nie {n}"),
+            })
+        };
+        let start = || {
+            let mut s = joined(3);
+            for n in 1..=3 {
+                s.update(pad_of(n, NavInput::Accept));
+            }
+            s.update(pad_of(1, NavInput::Menu));
+            assert!(s.split_running);
+            s.update(drives(1, false));
+            assert_eq!(cards(&s).len(), 3, "the start goes on");
+            s
+        };
+        let mut s = start();
+        s.update(fail(2));
+        s.update(fail(3));
+        assert_eq!(cards(&s)[1].error.as_deref(), Some("nie 2"));
+        assert_eq!(cards(&s)[2].error.as_deref(), Some("nie 3"));
+        s.update(pad_of(2, NavInput::Move(crate::input::Dir::Down)));
+        assert_eq!(cards(&s).len(), 2);
+        assert_eq!(cards(&s)[0].pick.as_deref(), Some("2"));
+        let mut s = start();
+        s.update(drives(1, true));
+        s.update(fail(2));
+        s.update(pad_of(2, NavInput::Move(crate::input::Dir::Down)));
+        assert_eq!(cards(&s).len(), 3);
     }
 
     // Linux's pads (sysfs, /dev/input nodes); the Windows join screen has its own test.
@@ -11062,7 +11324,19 @@ mod tests {
             (BackendEvent::Progress(p), Hero::Installing(p)),
             (BackendEvent::JavaProgress(p), Hero::UpdatingJava(p)),
             (BackendEvent::GameStarted, Hero::Launching),
-            (BackendEvent::Home(ready()), Hero::Play),
+            (BackendEvent::PlayEnded, Hero::Play),
+            (BackendEvent::PlayBlocked(vec![]), Hero::Play),
+            (BackendEvent::JavaRefused, Hero::Play),
+            (BackendEvent::OfflineNotInstalled, Hero::Play),
+            (
+                BackendEvent::ModsBlocked {
+                    instance: "main".into(),
+                    findings: vec![],
+                },
+                Hero::Play,
+            ),
+            (BackendEvent::Failed(Origin::Backend, NETWORK), Hero::Play),
+            (BackendEvent::LoginFailed(NETWORK), Hero::Play),
             (BackendEvent::Ignored(JobKind::Play), Hero::Play),
             (BackendEvent::Failed(Origin::Play, NETWORK), Hero::Play),
             (BackendEvent::Accounts(vec![]), Hero::SignIn),
@@ -11073,9 +11347,10 @@ mod tests {
             s.update(Msg::Backend(answer.clone()));
             assert_eq!(s.hero(), hero, "{answer:?}");
         }
-        // What is not an answer to the Play leaves it starting: a save that failed, a
+        // What is not an answer to the Play leaves it starting: a refresh, a save that failed, a
         // job of another kind that was refused.
         for unrelated in [
+            BackendEvent::Home(ready()),
             BackendEvent::Failed(Origin::SaveSettings, NETWORK),
             BackendEvent::Failed(Origin::SaveInstance, NETWORK),
             BackendEvent::Ignored(JobKind::Repair),
@@ -11399,6 +11674,13 @@ mod tests {
         s
     }
 
+    /// Zaawansowane's rows on a desktop: all but „Rozdzielczość gry”, gaming mode's own.
+    fn desktop_tuning() -> Vec<FocusId> {
+        (ids::TUNING.into_iter())
+            .filter(|id| *id != ids::ADV_GAME_RES)
+            .collect()
+    }
+
     fn focus(s: &mut AppState, id: FocusId) {
         // The mouse moves onto the item (a resting pointer's hover does not count after a key, audit item 4).
         s.update(Msg::PointerMoved);
@@ -11424,8 +11706,8 @@ mod tests {
             if screen == Screen::Advanced {
                 // Every option has its row there, each a row of its own, then the way back;
                 // the rows that only show a value are drawn but not focused.
-                assert_eq!(s.advanced_rows(), ids::TUNING);
-                let focusable: Vec<FocusId> = (ids::TUNING.into_iter())
+                assert_eq!(s.advanced_rows(), desktop_tuning());
+                let focusable: Vec<FocusId> = (desktop_tuning().into_iter())
                     .filter(|id| !s.read_only(*id))
                     .collect();
                 assert_eq!(tuning, focusable);
@@ -11626,7 +11908,10 @@ mod tests {
         // A is promised only where it does something: on a row that is not at its default (the device's
         // MangoHud is at its default here).
         for id in ids::TUNING {
-            if ids::option(id).is_some_and(|o| !o.is_typed()) && id != ids::ADV_MANGOHUD {
+            // (Nor „Rozdzielczość gry”, gaming mode's own row.)
+            if ids::option(id).is_some_and(|o| !o.is_typed())
+                && ![ids::ADV_MANGOHUD, ids::ADV_GAME_RES].contains(&id)
+            {
                 assert!(s.accepts(id), "{id:?}");
                 assert_eq!(s.accept_label(id), Str::RestoreDefault);
             }
@@ -11727,6 +12012,91 @@ mod tests {
         s.update(ACCEPT);
         s.update(Msg::LogsListed(vec![entry(LogKind::Latest, "latest.log")]));
         assert_eq!(s.rows_for(Screen::Advanced), [vec![ids::BACK]]);
+    }
+
+    /// „Rozdzielczość gry”: a row of Steam's gaming mode only, stepped by the pad, saved by the game into launcher.toml
+    /// (its instance.toml untouched) when the screen is left, and what a split session of that game gets.
+    #[test]
+    fn the_games_size_is_offered_in_gaming_mode_and_saved_by_the_game() {
+        let mut s = advanced(main_config(), desktop());
+        assert!(!s.advanced_rows().contains(&ids::ADV_GAME_RES), "desktop");
+        s.update(BACK);
+        s.gaming_mode = true;
+        s.set_screen_px((3840, 2160));
+        let open = |s: &mut AppState| {
+            s.update(Msg::Pointer {
+                id: ids::OPEN_ADVANCED,
+                click: true,
+            });
+            assert_eq!(s.screen(), Screen::Advanced);
+            assert_eq!(s.advanced_rows()[1], ids::ADV_GAME_RES, "under the memory");
+            focus(s, ids::ADV_GAME_RES);
+        };
+        open(&mut s);
+        assert!(s.steps(ids::ADV_GAME_RES) && !s.accepts(ids::ADV_GAME_RES));
+        s.update(LEFT);
+        s.update(LEFT);
+        assert_eq!(s.tuning.as_ref().unwrap().game_size(), Some((2560, 1440)));
+        let cmds = s.update(BACK);
+        let [Cmd::SaveSettings(set)] = cmds.as_slice() else {
+            panic!("{cmds:?}");
+        };
+        assert_eq!(
+            set.game_height,
+            [(main_config().name, 1440)].into(),
+            "and no SaveInstance"
+        );
+        assert_eq!(s.settings().game_height, set.game_height);
+        // The Deck in the hands: its own size, nothing to restore, the TV's choice kept.
+        s.set_screen_px((1280, 800));
+        open(&mut s);
+        assert_eq!(s.tuning.as_ref().unwrap().game_size(), None);
+        assert!(!s.accepts(ids::ADV_GAME_RES));
+        assert_eq!(s.update(BACK), []);
+        // Back on the TV while the row is open: A puts the screen's own size back.
+        s.set_screen_px((3840, 2160));
+        open(&mut s);
+        assert!(s.accepts(ids::ADV_GAME_RES));
+        s.update(ACCEPT);
+        assert!(
+            matches!(&s.update(BACK)[..], [Cmd::SaveSettings(set)] if set.game_height.is_empty())
+        );
+        // A game from before 1.6 opens a fixed window: the row says so and cannot be changed.
+        let mut old = main_config();
+        old.minecraft = "b1.7.3".into();
+        s.update(instance(old, desktop()));
+        open(&mut s);
+        assert_eq!(
+            s.why_unavailable(ids::ADV_GAME_RES),
+            Some(Str::AdvGameResOld)
+        );
+        s.update(LEFT);
+        assert_eq!(s.tuning.as_ref().unwrap().game_height, None);
+    }
+
+    /// A split session's output is the size of player 1's game, also of a ready pack still to install; the screen's
+    /// on a desktop and without a choice.
+    #[test]
+    fn a_split_session_has_the_size_of_player_ones_game() {
+        use crate::split_setup::{INSTALL_PREFIX, Setup};
+        let set = AppSettings {
+            game_height: [("grafika".to_string(), 1440), ("main".to_string(), 1080)].into(),
+            ..AppSettings::default()
+        };
+        let mut s = AppState::new(&set);
+        s.gaming_mode = true;
+        s.set_screen_px((3840, 2160));
+        let setup = |host: &str| Setup::new(2, pgl_core::split::Layout::TopBottom, true, host);
+        assert_eq!(s.split_outer(&setup("grafika")), (2560, 1440));
+        assert_eq!(s.split_outer(&setup("main")), (1920, 1080));
+        assert_eq!(s.split_outer(&setup("lekka")), (3840, 2160));
+        let install = format!("{INSTALL_PREFIX}grafika");
+        assert_eq!(s.split_outer(&setup(&install)), (2560, 1440));
+        s.set_screen_px((1280, 800));
+        assert_eq!(s.split_outer(&setup("grafika")), (1280, 800));
+        s.gaming_mode = false;
+        s.set_screen_px((3840, 2160));
+        assert_eq!(s.split_outer(&setup("grafika")), (3840, 2160));
     }
 
     /// The device's MangoHud is saved to launcher.toml, never into the game's settings; Zaawansowane asks for the
@@ -11888,7 +12258,7 @@ mod tests {
         };
         let mut s = advanced(odd.clone(), desktop());
         assert_eq!(s.tuning, Some(Tuning::of(&odd)));
-        let focusable: Vec<FocusId> = (ids::TUNING.into_iter())
+        let focusable: Vec<FocusId> = (desktop_tuning().into_iter())
             .filter(|id| !s.read_only(*id))
             .collect();
         for id in focusable {
@@ -12058,7 +12428,7 @@ mod tests {
         for host in [desktop(), gaming, missing] {
             let mut s = advanced(stored.clone(), host);
             assert_eq!(s.screen_rows_folded(), None);
-            assert_eq!(s.advanced_rows(), ids::TUNING);
+            assert_eq!(s.advanced_rows(), desktop_tuning());
             assert!(
                 (ids::TUNING.iter()).all(|id| !id.name.contains("gamescope")),
                 "{:?}",
@@ -14344,6 +14714,38 @@ mod tests {
                 library::Request::Act(library::Act::SyncPack { instance, .. }) if instance == "plynne")),
             "{requests:?}"
         );
+    }
+
+    /// A refresh of Home (a new favourite saved, a list read again) is no answer to the Play on its way: Graj from
+    /// Moje gry on a ready pack's game that is not the set one still starts it once its sync answers.
+    #[test]
+    fn a_refresh_during_a_play_does_not_drop_it() {
+        let mut s = with_tile(ready());
+        let mut list = library::fake::instances();
+        list.push(library::Instance {
+            id: "shadery".into(),
+            pack: Some("shadery".into()),
+            ..list[0].clone()
+        });
+        s.update(Msg::Library(library::Event::Instances(Ok(list))));
+        assert_eq!(s.apply(library::Effect::Play("shadery".into())), []);
+        assert!(s.starting);
+        let act = match s.take_library_requests().remove(0) {
+            library::Request::Act(a) => a,
+            r => panic!("{r:?}"),
+        };
+        s.library_write_started();
+        // The backend's answer to the saved favourite: the tile's new game, and how it stands.
+        s.update(Msg::Backend(BackendEvent::Target("shadery".into())));
+        s.update(Msg::Backend(BackendEvent::Accounts(vec![steve()])));
+        s.update(Msg::Backend(BackendEvent::Home(ready())));
+        assert!(s.starting, "the Play still waits for its sync");
+        assert_eq!(s.hero(), Hero::Starting);
+        let cmds = s.update(Msg::Library(library::Event::Answer(
+            act,
+            library::Outcome::Done,
+        )));
+        assert!(cmds.contains(&Cmd::play("shadery")), "{cmds:?}");
     }
 
     /// Ready packs update by themselves before Play: Graj on a pack's game sends no Play until

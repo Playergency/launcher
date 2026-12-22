@@ -8,7 +8,7 @@
 //! folders have `-` in them); „Przywróć” unpacks one under a hidden name in `saves/` (every entry under the one top
 //! folder, no link, no path out of it) and renames it to a free name (`<world> (2)`): never over a world.
 //! Delete: only a real folder directly in `saves/` (never a link, never a path from outside).
-//! Open folder: `xdg-open`, offered only where it can open one ([`can_open_folders`]).
+//! Open folder: `pgl_core::os::open`, offered only where it can open one ([`can_open_folders`]).
 //! Copy or move to another instance: the world's folder copied file by file (links inside it are
 //! not followed) under a hidden name in the target's `saves/`, then renamed to a free name; a move
 //! removes the original only after the copy is complete.
@@ -166,12 +166,10 @@ impl SavesFolder {
     }
 }
 
-/// Whether a folder can be opened for the player here: a desktop with `xdg-open` on the PATH,
-/// not Steam's gaming mode (nothing there shows a file manager).
+/// Whether a folder can be opened for the player here: a system that has the means
+/// ([`pgl_core::os::open`]), not Steam's gaming mode (nothing there shows a file manager).
 pub fn can_open_folders(gaming_mode: bool) -> bool {
-    !gaming_mode
-        && std::env::var_os("PATH")
-            .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join("xdg-open").is_file()))
+    !gaming_mode && pgl_core::os::open::available()
 }
 
 /// What `level.dat` says about a world.
@@ -763,11 +761,8 @@ impl WorldStore for SavesFolder {
         if let Err(e) = std::fs::create_dir_all(&dir) {
             return Outcome::Failed(e.to_string());
         }
-        match std::process::Command::new("xdg-open").arg(&dir).spawn() {
-            Ok(mut child) => {
-                std::thread::spawn(move || child.wait());
-                Outcome::Done
-            }
+        match pgl_core::os::open::folder(&dir) {
+            Ok(()) => Outcome::Done,
             Err(e) => Outcome::Failed(self.say(
                 format!("Nie da się otworzyć folderu: {e}"),
                 format!("The folder cannot be opened: {e}"),
@@ -931,18 +926,8 @@ impl WorldStore for SavesFolder {
             Ok(d) => d,
             Err(why) => return Outcome::Failed(why),
         };
-        match std::process::Command::new("xdg-open")
-            .arg(&dir)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        {
-            // Reaped off the caller's thread: xdg-open returns at once, the file manager stays.
-            Ok(mut child) => {
-                std::thread::spawn(move || child.wait());
-                Outcome::Done
-            }
+        match pgl_core::os::open::folder(&dir) {
+            Ok(()) => Outcome::Done,
             Err(e) => Outcome::Failed(self.say(
                 format!("Nie da się otworzyć folderu: {e}"),
                 format!("The folder cannot be opened: {e}"),
@@ -1482,23 +1467,11 @@ pub fn write_level(dir: &Path, level: &Level, hardcore_new_place: bool) -> std::
     Ok(())
 }
 
-/// Folder `dir` in the file manager (`xdg-open`, reaped off the caller's thread); `dir` must be a folder.
+/// Folder `dir` in the file manager; `dir` must be a folder.
 pub fn open_dir(dir: &Path) -> Outcome {
-    if !dir.is_dir() {
-        return Outcome::Failed(format!("{}: not a folder", dir.display()));
-    }
-    match std::process::Command::new("xdg-open")
-        .arg(dir)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-    {
-        Ok(mut child) => {
-            std::thread::spawn(move || child.wait());
-            Outcome::Done
-        }
-        Err(e) => Outcome::Failed(format!("xdg-open: {e}")),
+    match pgl_core::os::open::folder(dir) {
+        Ok(()) => Outcome::Done,
+        Err(e) => Outcome::Failed(e.to_string()),
     }
 }
 
@@ -2278,6 +2251,9 @@ mod tests {
     fn folders_only_where_they_open() {
         let dir = tempfile::tempdir().unwrap();
         assert!(!can_open_folders(true), "never in gaming mode");
+        // Windows: Explorer is always there, no `xdg-open` on the PATH.
+        #[cfg(windows)]
+        assert!(can_open_folders(false));
         let no = SavesFolder::new(dir.path(), Arc::new(LangCell::new(Lang::En)), false);
         assert!(matches!(no.open_folder("default", "x"), Outcome::Failed(_)));
         assert!(matches!(no.open_game("default"), Outcome::Failed(_)));

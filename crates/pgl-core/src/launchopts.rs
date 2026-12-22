@@ -102,7 +102,7 @@ const XX_DUMPS: [&str; 9] = [
 ];
 
 /// Property names (lower case, a prefix where it ends in `.`) the launcher sets or guards.
-const RESERVED_PROPS: [&str; 11] = [
+const RESERVED_PROPS: [&str; 10] = [
     "user.home",
     "java.class.path",
     "java.library.path",
@@ -112,9 +112,16 @@ const RESERVED_PROPS: [&str; 11] = [
     "fabric.addmods",
     "loader.addmods",
     "javax.net.ssl.",
-    "jdk.attach",
-    "log4j.configurationfile",
+    "jdk.attach.",
 ];
+
+/// Whether `name` (lower case) names log4j's configuration file, which decides what is written where: log4j reads the
+/// property under every one of its prefixes and spellings (`log4j2.configurationFile`, `log4j.configuration-file`,
+/// `org.apache.logging.log4j.configurationFile`).
+fn is_log4j_config(name: &str) -> bool {
+    let plain: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
+    plain.contains("log4j") && plain.ends_with("configurationfile")
+}
 
 /// Variables the player cannot set: JVM options past the rules above, preloads, the launcher's own.
 const RESERVED_ENV: [&str; 8] = [
@@ -226,7 +233,11 @@ pub fn check_jvm_arg(arg: &str) -> Result<(), Why> {
             true => name.starts_with(r),
             false => name == **r,
         });
-        return match reserved || name.contains("token") || name.contains("session") {
+        return match reserved
+            || is_log4j_config(&name)
+            || name.contains("token")
+            || name.contains("session")
+        {
             true => Err(Why::Reserved),
             false => Ok(()),
         };
@@ -384,6 +395,7 @@ mod tests {
             "-Xmn512M",
             "-Dsodium.checks.issue2561=false",
             "-Dfile.encoding=UTF-8",
+            "-Dlog4j2.formatMsgNoLookups=true",
             "-Dfabric.debug.disableClassPathIsolation",
             "-ea",
             "--add-opens=java.base/java.lang=ALL-UNNAMED",
@@ -436,6 +448,16 @@ mod tests {
             ("-Dloader.addMods=/tmp/mods", Why::Reserved),
             ("-Djavax.net.ssl.trustStore=/tmp/ts", Why::Reserved),
             ("-DaccessToken=x", Why::Reserved),
+            ("-Djdk.attach.allowAttachSelf", Why::Reserved),
+            ("-Djdk.attach.allowAttachSelf=true", Why::Reserved),
+            ("-Dlog4j.configurationFile=/tmp/l.xml", Why::Reserved),
+            ("-Dlog4j2.configurationFile=/tmp/l.xml", Why::Reserved),
+            ("-Dlog4j2.configuration-file=/tmp/l.xml", Why::Reserved),
+            ("-Dlog4jConfigurationFile=/tmp/l.xml", Why::Reserved),
+            (
+                "-Dorg.apache.logging.log4j.configurationFile=/tmp/l.xml",
+                Why::Reserved,
+            ),
             ("-Dx=${auth_access_token}", Why::Expansion),
             ("--accessToken", Why::NotAnOption),
             ("net.minecraft.client.main.Main", Why::NotAnOption),

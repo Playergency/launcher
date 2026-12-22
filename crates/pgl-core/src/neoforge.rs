@@ -339,7 +339,7 @@ pub struct Installer {
     pub embedded: HashMap<String, Vec<u8>>,
 }
 
-fn read_entry(
+pub(crate) fn read_entry(
     z: &mut zip::ZipArchive<fs::File>,
     name: &str,
     max: u64,

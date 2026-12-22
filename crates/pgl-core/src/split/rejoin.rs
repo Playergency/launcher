@@ -225,6 +225,9 @@ pub struct PickSpec {
     /// before that kept the old size on its second use (the content centred past the tile's bottom edge).
     #[serde(default)]
     pub tile: Option<(u32, u32)>,
+    /// The launcher's language code (`pl`, `en`; [`super::seats::KeyLayout::lang`]); empty (an older file): Polish.
+    #[serde(default)]
+    pub lang: String,
 }
 
 /// What the player chose on the pick screen.

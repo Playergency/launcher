@@ -18,7 +18,7 @@ use crate::input::pad;
 use crate::settings::AppSettings;
 use crate::shell::{self, Shell, ShellInit};
 use crate::signals::{self, Shutdown};
-use crate::state::{AppState, Banner, Screen, SteamStart, SteamTargetName};
+use crate::state::{AppState, Banner, Screen, SteamStart};
 use crate::{Launch, NeedsLock, theme};
 
 /// A desktop window's first size, in logical px: the 80×45 grid at a rem of 16.
@@ -443,10 +443,6 @@ fn open(
     {
         state.steam_entry_found();
         crate::diag::launcher_log_line(layout, "steam: our entry is there already, no Steam offer");
-    }
-    // The account the offer and the Steam screen name (several accounts here; read only, never logged).
-    if !launch.demo && launch.scenario.is_none() && state.steam_start == SteamStart::Desktop {
-        state.steam_target = crate::backend::steam_target_name(layout).map(SteamTargetName);
     }
     // VR can run here (SteamVR's OpenVR runtime, as the Library's VR pack needs): looked for only for a first start,
     // whose VR step shows only with it.

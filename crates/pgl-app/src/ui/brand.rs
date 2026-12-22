@@ -64,22 +64,31 @@ pub fn castle_scale(rem_device_px: f32) -> u32 {
     ((room / CASTLE_SIZE.1 as f32) as u32).clamp(1, CASTLE_MAX_SCALE)
 }
 
-/// The castle as it was last asked for: every screen of one launcher wants the same one.
-static CASTLE_MADE: Mutex<Option<(u32, Arc<RenderImage>)>> = Mutex::new(None);
+/// How many sizes of the castle are kept: every screen of one launcher wants the same one. The layout tests open
+/// hundreds of windows at two sizes in turn; there every size is kept, or most of their time goes into enlarging.
+const CASTLES_KEPT: usize = if cfg!(test) {
+    CASTLE_MAX_SCALE as usize
+} else {
+    1
+};
+
+/// The castle as it was last asked for, the newest last.
+static CASTLES_MADE: Mutex<Vec<(u32, Arc<RenderImage>)>> = Mutex::new(Vec::new());
 
 /// The castle enlarged `scale` times, every pixel of the picture a `scale`×`scale` square: to
 /// be drawn at exactly its own size in device pixels. `None` when the picture cannot be read
 /// (the tests make sure it can).
 pub fn castle(scale: u32) -> Option<Arc<RenderImage>> {
     let scale = scale.clamp(1, CASTLE_MAX_SCALE);
-    let mut made = CASTLE_MADE.lock().ok()?;
-    if let Some((was, image)) = made.as_ref()
-        && *was == scale
-    {
+    let mut made = CASTLES_MADE.lock().ok()?;
+    if let Some((_, image)) = made.iter().find(|(was, _)| *was == scale) {
         return Some(image.clone());
     }
     let image = Arc::new(enlarged(CASTLE.as_ref()?, scale)?);
-    *made = Some((scale, image.clone()));
+    if made.len() >= CASTLES_KEPT {
+        made.remove(0);
+    }
+    made.push((scale, image.clone()));
     Some(image)
 }
 

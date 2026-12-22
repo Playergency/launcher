@@ -202,6 +202,14 @@ impl KeyLayout {
             KeyLayout::Us
         }
     }
+
+    /// The language code it was made for ([`Self::for_lang`]).
+    pub fn lang(self) -> &'static str {
+        match self {
+            KeyLayout::Pl => "pl",
+            KeyLayout::Us => "en",
+        }
+    }
 }
 
 /// Right Alt's X keycode (evdev 100): AltGr (`ISO_Level3_Shift` on Mod5) in Polish, `Alt_R` (Mod1) in English.
@@ -406,10 +414,7 @@ pub fn seat_name(n: u8) -> String {
 /// The commands that make every keyboard-and-mouse player's seat and switch sway's own X11 devices off (they carry
 /// every device of the outer X server, merged: with them on, a key would reach a game twice).
 pub fn setup_commands(players: &[u8], tiles: &[Tile]) -> Vec<String> {
-    let mut out = vec![
-        "input \"0:0:x11-keyboard\" events disabled".to_string(),
-        "input \"0:0:x11-pointer\" events disabled".to_string(),
-    ];
+    let mut out = merged_input(false).to_vec();
     for &n in players {
         out.push(format!("seat {} fallback false", seat_name(n)));
         if let Some(t) = tiles.iter().find(|t| t.player == n) {
@@ -419,6 +424,50 @@ pub fn setup_commands(players: &[u8], tiles: &[Tile]) -> Vec<String> {
         }
     }
     out
+}
+
+/// What tells one keyboard or mouse from another whatever number its node got: a replugged device comes back as
+/// another `event<N>`, and its old number may be someone else's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DevId {
+    name: String,
+    phys: String,
+    uniq: String,
+}
+
+/// The identity of `node` (`/dev/input/event<N>`) from `sys_input` (`/sys/class/input`).
+pub fn dev_id(sys_input: &Path, node: &Path) -> Option<DevId> {
+    let dev = sys_input.join(node.file_name()?).join("device");
+    let read = |f: &str| {
+        std::fs::read_to_string(dev.join(f))
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
+    let id = DevId {
+        name: read("name"),
+        phys: read("phys"),
+        uniq: read("uniq"),
+    };
+    (!id.name.is_empty()).then_some(id)
+}
+
+/// The node `id` has now, when exactly one device is it.
+pub fn node_of(sys_input: &Path, id: &DevId) -> Option<PathBuf> {
+    let mut same = std::fs::read_dir(sys_input)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("event"))
+        .map(|e| Path::new("/dev/input").join(e.file_name()))
+        .filter(|n| dev_id(sys_input, n).as_ref() == Some(id));
+    let node = same.next()?;
+    same.next().is_none().then_some(node)
+}
+
+/// The commands that switch sway's own X11 keyboard and pointer (every device of the outer X server, merged) on or off.
+pub fn merged_input(on: bool) -> [String; 2] {
+    let state = if on { "enabled" } else { "disabled" };
+    ["keyboard", "pointer"].map(|k| format!("input \"0:0:x11-{k}\" events {state}"))
 }
 
 /// The file in a player's runtime folder where his X server's display number is ([`super::x11::serve`] writes it).
@@ -448,6 +497,36 @@ mod tests {
         if js {
             std::fs::create_dir_all(d.join("js0")).unwrap();
         }
+    }
+
+    /// Two keyboards on one hub, unplugged and back with each other's numbers: each is found by what it is.
+    #[cfg(unix)]
+    #[test]
+    fn a_replugged_device_is_found_by_what_it_is_not_by_its_number() {
+        let sys = tempfile::tempdir().unwrap();
+        let s = sys.path();
+        let node = |n: u8| PathBuf::from(format!("/dev/input/event{n}"));
+        let set = |n: u8, name: &str, phys: &str| {
+            let d = s.join(format!("event{n}/device"));
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("name"), format!("{name}\n")).unwrap();
+            std::fs::write(d.join("phys"), format!("{phys}\n")).unwrap();
+            std::fs::write(d.join("uniq"), "\n").unwrap();
+        };
+        set(3, "Keychron", "usb-1/input0");
+        set(4, "Keychron", "usb-2/input0");
+        let (a, b) = (dev_id(s, &node(3)).unwrap(), dev_id(s, &node(4)).unwrap());
+        assert_ne!(a, b);
+        assert_eq!(node_of(s, &a), Some(node(3)));
+        set(3, "Keychron", "usb-2/input0");
+        assert_eq!(node_of(s, &a), None, "gone: never the other player's");
+        set(4, "Keychron", "usb-1/input0");
+        assert_eq!(node_of(s, &a), Some(node(4)));
+        assert_eq!(node_of(s, &b), Some(node(3)));
+        // Two that cannot be told apart: neither.
+        set(9, "Keychron", "usb-1/input0");
+        assert_eq!(node_of(s, &a), None);
+        assert_eq!(dev_id(s, &node(77)), None);
     }
 
     #[test]

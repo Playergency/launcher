@@ -765,18 +765,24 @@ const SODIUM_FILE: &str = "config/sodium-options.json";
 const SODIUM_KEY: &str = "performance.chunk_builder_threads";
 
 /// Writes the session's overrides into `game_dir`, first recording what they replace in [`RESTORE_FILE`] (kept
-/// when one is already there: an earlier session that never restored, whose record holds the player's values).
+/// when one is already there: an earlier session that never restored, whose record holds the player's values). A file
+/// that is there and cannot be read is an error before anything is written, never an empty file (`optfile`).
 pub fn apply_overrides(game_dir: &Path, o: &Overrides, player: u8) -> std::io::Result<()> {
     let restore_path = game_dir.join(RESTORE_FILE);
-    let earlier: Option<Restore> = std::fs::read(&restore_path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok());
+    let earlier: Option<Restore> = match std::fs::read(&restore_path) {
+        Ok(b) => serde_json::from_slice(&b).ok(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
     let mut record: Restore = Restore::new();
     let mut texts: std::collections::BTreeMap<&str, String> = Default::default();
     for (file, sep, key, value) in edits(o, player) {
-        let text = texts
-            .entry(file)
-            .or_insert_with(|| std::fs::read_to_string(game_dir.join(file)).unwrap_or_default());
+        let text = match texts.entry(file) {
+            std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::btree_map::Entry::Vacant(e) => {
+                e.insert(crate::optfile::read(&game_dir.join(file))?.unwrap_or_default())
+            }
+        };
         let (new, old) = set_kv(text, sep, key, Some(&value));
         *text = new;
         record
@@ -808,12 +814,7 @@ pub fn apply_overrides(game_dir: &Path, o: &Overrides, player: u8) -> std::io::R
     )
     .map_err(std::io::Error::other)?;
     for (file, text) in texts {
-        let path = game_dir.join(file);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        crate::fsutil::write_atomic(&path, text.as_bytes(), 0o644)
-            .map_err(std::io::Error::other)?;
+        crate::optfile::write(&game_dir.join(file), &text)?;
     }
     if let Some(text) = sodium_new {
         crate::fsutil::write_atomic(&sodium, text.as_bytes(), 0o644)
@@ -822,8 +823,44 @@ pub fn apply_overrides(game_dir: &Path, o: &Overrides, player: u8) -> std::io::R
     Ok(())
 }
 
-/// Puts back what [`apply_overrides`] replaced and removes the record; nothing to do without one. Run when a
-/// session ends and before every single-play start (a session that never ended).
+/// Turns the game's own full screen off for one start and records it as [`apply_overrides`] does (a game drawn smaller
+/// than the screen, [`crate::gameres`]); nothing is written when it is not on. True: it was on. A record still there (its
+/// restore failed) keeps the player's values it holds.
+pub fn override_fullscreen(game_dir: &Path) -> std::io::Result<bool> {
+    let options = game_dir.join("options.txt");
+    let Some(text) = crate::optfile::read(&options)? else {
+        return Ok(false);
+    };
+    let (new, old) = set_kv(&text, ':', "fullscreen", Some("false"));
+    if old.as_deref().map(str::trim) != Some("true") {
+        return Ok(false);
+    }
+    let restore_path = game_dir.join(RESTORE_FILE);
+    let mut record: Restore = match std::fs::read(&restore_path) {
+        Ok(b) => serde_json::from_slice(&b).unwrap_or_default(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Restore::new(),
+        Err(e) => return Err(e),
+    };
+    record
+        .entry("options.txt".to_string())
+        .or_default()
+        .entry("fullscreen".to_string())
+        .or_insert(old);
+    crate::fsutil::write_atomic(
+        &restore_path,
+        serde_json::to_string_pretty(&record)
+            .unwrap_or_default()
+            .as_bytes(),
+        0o600,
+    )
+    .map_err(std::io::Error::other)?;
+    crate::optfile::write(&options, &new)?;
+    Ok(true)
+}
+
+/// Puts back what [`apply_overrides`] or [`override_fullscreen`] replaced and removes the record; nothing to do without
+/// one. Run when a session ends and before every single-play start (a session that never ended). A file that cannot be
+/// read or written keeps the record for the next try.
 pub fn restore_overrides(game_dir: &Path) -> std::io::Result<bool> {
     let path = game_dir.join(RESTORE_FILE);
     let Ok(bytes) = std::fs::read(&path) else {
@@ -835,10 +872,10 @@ pub fn restore_overrides(game_dir: &Path) -> std::io::Result<bool> {
             continue;
         }
         let target = game_dir.join(file);
-        let Ok(mut text) = std::fs::read_to_string(&target) else {
-            continue;
-        };
         if file == SODIUM_FILE {
+            let Ok(text) = std::fs::read_to_string(&target) else {
+                continue;
+            };
             let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&text) else {
                 continue;
             };
@@ -855,8 +892,10 @@ pub fn restore_overrides(game_dir: &Path) -> std::io::Result<bool> {
                     }
                 }
             }
-            text = serde_json::to_string_pretty(&v).unwrap_or(text);
-        } else {
+            let text = serde_json::to_string_pretty(&v).unwrap_or(text);
+            crate::fsutil::write_atomic(&target, text.as_bytes(), 0o644)
+                .map_err(std::io::Error::other)?;
+        } else if let Some(mut text) = crate::optfile::read(&target)? {
             let sep = if file.ends_with(".properties") {
                 '='
             } else {
@@ -865,9 +904,8 @@ pub fn restore_overrides(game_dir: &Path) -> std::io::Result<bool> {
             for (key, old) in keys {
                 text = set_kv(&text, sep, key, old.as_deref()).0;
             }
+            crate::optfile::write(&target, &text)?;
         }
-        crate::fsutil::write_atomic(&target, text.as_bytes(), 0o644)
-            .map_err(std::io::Error::other)?;
     }
     std::fs::remove_file(&path)?;
     Ok(true)
@@ -1245,7 +1283,8 @@ pub struct AgentPlan {
     pub env: Vec<(String, String)>,
     pub env_remove: Vec<String>,
     pub slots: Vec<AgentSlot>,
-    /// Each own-keyboard player's X server layout ([`seats::KeyLayout`]: the launcher's language).
+    /// The launcher's language as each own-keyboard player's X server layout ([`seats::KeyLayout`]); the agent and the
+    /// pick screen speak it too ([`seats::KeyLayout::lang`]).
     #[serde(default)]
     pub keys: seats::KeyLayout,
     /// The share root ([`SessionDir::share`]): the agent relays each player's own files to the others.

@@ -471,7 +471,7 @@ pub fn adapt_legacy(child: &mut VersionJson, base: &VersionJson) {
         .retain(|l| !base.libraries.iter().any(|b| b.name == l.name));
 }
 
-fn read_entry(
+pub(crate) fn read_entry(
     z: &mut zip::ZipArchive<fs::File>,
     name: &str,
     max: u64,

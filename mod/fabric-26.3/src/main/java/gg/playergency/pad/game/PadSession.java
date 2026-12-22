@@ -195,9 +195,9 @@ public final class PadSession {
 	/** The left stick as movement keys on a multiplayer world ({@link #tickInput}). */
 	private final DigitalMove digital = new DigitalMove();
 	/**
-	 * Windows: no evdev, no hot-plug thread. Pads come from the launcher's pad bridge when the game was started by
+	 * Windows: no evdev. Pads come from the launcher's pad bridge when the game was started by
 	 * the launcher (every pad, rumble and gyro included, {@link #bridge}), else from the game's own
-	 * SDL3 where it has one ({@link SdlPad}); both bound on the render thread.
+	 * SDL3 where it has one ({@link SdlPad}): the bridge asked on the hot-plug thread, the game's SDL on the render thread.
 	 */
 	static final boolean WINDOWS = System.getProperty("os.name", "").startsWith("Windows");
 	/**
@@ -232,8 +232,8 @@ public final class PadSession {
 	private gg.playergency.pad.core.rumble.RumbleSink rumbler;
 	private final gg.playergency.pad.core.rumble.Rumble rumbleRule = new gg.playergency.pad.core.rumble.Rumble();
 	private boolean rumbleLogged;
-	/** The player's health at the last frame (damage rumble), NaN when unknown. */
-	private float lastHealth = Float.NaN;
+	/** The player's health from frame to frame (damage rumble). */
+	private final gg.playergency.pad.core.rumble.HealthDrop health = new gg.playergency.pad.core.rumble.HealthDrop();
 	/** The bound pad went away and none is bound since (the split module's lost-pad line). */
 	private boolean padLost;
 	/** The split-screen module, or null outside a split session ({@link Split}). */
@@ -263,12 +263,12 @@ public final class PadSession {
 		controls = new ControlsOverlay(mc, log);
 		config.setListener(this::applySettings);
 		applySettings();
-		watcher = new Thread(this::watch, "Playergency Pad hot-plug");
+		watcher = new Thread(bridge != null ? this::watchBridge : this::watch, "Playergency Pad hot-plug");
 		watcher.setDaemon(true);
 		if (PAD_OFF) {
 			// The launcher's pad support is off, the jar is here for LAN play: no pad is ever bound.
 			log.info(Doctor.PREFIX + gg.playergency.pad.core.pad.PadOff.LOG_LINE);
-		} else if (!WINDOWS) {
+		} else if (!WINDOWS || bridge != null) {
 			watcher.start();
 		}
 		// Made on the first frame, so on the render thread.
@@ -364,9 +364,8 @@ public final class PadSession {
 		if (d != null) {
 			glyphFamily = GlyphFamily.decide(d, System.getenv("SteamDeck"), boundBoard, boundInfo, glyphOverride).family;
 		}
-		if (s.get(PadSettings.Choice.USE) != PadSettings.Mode.TOGGLE && useToggled) {
-			mc.options.keyUse.setDown(false);
-			useToggled = false;
+		if (s.get(PadSettings.Choice.USE) != PadSettings.Mode.TOGGLE) {
+			endToggledUse();
 		}
 	}
 
@@ -486,7 +485,25 @@ public final class PadSession {
 	}
 
 	/**
-	 * Windows: binds a pad from SDL's list (render thread, at most once a second): the pin ({@code -Dplayergency.pad},
+	 * Windows under the launcher: asks its pad bridge for a pad once a second while one is wanted, on the hot-plug thread.
+	 * The bridge is a socket with 2 s timeouts: on the render thread a launcher that hangs would stop the game with it.
+	 */
+	private void watchBridge() {
+		while (true) {
+			if (wanted && offered.get() == null) {
+				scanSdl(System.nanoTime());
+			}
+			try {
+				Thread.sleep(LIST_EVERY_MS);
+			} catch (InterruptedException e) {
+				return;
+			}
+		}
+	}
+
+	/**
+	 * Windows: binds a pad from SDL's list (the hot-plug thread with the launcher's bridge, else the render thread, which
+	 * the game's own SDL needs; at most once a second): the pin ({@code -Dplayergency.pad},
 	 * SDL's path such as {@code XInput#1}, or {@code phys:<serial>}), else the first pad SDL lists. Each distinct
 	 * outcome is logged once.
 	 */
@@ -732,7 +749,7 @@ public final class PadSession {
 
 	/** Once per rendered frame, before {@code GameRenderer.update}: input up to now, the camera, the actions. */
 	public void frame() {
-		if (WINDOWS && !PAD_OFF && pad == null && wanted && offered.get() == null) {
+		if (WINDOWS && bridge == null && !PAD_OFF && pad == null && wanted && offered.get() == null) {
 			scanSdl(System.nanoTime());
 		}
 		if (pad == null) {
@@ -826,7 +843,7 @@ public final class PadSession {
 			lastPlayer = player;
 			resetLatches();
 			chat.clear();
-			lastHealth = Float.NaN;
+			health.reset();
 			if (entered) {
 				// The join line starts on the first frame the HUD draws with a pad bound (playHintsHud), not while the world
 				// still loads.
@@ -835,11 +852,10 @@ public final class PadSession {
 		}
 		if (player != null) {
 			// Damage rumble: the health this frame against the last one's (any cause, screen open or not).
-			float h = player.getHealth();
-			if (!Float.isNaN(lastHealth) && h < lastHealth - 0.01f) {
-				rumble(gg.playergency.pad.core.rumble.Rumble.Event.DAMAGE, lastHealth - h);
+			float drop = health.take(System.nanoTime(), player.getHealth(), player.hurtTime > 0);
+			if (drop > 0) {
+				rumble(gg.playergency.pad.core.rumble.Rumble.Event.DAMAGE, drop);
 			}
-			lastHealth = h;
 		}
 		Screen screen = Compat.screen(mc);
 		if (screen == null && player != null) {
@@ -880,7 +896,17 @@ public final class PadSession {
 				|| Math.hypot(p.rx, p.ry) > StickConfig.DEFAULT_INNER || p.lt > ACTIVE || p.rt > ACTIVE);
 	}
 
+	/** Use on toggle that is on stops, in the game too. */
+	private void endToggledUse() {
+		if (useToggled) {
+			mc.options.keyUse.setDown(false);
+			useToggled = false;
+		}
+	}
+
+	/** The toggles end: the pad went, or the player is a new object. */
 	private void resetLatches() {
+		endToggledUse();
 		sneakToggled = false;
 		sneakHeld = false;
 		sprintLatched = false;
@@ -1396,10 +1422,7 @@ public final class PadSession {
 			o.keyUse.setDown(false);
 			holdsUse = false;
 		}
-		if (useToggled) {
-			o.keyUse.setDown(false);
-			useToggled = false;
-		}
+		endToggledUse();
 		perspectiveOrRadial.reset();
 		radial.cancel();
 		if (radialTap != null) {

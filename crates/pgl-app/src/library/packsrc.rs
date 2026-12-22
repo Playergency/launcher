@@ -854,36 +854,14 @@ impl RealGames {
             None => None,
         };
         // The content as it was, for „Przywróć stan sprzed aktualizacji” and a failure.
-        let _ = pgl_core::modrinth::snapshot::take(&t, "modpack update");
-        if to.is_some() {
-            self.note_versions(instance, &t);
-        }
-        let done = (|| -> Result<Option<String>, String> {
-            let mut installed = match self.run(&kind, &found, &t, Some(&old), progress) {
-                Ok(i) => i,
-                Err(e) => {
-                    let _ = pgl_core::modrinth::snapshot::restore(&t);
-                    return Err(e);
-                }
-            };
-            installed.project_id = Some(project.clone());
-            installed.version_id = Some(version.to_string());
-            installed.save(&t.dir).map_err(|e| e.to_string())?;
-            match (&to, &copies) {
-                (Some(to), Some(copies)) => {
-                    self.save_move(instance, to, follow.as_ref())?;
-                    // The pad and the records for the Minecraft the game is on now.
-                    let t = self.target(instance)?;
-                    Ok(Some(self.moved_note(to, copies, self.finish(instance, &t))))
-                }
-                _ => {
-                    if let Some((l, v)) = &follow {
-                        self.save_pack_loader(instance, *l, v)?;
-                    }
-                    Ok(self.finish(instance, &t))
-                }
-            }
-        })();
+        let done = self
+            .update_or_undo(instance, &t, &old, || {
+                let mut installed = self.run(&kind, &found, &t, Some(&old), progress)?;
+                installed.project_id = Some(project.clone());
+                installed.version_id = Some(version.to_string());
+                self.save_update(instance, &t, &installed, to.as_deref(), follow.as_ref())
+            })
+            .and_then(|()| self.updated_note(instance, &t, to.as_deref(), copies.as_ref()));
         lock(&self.sources.offers).remove(instance);
         if let PlanKind::Cf(_, _, file) = &kind {
             lock(&self.sources.cf_zips).remove(version);
@@ -994,23 +972,11 @@ pub fn sweep(root: &Path) {
 }
 
 /// „Pobierz ręcznie” on a desktop: a file's page in the browser (`https://` on CurseForge's or ATLauncher's pages,
-/// or a mod's own site an ATLauncher pack names; `xdg-open` only, never a shell).
+/// or a mod's own site an ATLauncher pack names; never a shell).
 pub fn open_link(url: &str) -> Outcome {
-    if !url.starts_with("https://") || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Outcome::Failed(format!("{url}: not an https address"));
-    }
-    match std::process::Command::new("xdg-open")
-        .arg(url)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-    {
-        Ok(mut child) => {
-            std::thread::spawn(move || child.wait());
-            Outcome::Done
-        }
-        Err(e) => Outcome::Failed(format!("xdg-open: {e}")),
+    match pgl_core::os::open::page(url) {
+        Ok(()) => Outcome::Done,
+        Err(e) => Outcome::Failed(e.to_string()),
     }
 }
 
@@ -1624,6 +1590,100 @@ mod tests {
             (rec.source, rec.version_id.as_deref()),
             (Source::CurseForge, Some("201"))
         );
+    }
+
+    /// A pack's update that fails half way undoes itself only: the mod the player added after his last change that no
+    /// game has proven yet stays, and so does the way back from that change. The next try goes in beside it.
+    #[test]
+    fn a_failed_update_keeps_the_mod_the_player_added() {
+        use pgl_core::modrinth::snapshot;
+        use std::sync::atomic::AtomicU64;
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().join("data"));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let server = rt.block_on(MockServer::start());
+        let env = |data: serde_json::Value| {
+            serde_json::to_vec(
+                &serde_json::json!({"error": false, "code": 200, "message": null, "data": data}),
+            )
+            .unwrap()
+        };
+        let versions = [("1.0.0", 1_794_000_000u64), ("1.1.0", 1_795_000_000)];
+        let listed: Vec<_> = (versions.iter())
+            .map(|(v, at)| serde_json::json!({"version": v, "minecraft": "26.3", "published": at}))
+            .collect();
+        rt.block_on(async {
+            serve(
+                &server,
+                "/packs/simple",
+                env(serde_json::json!([{"id": 1, "name": "Tiny Pack", "safeName": "Tiny", "type": "public"}])),
+            )
+            .await;
+            serve(
+                &server,
+                "/pack/Tiny",
+                env(serde_json::json!({"id": 1, "name": "Tiny Pack", "safeName": "Tiny", "type": "public",
+                    "description": "Small.", "versions": listed})),
+            )
+            .await;
+            for (v, _) in versions {
+                let one = |file: &str| {
+                    serde_json::json!({"name": file, "version": v, "url": format!("packs/Tiny/files/{v}-{file}"),
+                        "file": file, "download": "server", "md5": md5(v.as_bytes()), "filesize": v.len(),
+                        "type": "mods", "client": true, "optional": false})
+                };
+                let configs = serde_json::json!({
+                    "version": v, "minecraft": "26.3", "noConfigs": true,
+                    "loader": {"type": "fabric", "metadata": {"minecraft": "26.3", "loader": "0.18.1"}},
+                    "mods": [one("a.jar"), one("b.jar")],
+                });
+                serve(
+                    &server,
+                    &format!("/packs/Tiny/versions/{v}/Configs.json"),
+                    serde_json::to_vec(&configs).unwrap(),
+                )
+                .await;
+                // The new version's second file is not there yet.
+                for file in ["a.jar", "b.jar"] {
+                    if (v, file) != ("1.1.0", "b.jar") {
+                        serve(&server, &format!("/packs/Tiny/files/{v}-{file}"), v.as_bytes().to_vec()).await;
+                    }
+                }
+            }
+        });
+        let now = Arc::new(AtomicU64::new(1_800_000_000));
+        let room = Arc::new(AtomicU64::new(u64::MAX));
+        let games = moving_games(&server, &layout, false, now, room);
+        let (game, outcome) = games.install("atl:Tiny", "1.0.0", &|_| {});
+        let game = game.unwrap_or_else(|| panic!("{outcome:?}"));
+        let t = games.target(&game).unwrap();
+        let mods = t.game_dir.join("mods");
+        snapshot::take(&t, "install").unwrap();
+        let his = snapshot::info(&t);
+        std::fs::write(mods.join("mine.jar"), b"mine").unwrap();
+        let read = || {
+            ["a.jar", "b.jar", "mine.jar"]
+                .map(|f| std::fs::read_to_string(mods.join(f)).unwrap_or_default())
+        };
+        let out = games.update(&game, "1.1.0", &|_| {});
+        assert!(matches!(out, Outcome::Failed(_)), "{out:?}");
+        assert_eq!(read(), ["1.0.0", "1.0.0", "mine"]);
+        assert_eq!(snapshot::info(&t), his);
+        let version = || Installed::load(&t.dir).unwrap().version_id;
+        assert_eq!(version().as_deref(), Some("1.0.0"));
+        rt.block_on(serve(
+            &server,
+            "/packs/Tiny/files/1.1.0-b.jar",
+            b"1.1.0".to_vec(),
+        ));
+        let out = games.update(&game, "1.1.0", &|_| {});
+        assert!(!matches!(out, Outcome::Failed(_)), "{out:?}");
+        assert_eq!(read(), ["1.1.0", "1.1.0", "mine"]);
+        assert_eq!(snapshot::info(&t), his);
+        assert_eq!(version().as_deref(), Some("1.1.0"));
     }
 
     /// The same for an ATLauncher pack: the pack's own version list is the one read, kept 30 minutes; the

@@ -38,6 +38,8 @@ fn run(tx: &async_channel::Sender<PadEvent>) {
     use pgl_core::os::fs::OpenOptionsExt;
     use std::io::Read;
     let mut open: Vec<(String, DevKind, std::fs::File)> = Vec::new();
+    // What was read when the setup was last open: a device that went meanwhile is reported at the next look.
+    let mut known: Vec<String> = Vec::new();
     let mut looked = std::time::Instant::now() - Duration::from_secs(5);
     while !tx.is_closed() {
         if !OPEN.load(Ordering::Relaxed) {
@@ -64,6 +66,11 @@ fn run(tx: &async_channel::Sender<PadEvent>) {
                     open.push((node, d.kind, f));
                 }
             }
+            for e in changed(&mut known, open.iter().map(|(n, _, _)| n.clone()).collect()) {
+                if tx.send_blocking(e).is_err() {
+                    return;
+                }
+            }
         }
         let mut fds: Vec<rustix::event::PollFd<'_>> = open
             .iter()
@@ -76,12 +83,14 @@ fn run(tx: &async_channel::Sender<PadEvent>) {
         let _ = rustix::event::poll(&mut fds, Some(&timeout));
         drop(fds);
         let mut out = Vec::new();
-        for (node, kind, f) in &mut open {
+        open.retain_mut(|(node, kind, f)| {
             let mut buf = [0u8; 24 * 64];
-            while let Ok(k) = f.read(&mut buf) {
-                if k == 0 {
-                    break;
-                }
+            loop {
+                let k = match f.read(&mut buf) {
+                    Ok(0) => return false,
+                    Ok(k) => k,
+                    Err(e) => return e.kind() == std::io::ErrorKind::WouldBlock,
+                };
                 for c in buf[..k].as_chunks::<24>().0 {
                     if let Some(Ev::Key { code, down: true }) = seats::decode(c) {
                         match kind {
@@ -98,7 +107,7 @@ fn run(tx: &async_channel::Sender<PadEvent>) {
                     }
                 }
             }
-        }
+        });
         if !OPEN.load(Ordering::Relaxed) {
             continue;
         }
@@ -110,9 +119,36 @@ fn run(tx: &async_channel::Sender<PadEvent>) {
     }
 }
 
+/// The devices read `now` against the ones `known` before: what the setup is told ([`PadEvent::Drives`]).
+fn changed(known: &mut Vec<String>, now: Vec<String>) -> Vec<PadEvent> {
+    let gone = known.iter().filter(|n| !now.contains(n));
+    let new = now.iter().filter(|n| !known.contains(n));
+    let out = (gone.map(|n| PadEvent::Drives(n.clone(), false)))
+        .chain(new.map(|n| PadEvent::Drives(n.clone(), true)))
+        .collect();
+    *known = now;
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_keyboard_that_goes_is_reported_once() {
+        let mut known = Vec::new();
+        let all = |n: &[&str]| n.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let drives = |n: &str, here| PadEvent::Drives(n.into(), here);
+        assert_eq!(
+            changed(&mut known, all(&["event3", "event4"])),
+            [drives("event3", true), drives("event4", true)]
+        );
+        assert!(changed(&mut known, all(&["event3", "event4"])).is_empty());
+        assert_eq!(
+            changed(&mut known, all(&["event4", "event5"])),
+            [drives("event3", false), drives("event5", true)]
+        );
+    }
 
     #[test]
     fn keys_of_the_setup() {

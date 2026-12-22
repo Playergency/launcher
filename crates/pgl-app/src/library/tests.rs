@@ -1231,6 +1231,50 @@ fn a_retired_packs_game_becomes_the_players_own_and_moje_gry_says_so_once() {
     assert!(!list.iter().any(|i| i.retired_note));
 }
 
+/// „Rozdzielczość gry” on the split page: in gaming mode only, about the game player 1 starts on; the arrows step it,
+/// A goes round, and it is kept by the game's id.
+#[test]
+fn the_split_page_sizes_player_ones_game_in_gaming_mode() {
+    let (mut lib, svc) = opened(Page::Split);
+    for e in svc.serve(Request::Instances) {
+        lib.on_event(e, Some(Page::Split), BACK);
+    }
+    let shown = |lib: &LibraryState| {
+        lib.rows(Page::Split, BACK)
+            .concat()
+            .contains(&ids::SPLIT_RES)
+    };
+    assert!(!shown(&lib), "not on a desktop");
+    lib.game_screen = Some((640, 480));
+    assert!(!shown(&lib), "nothing smaller to offer");
+    lib.game_screen = Some((3840, 2160));
+    assert!(shown(&lib));
+    let seed = lib.split_seed().unwrap().id.clone();
+    assert_eq!(seed, lib.instance);
+    lib.adjust(Page::Split, ids::SPLIT_RES, true);
+    assert!(
+        lib.game_height.is_empty(),
+        "the screen's own is the largest"
+    );
+    lib.adjust(Page::Split, ids::SPLIT_RES, false);
+    lib.adjust(Page::Split, ids::SPLIT_RES, false);
+    assert_eq!(lib.game_size(&seed), Some((2560, 1440)));
+    assert_eq!(lib.game_height.len(), 1);
+    // A: on to 1080p (half the screen, the last), then the screen's own again.
+    for want in [Some((1920, 1080)), None] {
+        assert_eq!(
+            lib.activate(Page::Split, ids::SPLIT_RES),
+            Effect::SplitLayout
+        );
+        assert_eq!(lib.game_size(&seed), want);
+    }
+    assert!(lib.game_height.is_empty());
+    // Outside gaming mode a kept size counts for nothing.
+    lib.set_game_height(&seed, Some(1080));
+    lib.game_screen = None;
+    assert_eq!(lib.game_size(&seed), None);
+}
+
 #[test]
 fn split_screen_first_step_is_players_layout_for_two_and_next() {
     let (mut lib, _svc) = opened(Page::Split);

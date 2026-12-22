@@ -135,55 +135,99 @@ fn wheel_to_the_end(
 /// The bug of 1.0.0-test.2: on the Library's pages, the pointer resting over the list and the wheel turned down. The
 /// row first under the pointer had the focus; once the wheel took it out of view, the next tick (or the pointer
 /// leaving a row) scrolled the page back to it, so the page stopped near its top. With the hover re-reported after
-/// each notch as well (the row under the pointer then takes the focus).
-#[test]
-fn the_wheel_takes_the_library_to_its_end_under_a_resting_pointer() {
-    test_host::run(|cx| {
+/// each notch as well (the row under the pointer then takes the focus) – on at least `at_least` of the page's runs.
+fn wheel_to_the_pages_end_under_a_resting_pointer(
+    page: &'static str,
+    list_sel: &'static str,
+    rehovers: &'static [bool],
+    at_least: usize,
+) {
+    test_host::run(move |cx| {
         let mut hovered = 0;
-        for (page, list_sel) in [
-            ("hub", library_ui::LIB_GAMES),
-            ("lib-mods", library_ui::LIBRARY_LIST),
-            ("lib-servers", library_ui::LIBRARY_LIST),
-            ("mods-browse", library_ui::LIBRARY_LIST),
-        ] {
-            for (w, h) in PAGE_SIZES {
-                for (x, y) in [(0.3, 0.1), (0.5, 0.5), (0.3, 0.9), (0.85, 0.9)] {
-                    for rehover in [false, true] {
-                        let what = format!("{page} {w}x{h} pointer at {x},{y} rehover {rehover}");
-                        let state = if page == "hub" {
-                            hub()
-                        } else {
-                            library_state(page)
-                        };
-                        let (shell, cx, _) = show(cx, state, size(px(w), px(h)), 1.0);
-                        let (_, max) = list_offset(&shell, cx);
-                        if max <= px(1.) {
-                            continue;
-                        }
-                        let list = test_host::bounds(cx, list_sel);
-                        let at = point(
-                            list.left() + list.size.width * x,
-                            list.top() + list.size.height * y,
-                        );
-                        point_at(cx, at);
-                        let seen = wheel_to_the_end(&shell, cx, at, rehover, &what);
-                        hovered += usize::from(rehover && seen.len() > 1);
-                        // It stays there: the clock and an answer from the backend do not take it back.
-                        let (end, _) = list_offset(&shell, cx);
-                        shell.update_in(cx, |shell, window, cx| {
-                            shell.dispatch(Msg::Tick(Instant::now()), window, cx);
-                        });
-                        frames(cx);
-                        assert_eq!(list_offset(&shell, cx).0, end, "{what}: a tick moved it");
+        for (w, h) in PAGE_SIZES {
+            for (x, y) in [(0.3, 0.1), (0.5, 0.5), (0.3, 0.9), (0.85, 0.9)] {
+                for &rehover in rehovers {
+                    let what = format!("{page} {w}x{h} pointer at {x},{y} rehover {rehover}");
+                    let state = if page == "hub" {
+                        hub()
+                    } else {
+                        library_state(page)
+                    };
+                    let (shell, cx, _) = show(cx, state, size(px(w), px(h)), 1.0);
+                    let (_, max) = list_offset(&shell, cx);
+                    if max <= px(1.) {
+                        continue;
                     }
+                    let list = test_host::bounds(cx, list_sel);
+                    let at = point(
+                        list.left() + list.size.width * x,
+                        list.top() + list.size.height * y,
+                    );
+                    point_at(cx, at);
+                    let seen = wheel_to_the_end(&shell, cx, at, rehover, &what);
+                    hovered += usize::from(rehover && seen.len() > 1);
+                    // It stays there: the clock and an answer from the backend do not take it back.
+                    let (end, _) = list_offset(&shell, cx);
+                    shell.update_in(cx, |shell, window, cx| {
+                        shell.dispatch(Msg::Tick(Instant::now()), window, cx);
+                    });
+                    frames(cx);
+                    assert_eq!(list_offset(&shell, cx).0, end, "{what}: a tick moved it");
                 }
             }
         }
         assert!(
-            hovered > 10,
-            "the pointer gave rows the focus on only {hovered} runs"
+            hovered >= at_least,
+            "{page}: the pointer gave rows the focus on only {hovered} runs"
         );
     });
+}
+
+// One test a page, so they run side by side.
+#[test]
+fn the_wheel_takes_the_hub_to_its_end_under_a_resting_pointer() {
+    wheel_to_the_pages_end_under_a_resting_pointer("hub", library_ui::LIB_GAMES, &[false, true], 6);
+}
+
+#[test]
+fn the_wheel_takes_the_mods_list_to_its_end_under_a_resting_pointer() {
+    wheel_to_the_pages_end_under_a_resting_pointer(
+        "lib-mods",
+        library_ui::LIBRARY_LIST,
+        &[true],
+        10,
+    );
+}
+
+// The longest page, so its runs without a new hover are a test of their own (they count no focused rows).
+#[test]
+fn the_wheel_takes_the_mods_list_to_its_end_without_a_new_hover() {
+    wheel_to_the_pages_end_under_a_resting_pointer(
+        "lib-mods",
+        library_ui::LIBRARY_LIST,
+        &[false],
+        0,
+    );
+}
+
+#[test]
+fn the_wheel_takes_the_servers_list_to_its_end_under_a_resting_pointer() {
+    wheel_to_the_pages_end_under_a_resting_pointer(
+        "lib-servers",
+        library_ui::LIBRARY_LIST,
+        &[false, true],
+        10,
+    );
+}
+
+#[test]
+fn the_wheel_takes_modrinths_list_to_its_end_under_a_resting_pointer() {
+    wheel_to_the_pages_end_under_a_resting_pointer(
+        "mods-browse",
+        library_ui::LIBRARY_LIST,
+        &[false, true],
+        10,
+    );
 }
 
 /// The shell's ready packs listed three times over (copies under other ids): more cards than the packs slider shows

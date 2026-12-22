@@ -373,6 +373,40 @@ async fn a_guest_sign_in_is_kept_in_memory_only() {
     assert!(files.is_empty(), "{files:?}");
 }
 
+/// Player 1 of a split is a stored account's (his worlds, his game folder): a guest there is refused before anything.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_split_never_starts_with_a_guest_as_player_one() {
+    use super::{SplitPlayer, SplitRequest, SplitWorld};
+    let rig = Rig::new(false).await;
+    let player = |uuid: &str, guest| SplitPlayer {
+        guest,
+        uuid: uuid.into(),
+        instance: "beta".into(),
+        pad_nodes: Vec::new(),
+        keyboard_mouse: true,
+        kbm_nodes: Vec::new(),
+        pad_hint: None,
+    };
+    rig.backend.send(Cmd::SplitStart(SplitRequest {
+        layout: pgl_core::split::Layout::TopBottom,
+        outer: (1280, 800),
+        players: vec![player("g", true), player("1", false)],
+        world: SplitWorld::Menu,
+        lan: false,
+    }));
+    // A split is a Play: that it is over comes first.
+    assert_eq!(rig.next().await, BackendEvent::PlayEnded);
+    match rig.next().await {
+        BackendEvent::SplitFailed { player, message } => {
+            assert_eq!(player, Some(1), "{message}");
+            let said = |l| crate::i18n::t(l, crate::i18n::Str::SplitGuestHost);
+            use crate::i18n::Lang;
+            assert!([Lang::Pl, Lang::En].map(said).contains(&message.as_str()));
+        }
+        e => panic!("{e:?}"),
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn app_not_approved_saves_nothing() {
     let rig = Rig::new(true).await;
@@ -810,6 +844,7 @@ async fn a_removed_default_is_not_made_again_by_refresh_or_play() {
     assert_eq!(instance::list(&rig.layout).unwrap(), ["wydajnosc"]);
 
     rig.backend.send(Cmd::play(DEFAULT_INSTANCE));
+    assert_eq!(rig.next().await, BackendEvent::PlayEnded);
     assert!(matches!(
         rig.next().await,
         BackendEvent::Failed(Origin::Play, _)
@@ -914,6 +949,7 @@ async fn play_without_account_reports_needs_login() {
     assert_eq!(
         seen,
         [
+            BackendEvent::PlayEnded,
             BackendEvent::Accounts(vec![]),
             BackendEvent::Home(JavaTile::NeedsLogin),
             BackendEvent::LoginFailed(Failure {
@@ -946,6 +982,7 @@ async fn rejected_saved_login_goes_back_to_sign_in() {
     assert_eq!(
         seen,
         [
+            BackendEvent::PlayEnded,
             BackendEvent::Accounts(vec![marked.clone()]),
             BackendEvent::Home(JavaTile::NeedsLogin),
             BackendEvent::LoginFailed(Failure {
@@ -962,7 +999,8 @@ async fn rejected_saved_login_goes_back_to_sign_in() {
     let seen = rig
         .until(|e| matches!(e, BackendEvent::LoginFailed(_)))
         .await;
-    assert_eq!(seen[0], BackendEvent::Accounts(vec![marked]));
+    assert_eq!(seen[0], BackendEvent::PlayEnded);
+    assert_eq!(seen[1], BackendEvent::Accounts(vec![marked]));
     assert_eq!(rig.requests(testing::TOKEN_PATH).await, asked);
 }
 
@@ -1055,7 +1093,8 @@ async fn logout_during_plays_sign_in_sticks() {
         1,
         "Play did sign in"
     );
-    // It told the UI nothing more, and it started no game: the only one is the probe.
+    // It told the UI only that it is over (else the tile would say "starting" for ever), and it started no game:
+    // the only one is the probe.
     let told: Vec<_> = seen
         .iter()
         .filter(|e| !matches!(e, BackendEvent::Ignored(JobKind::HandoverProbe)))
@@ -1063,7 +1102,11 @@ async fn logout_during_plays_sign_in_sticks() {
     assert!(
         matches!(
             told[..],
-            [BackendEvent::GameStarted, BackendEvent::GameExited { .. }]
+            [
+                BackendEvent::PlayEnded,
+                BackendEvent::GameStarted,
+                BackendEvent::GameExited { .. }
+            ]
         ),
         "{seen:?}"
     );
@@ -1121,6 +1164,37 @@ async fn play_through(rig: &Rig) -> Vec<BackendEvent> {
         .await;
     seen.push(rig.next().await);
     seen
+}
+
+/// Every Play says once that it is over, before its last events: refused before anything (no such game), nobody
+/// signed in, and played to the end (a logout meanwhile: `logout_during_plays_sign_in_sticks`).
+#[tokio::test(flavor = "multi_thread")]
+async fn every_play_says_that_it_ended() {
+    let ended = |seen: &[BackendEvent]| {
+        let n = (seen.iter())
+            .filter(|e| **e == BackendEvent::PlayEnded)
+            .count();
+        assert_eq!(n, 1, "{seen:?}");
+        let at = seen.iter().position(|e| *e == BackendEvent::PlayEnded);
+        let last = seen.iter().position(|e| {
+            matches!(
+                e,
+                BackendEvent::GameExited { .. } | BackendEvent::LoginFailed(_)
+            ) || is_failed(e)
+        });
+        assert!(at < last, "{seen:?}");
+    };
+    let rig = Rig::new(true).await;
+    rig.backend.send(Cmd::play("nie-ma"));
+    ended(&rig.until(is_failed).await);
+    rig.backend.send(Cmd::play(DEFAULT_INSTANCE));
+    ended(
+        &rig.until(|e| matches!(e, BackendEvent::LoginFailed(_)))
+            .await,
+    );
+    let rig = Rig::new(true).await;
+    rig.ready_to_play(GAME).await;
+    ended(&play_through(&rig).await);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1251,6 +1325,40 @@ async fn play_starts_the_instance_it_names_and_home_follows_the_target() {
     rig.backend.send(Cmd::play("nie-ma"));
     let refused = rig.until(is_failed).await;
     assert!(!refused.contains(&BackendEvent::GameStarted), "{refused:?}");
+}
+
+/// A version move that was interrupted and cannot be undone yet: Play says so and starts nothing (half the game's mods
+/// are aside); once it can be undone, the same Play puts them back and starts the game.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_half_moved_game_starts_only_once_it_is_whole() {
+    use pgl_core::packmove::{JOURNAL, WORK};
+    let rig = Rig::new(true).await;
+    rig.ready_to_play(GAME).await;
+    let first = play_through(&rig).await;
+    assert!(!first.iter().any(is_failed), "{first:?}");
+    let dir = rig.layout.instance(DEFAULT_INSTANCE).unwrap();
+    let aside = dir.join(WORK).join("old/mods");
+    std::fs::create_dir_all(&aside).unwrap();
+    std::fs::write(aside.join("mine.txt"), b"mine").unwrap();
+    // Unreadable as a journal: what to put back where is not known.
+    std::fs::write(dir.join(JOURNAL), b"\0").unwrap();
+    rig.backend.send(Cmd::play(DEFAULT_INSTANCE));
+    let seen = rig
+        .until(|e| matches!(e, BackendEvent::GameExited { .. }) || is_failed(e))
+        .await;
+    assert!(!seen.contains(&BackendEvent::GameStarted), "{seen:?}");
+    let Some(BackendEvent::Failed(Origin::Play, why)) = seen.last() else {
+        panic!("{seen:?}")
+    };
+    assert_eq!(why.kind, ErrorKind::HalfMoved);
+    assert!(aside.join("mine.txt").is_file());
+    let journal = r#"{"from":"26.3","to":"26.4","files":[]}"#;
+    std::fs::write(dir.join(JOURNAL), journal).unwrap();
+    rig.until(|e| matches!(e, BackendEvent::Home(_))).await;
+    let seen = play_through(&rig).await;
+    assert!(seen.contains(&BackendEvent::GameStarted), "{seen:?}");
+    assert!(dir.join(".minecraft/mods/mine.txt").is_file());
+    assert!(!dir.join(WORK).exists());
 }
 
 /// Never installed and "installed, but for other versions" are two states: the first Play
@@ -1757,6 +1865,50 @@ fn game_log_name_is_never_reused() {
     std::os::unix::fs::symlink("/nonexistent", &second).unwrap();
     let third = super::core::fresh_game_log(&layout, DEFAULT_INSTANCE, now).unwrap();
     assert!(third != first && third != second, "{third:?}");
+}
+
+/// A start leaves the ten newest logs of the game's earlier runs (the viewer shows three): nothing else in `logs/`
+/// goes, no crash file, no other game's log, not the launcher's own.
+#[test]
+fn old_run_logs_of_a_game_go_when_it_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = Layout::new(dir.path());
+    let logs = layout.logs();
+    std::fs::create_dir_all(&logs).unwrap();
+    let now = std::time::SystemTime::now();
+    let put = |name: &str, age: u64| {
+        let f = std::fs::File::create(logs.join(name)).unwrap();
+        f.set_modified(now - Duration::from_secs(age)).unwrap();
+    };
+    for i in 0..15 {
+        put(&format!("main-202611{:02}-120000.log", 30 - i), i * 60);
+    }
+    let others = [
+        "main-jvm-crash-20200101-120000.txt",
+        "main-gracz2-20200101-120000.log",
+        "main2-20200101-120000.log",
+        "launcher.log",
+        "diagnostics-1.txt",
+    ];
+    for name in others {
+        put(name, 1_000_000);
+    }
+    let new = super::core::fresh_game_log(&layout, "main", now).unwrap();
+    assert!(!new.exists());
+    let mut left: Vec<String> = std::fs::read_dir(&logs)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| super::is_game_log_of(n, "main"))
+        .collect();
+    left.sort();
+    let want: Vec<String> = (0..10)
+        .rev()
+        .map(|i| format!("main-202611{:02}-120000.log", 30 - i))
+        .collect();
+    assert_eq!(left, want);
+    for name in others {
+        assert!(logs.join(name).exists(), "{name}");
+    }
 }
 
 /// Home's Play starts the favourite while it exists, else the one played last, else the default.
@@ -2851,6 +3003,7 @@ async fn demo_play_shows_five_phases_then_the_probe() {
         let last = of[of.len() - 1];
         assert_eq!(last.done, last.total, "{of:?}");
     }
+    assert_eq!(next(&d.events).await, BackendEvent::PlayEnded);
     match next(&d.events).await {
         BackendEvent::GameExited { code, log } => {
             assert!(code.is_some());
@@ -3018,6 +3171,18 @@ async fn a_desktop_start_updates_the_copy_steam_starts() {
     next(&events).await;
     backend.shutdown();
     assert!(!layout.bin_path().exists());
+
+    // Over the updater's own install (install.toml): never, whichever is newer (selfinstall's test has both).
+    let managed = dir.path().join("managed");
+    let bin = Layout::new(managed.join("data")).bin_path();
+    std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    std::fs::write(&bin, b"the updater's").unwrap();
+    std::fs::write(bin.with_file_name("install.toml"), "kind = \"own\"\n").unwrap();
+    let (_, backend, events) = start(&managed, false, build.clone());
+    backend.send(Cmd::Refresh);
+    next(&events).await;
+    backend.shutdown();
+    assert_eq!(std::fs::read(&bin).unwrap(), b"the updater's");
 
     // Started from the installed copy itself: it is left as it is.
     let root = dir.path().join("installed");

@@ -5,6 +5,7 @@
 //! backend is to do.
 
 use crate::backend::{PlayerSummary, SplitPlayer, SplitRequest, SplitWorld};
+use crate::i18n::{self, Lang, Str};
 use crate::input::{Dir, NavInput};
 
 /// Who drives a card: a pad by its device node, or the keyboard and mouse.
@@ -49,7 +50,7 @@ pub struct Card {
     /// The pad's hint key (`pgl_core::split::PadNode::hint_key`: USB port, or a Steam virtual pad's real model):
     /// the key of the last-account hint. `None` for the keyboard and a Steam pad without a unique model.
     pub port: Option<String>,
-    /// This card's own error (a refused sign-in, a failed start), in plain Polish.
+    /// This card's own error (a refused sign-in, a failed start), as it is shown.
     pub error: Option<String>,
     /// The game this card plays: `None` follows player 1's („Jak gracz 1”, the default); player 1's own card
     /// keeps `None` and plays [`Setup::host_pack`].
@@ -152,6 +153,8 @@ pub struct Choices<'a> {
     pub worlds: &'a [WorldEntry],
     /// The games a card can play.
     pub packs: &'a [PackEntry],
+    /// The launcher's language: a card's own error is written in it.
+    pub lang: Lang,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,6 +185,11 @@ pub struct Setup {
     pub allowing: bool,
     /// „Zezwól” ended without the rule (the dialog closed, no `pkexec`).
     pub allow_failed: bool,
+    /// Devices of the cards that went while the session was starting: their cards leave once it failed
+    /// ([`Setup::drop_gone`]), unless they are back.
+    gone: Vec<String>,
+    /// The cards whose pad went with an account chosen: the pad back in the same place gets its choice back with A.
+    away: Vec<Card>,
 }
 
 /// Whether player 1's game can be opened to the LAN by the launcher: a pre-1.3 id that plays on a server we start
@@ -211,7 +219,91 @@ impl Setup {
             access: pgl_core::split::seats::Access::OneKeyboard,
             allowing: false,
             allow_failed: false,
+            gone: Vec::new(),
+            away: Vec::new(),
         }
+    }
+
+    /// The device `node` drives again (`here`) or went: unplugged, asleep, or hidden behind Steam's virtual pad. A
+    /// card whose pad or keyboard went leaves its slot – nothing else could take it away –, a mouse is asked for
+    /// again. While the session starts nothing moves (`gone` remembers it).
+    pub fn device(&mut self, node: &str, here: bool, c: &Choices) -> Vec<Action> {
+        if here {
+            self.gone.retain(|n| n != node);
+            return Vec::new();
+        }
+        if !self.gone.iter().any(|n| n == node) {
+            self.gone.push(node.to_string());
+        }
+        self.drop_gone(c)
+    }
+
+    /// Takes the cards of the devices that went away ([`Setup::device`]); what the app does for it.
+    pub fn drop_gone(&mut self, c: &Choices) -> Vec<Action> {
+        let mut out = Vec::new();
+        if self.starting {
+            return out;
+        }
+        for node in std::mem::take(&mut self.gone) {
+            for card in self.cards.iter_mut().chain(&mut self.away) {
+                card.mouse.take_if(|m| *m == node);
+            }
+            let Some(i) = (self.cards.iter())
+                .position(|c| matches!(&c.who, Who::Pad(n) | Who::Keys(n) if *n == node))
+            else {
+                continue;
+            };
+            let card = self.cards[i].clone();
+            if card.phase == Phase::Login {
+                out.push(Action::CancelLogin);
+            } else {
+                self.remember(card);
+            }
+            match self.leave(i, c) {
+                Action::None => {}
+                a => out.push(a),
+            }
+        }
+        out
+    }
+
+    /// Keeps a card's choice for when its pad joins again ([`Setup::give_back`]).
+    fn remember(&mut self, card: Card) {
+        self.away.retain(|a| a.who != card.who);
+        if card.pick.is_some() {
+            self.away.push(card);
+        }
+    }
+
+    /// Card `i` just joined: the choice it had before its pad went, or before player 1's place took a guest's, when
+    /// its pad is in the same place and the account is still free.
+    fn give_back(&mut self, i: usize, c: &Choices) {
+        let (who, port) = (&self.cards[i].who, &self.cards[i].port);
+        let Some(at) = (self.away.iter()).position(|a| a.who == *who && a.port == *port) else {
+            return;
+        };
+        let free = self.away[at].pick.as_deref().is_some_and(|u| {
+            self.taken_by(u, i).is_none()
+                && if self.is_guest(u) {
+                    i > 0
+                } else {
+                    c.accounts.iter().any(|a| a.uuid == u && !a.needs_sign_in)
+                }
+        });
+        if !free {
+            return;
+        }
+        let old = self.away.remove(at);
+        let mouse = old
+            .mouse
+            .filter(|m| !self.cards.iter().any(|c| c.mouse.as_ref() == Some(m)));
+        let pack = old.pack.filter(|p| i > 0 && self.plays(i, p, c));
+        let card = &mut self.cards[i];
+        card.pick = old.pick;
+        card.phase = Self::ready_phase(i);
+        card.pack = pack;
+        card.mouse = mouse;
+        self.settle(c);
     }
 
     /// Whether pads can play player 1's game (our pad mod in it): else the setup says this version has no pads and
@@ -465,6 +557,7 @@ impl Setup {
                     preparing: false,
                     mouse: None,
                 });
+                self.give_back(i, c);
                 Action::None
             }
             NavInput::Back if self.cards.is_empty() => Action::Leave,
@@ -510,22 +603,7 @@ impl Setup {
                 }
             }
             (Phase::Account { .. }, NavInput::Back) => {
-                self.cards.remove(i);
-                // Player 1 left: the next one hosts, and the world was theirs to pick. The new player 1 keeps the
-                // game it played (its own pick, or the old player 1's it followed).
-                if i == 0 {
-                    self.world = WorldEntry::Menu;
-                    if let Some(own) = self.cards.first_mut().and_then(|c| c.pack.take()) {
-                        self.host_pack = own;
-                    }
-                    for c in &mut self.cards {
-                        if let Phase::World { .. } | Phase::Pack { .. } = c.phase {
-                            c.phase = Phase::Ready { focus: 0 };
-                        }
-                    }
-                    self.settle(c);
-                    return Action::HostPack(self.host_pack.clone());
-                }
+                return self.leave(i, c);
             }
             (Phase::Login, NavInput::Back) => {
                 self.cards[i].phase = Phase::Account {
@@ -656,6 +734,42 @@ impl Setup {
         Action::None
     }
 
+    /// Card `i` leaves its slot. Player 1 left: the next one who is no guest hosts, and the world was theirs to pick.
+    /// The new player 1 keeps the game it played (its own pick, or the old player 1's it followed).
+    fn leave(&mut self, i: usize, c: &Choices) -> Action {
+        self.cards.remove(i);
+        if i > 0 {
+            return Action::None;
+        }
+        self.world = WorldEntry::Menu;
+        let guest = |c: &Card| c.pick.as_deref().is_some_and(|u| self.is_guest(u));
+        // One whose code is open last: it may be a guest's.
+        let next = (self.cards.iter())
+            .position(|c| !guest(c) && c.phase != Phase::Login)
+            .or_else(|| self.cards.iter().position(|c| !guest(c)));
+        if let Some(next) = next {
+            let host = self.cards.remove(next);
+            self.cards.insert(0, host);
+        } else if !self.cards.is_empty() {
+            // Only guests are left: this one picks a stored account (or leaves, and joins again behind another).
+            self.remember(self.cards[0].clone());
+            let first = &mut self.cards[0];
+            first.pick = None;
+            first.phase = Phase::Account { focus: 0 };
+            first.error = Some(i18n::t(c.lang, Str::SplitGuestHost).into());
+        }
+        if let Some(own) = self.cards.first_mut().and_then(|c| c.pack.take()) {
+            self.host_pack = own;
+        }
+        for c in &mut self.cards {
+            if let Phase::World { .. } | Phase::Pack { .. } = c.phase {
+                c.phase = Phase::Ready { focus: 0 };
+            }
+        }
+        self.settle(c);
+        Action::HostPack(self.host_pack.clone())
+    }
+
     /// Where a card lands once its account is chosen: player 1 on „Świat” (the next thing it is likely to want;
     /// „Paczka” is above it), the others on „Paczka”, their only line.
     fn ready_phase(i: usize) -> Phase {
@@ -676,13 +790,16 @@ impl Setup {
 
     /// The card waiting for a code got its account (`LoginDone`): it plays as it, unless another card already
     /// does (then the card says so and stays on its list).
-    pub fn login_done(&mut self, uuid: &str) {
+    pub fn login_done(&mut self, uuid: &str, lang: Lang) {
         let Some(i) = self.login_card() else {
             return;
         };
         if let Some(other) = self.taken_by(uuid, i) {
             self.cards[i].phase = Phase::Account { focus: 0 };
-            self.cards[i].error = Some(format!("To konto gra już jako Gracz {}.", other + 1));
+            self.cards[i].error = Some(i18n::fill(
+                i18n::t(lang, Str::SplitAccountTaken),
+                &[&(other + 1).to_string()],
+            ));
             return;
         }
         self.cards[i].pick = Some(uuid.to_string());
@@ -690,15 +807,18 @@ impl Setup {
     }
 
     /// The card waiting for a guest's code got the guest (`GuestDone`): kept for its name, then picked as any sign-in.
-    pub fn guest_done(&mut self, guest: PlayerSummary) {
-        if self.login_card().is_none() {
-            return;
+    /// On player 1's card (the old player 1 left meanwhile) it is refused.
+    pub fn guest_done(&mut self, guest: PlayerSummary, lang: Lang) {
+        match self.login_card() {
+            None => return,
+            Some(0) => return self.login_failed(i18n::t(lang, Str::SplitGuestHost).into()),
+            Some(_) => {}
         }
         let uuid = guest.uuid.clone();
         if !self.is_guest(&uuid) {
             self.guests.push(guest);
         }
-        self.login_done(&uuid);
+        self.login_done(&uuid, lang);
     }
 
     /// The card's sign-in failed: back to its list with the reason.
@@ -723,12 +843,14 @@ impl Setup {
     }
 
     /// The accounts changed (one removed, one signed out): a card whose account is gone goes back to its list.
+    /// A guest is in no account list: its card stays.
     pub fn accounts_changed(&mut self, c: &Choices) {
+        let guests = &self.guests;
         for card in &mut self.cards {
-            let gone = card
-                .pick
-                .as_ref()
-                .is_some_and(|u| !c.accounts.iter().any(|a| a.uuid == *u && !a.needs_sign_in));
+            let gone = card.pick.as_ref().is_some_and(|u| {
+                !guests.iter().any(|g| g.uuid == *u)
+                    && !c.accounts.iter().any(|a| a.uuid == *u && !a.needs_sign_in)
+            });
             if gone {
                 card.pick = None;
                 card.phase = Phase::Account { focus: 0 };
@@ -850,6 +972,7 @@ mod tests {
                 accounts: &self.accounts,
                 worlds: &self.worlds,
                 packs: &self.packs,
+                lang: Lang::Pl,
             }
         }
         fn press(&mut self, who: Who, nav: NavInput) -> Action {
@@ -862,8 +985,14 @@ mod tests {
                 accounts: &accounts,
                 worlds: &worlds,
                 packs: &packs,
+                lang: Lang::Pl,
             };
             self.s.press(who, nav, None, None, &c)
+        }
+        /// Card `i` signs in as the guest `name`.
+        fn guest_in(&mut self, i: usize, name: &str) {
+            self.s.cards[i].phase = Phase::Login;
+            self.s.guest_done(acc(name), Lang::Pl);
         }
         fn press_hint(&mut self, who: Who, nav: NavInput, port: &str, hint: &str) -> Action {
             let (accounts, worlds, packs) = (
@@ -875,6 +1004,7 @@ mod tests {
                 accounts: &accounts,
                 worlds: &worlds,
                 packs: &packs,
+                lang: Lang::Pl,
             };
             self.s.press(who, nav, Some(port.into()), Some(hint), &c)
         }
@@ -941,6 +1071,82 @@ mod tests {
             Who::Keyboard,
             "the one keyboard player, as before"
         );
+    }
+
+    /// The accounts are sent again (a refresh, another card's sign-in): a guest is in no account list and stays.
+    #[test]
+    fn a_guest_stays_when_the_accounts_are_sent_again() {
+        let mut t = T::new(2);
+        t.press(pad(1), Accept);
+        t.press(pad(2), Accept);
+        t.press(pad(1), Accept);
+        t.guest_in(1, "Gosia");
+        let c = t.accounts.clone();
+        let c = Choices {
+            accounts: &c,
+            worlds: &[],
+            packs: &[],
+            lang: Lang::Pl,
+        };
+        t.s.accounts_changed(&c);
+        assert_eq!(t.s.cards[1].pick.as_deref(), Some("u-Gosia"));
+        assert_eq!(t.s.cards[1].phase, Phase::Ready { focus: 0 });
+        assert!(t.s.ready());
+        // A stored account that went still sends its card back.
+        t.s.accounts_changed(&Choices { accounts: &[], ..c });
+        assert_eq!(t.s.cards[0].pick, None);
+        assert_eq!(t.s.cards[1].pick.as_deref(), Some("u-Gosia"));
+    }
+
+    /// Player 1 backs out: his place goes to a player on a stored account, never to a guest.
+    #[test]
+    fn a_guest_never_becomes_player_one() {
+        let mut t = T::new(3);
+        for n in 1..=3 {
+            t.press(pad(n), Accept);
+        }
+        t.guest_in(1, "Gosia");
+        t.press(pad(3), Accept);
+        t.press(pad(1), Back);
+        assert_eq!(t.s.cards.len(), 2);
+        assert_eq!(t.s.cards[0].who, pad(3), "the stored account hosts");
+        assert_eq!(t.s.cards[1].who, pad(2));
+        assert_eq!(t.s.cards[1].pick.as_deref(), Some("u-Gosia"));
+        // Only the guest is left: it goes back to its account list, with the reason.
+        t.press(pad(3), Back);
+        t.press(pad(3), Back);
+        assert_eq!(t.s.cards.len(), 1);
+        assert_eq!(t.s.cards[0].who, pad(2));
+        assert_eq!(t.s.cards[0].pick, None);
+        assert!(matches!(t.s.cards[0].phase, Phase::Account { .. }));
+        assert!(t.s.cards[0].error.is_some());
+    }
+
+    /// The host leaves while the guest's code is still open: the sign-in that ends then gives no guest host.
+    #[test]
+    fn a_guest_code_that_ends_on_player_ones_card_is_refused() {
+        let mut t = T::new(2);
+        t.press(pad(1), Accept);
+        t.press(pad(2), Accept);
+        t.press(pad(2), NavInput::Move(Dir::Down));
+        t.press(pad(2), NavInput::Move(Dir::Down));
+        t.press(pad(2), NavInput::Move(Dir::Down));
+        assert_eq!(t.press(pad(2), Accept), Action::GuestLogin(1));
+        t.press(pad(1), Back);
+        t.s.guest_done(acc("Gosia"), Lang::Pl);
+        assert_eq!(t.s.cards[0].pick, None);
+        assert!(matches!(t.s.cards[0].phase, Phase::Account { .. }));
+        assert!(t.s.cards[0].error.is_some());
+        // With another player there, he hosts and the guest's code goes on.
+        let mut t = T::new(3);
+        for n in 1..=3 {
+            t.press(pad(n), Accept);
+        }
+        t.s.cards[1].phase = Phase::Login;
+        t.press(pad(1), Back);
+        assert_eq!(t.s.cards[0].who, pad(3));
+        t.s.guest_done(acc("Gosia"), Lang::Pl);
+        assert_eq!(t.s.cards[1].pick.as_deref(), Some("u-Gosia"));
     }
 
     #[test]
@@ -1027,11 +1233,14 @@ mod tests {
         };
         assert_eq!(t.press(pad(2), Accept), Action::GuestLogin(1));
         assert_eq!(t.s.login_card(), Some(1));
-        t.s.guest_done(PlayerSummary {
-            name: "Gosia".into(),
-            uuid: "g-1".into(),
-            needs_sign_in: false,
-        });
+        t.s.guest_done(
+            PlayerSummary {
+                name: "Gosia".into(),
+                uuid: "g-1".into(),
+                needs_sign_in: false,
+            },
+            Lang::Pl,
+        );
         assert_eq!(t.s.cards[1].pick.as_deref(), Some("g-1"));
         assert_eq!(t.s.name_of("g-1", &t.c()), Some("Gosia"));
         let req = t.s.request((1920, 1080)).expect("ready");
@@ -1070,15 +1279,19 @@ mod tests {
             "„Dodaj konto”"
         );
         assert_eq!(t.press(pad(2), Accept), Action::Login(1));
-        t.s.login_done("u-Ola");
-        assert!(t.s.cards[1].error.is_some(), "the same account as player 1");
+        t.s.login_done("u-Ola", Lang::En);
+        assert_eq!(
+            t.s.cards[1].error.as_deref(),
+            Some("This account already plays as Player 1."),
+            "the launcher's language"
+        );
         assert_eq!(t.s.cards[1].pick, None);
         t.press(pad(2), NavInput::Move(Dir::Down));
         assert_eq!(t.press(pad(2), Accept), Action::Login(1));
         assert_eq!(t.press(pad(2), Back), Action::CancelLogin);
         assert_eq!(t.press(pad(2), Accept), Action::Login(1));
         t.accounts.push(acc("Kasia"));
-        t.s.login_done("u-Kasia");
+        t.s.login_done("u-Kasia", Lang::Pl);
         assert_eq!(t.s.cards[1].pick.as_deref(), Some("u-Kasia"));
         assert!(t.s.ready());
     }
@@ -1160,6 +1373,7 @@ mod tests {
             accounts: &accounts,
             worlds: &worlds,
             packs: &packs,
+            lang: Lang::Pl,
         });
         assert_eq!(t.s.cards[0].pick, None);
         assert_eq!(t.s.cards[0].phase, Phase::Account { focus: 0 });

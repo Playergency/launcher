@@ -68,6 +68,11 @@ pub fn fill(template: &str, parts: &[&str]) -> String {
     out
 }
 
+/// „Gracz 2”: a player of the split screen.
+pub fn split_player(lang: Lang, n: u8) -> String {
+    fill(t(lang, Str::SplitPlayer), &[&n.to_string()])
+}
+
 /// The UI language. A setting, never taken from `$LANG`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Lang {
@@ -269,6 +274,9 @@ strings! {
         "This game version is not supported. Go back and choose “Restore default” under Advanced.";
     ErrBusy => "Druga kopia launchera już działa albo instaluje grę. Wyjdź z\u{a0}tej i\u{a0}wróć do tamtej.",
         "Another copy of the launcher is running already, or is installing the game. Quit this one and go back to the other.";
+    ErrHalfMoved =>
+        "Przejście tej gry na nowszą wersję zostało przerwane, a\u{a0}inny program blokuje jej folder. Pliki są bezpieczne. Zamknij inne programy i\u{a0}spróbuj ponownie. Do tego czasu możesz grać w\u{a0}kopię poprzedniej wersji z\u{a0}Moich gier.",
+        "Moving this game to a newer version was interrupted, and another program holds its folder. The files are safe. Close other programs and try again. Until then you can play the copy of the previous version in My games.";
     ErrOther =>
         "Coś poszło nie tak. Szczegóły są w\u{a0}dzienniku: Ustawienia\u{a0}→\u{a0}Diagnostyka\u{a0}→\u{a0}Zapisz\u{a0}raport.",
         "Something went wrong. Details are in the log: Settings\u{a0}→\u{a0}Diagnostics\u{a0}→\u{a0}Save\u{a0}report.";
@@ -521,14 +529,10 @@ strings! {
     SteamPadHintNotAdded => "dodaj go: Ustawienia → Dodaj do Steam", "add it: Settings → Add to Steam";
     SteamPadHintHide => "Nie pokazuj więcej", "Don’t show again";
     SteamOfferNever => "Nie pytaj ponownie", "Don’t ask again";
-    // Every Steam account of this device gets the shortcut. The named variant is kept for a
-    // caller that names one account (`steam_offer_text`).
+    // Every Steam account of this device gets the shortcut.
     SteamOfferText =>
         "Launcher pojawi się w\u{a0}bibliotece Steam z\u{a0}okładką i\u{a0}ikoną, na każdym koncie Steam na tym urządzeniu, więc uruchomisz go też w\u{a0}trybie gry. Jeśli Steam działa, launcher najpierw zapyta, czy może go zamknąć.",
         "The launcher appears in the Steam library with its cover and icon, on every Steam account on this device, so you can start it in gaming mode too. If Steam is running, the launcher asks first whether it may close it.";
-    SteamOfferTextNamed =>
-        "Launcher pojawi się w\u{a0}bibliotece Steam z\u{a0}okładką i\u{a0}ikoną, na koncie Steam „{}”, więc uruchomisz go też w\u{a0}trybie gry. Jeśli Steam działa, launcher najpierw zapyta, czy może go zamknąć.",
-        "The launcher appears in the Steam library with its cover and icon, on the Steam account “{}”, so you can start it in gaming mode too. If Steam is running, the launcher asks first whether it may close it.";
     Add => "Dodaj", "Add";
     Later => "Później", "Later";
     SteamRestartTitle => "Zamknąć Steam?", "Close Steam?";
@@ -541,9 +545,6 @@ strings! {
     SteamIntro =>
         "Launcher doda się do biblioteki Steam jako „Playergency Launcher”, z\u{a0}okładką i\u{a0}ikoną, na każdym koncie Steam na tym urządzeniu. Potem uruchomisz go także w\u{a0}trybie gry.",
         "The launcher adds itself to the Steam library as “Playergency Launcher”, with its cover and icon, for every Steam account on this device. After that you can start it in gaming mode too.";
-    SteamIntroNamed =>
-        "Launcher doda się do biblioteki Steam jako „Playergency Launcher”, z\u{a0}okładką i\u{a0}ikoną, na koncie Steam „{}”. Potem uruchomisz go także w\u{a0}trybie gry.",
-        "The launcher adds itself to the Steam library as “Playergency Launcher”, with its cover and icon, for the Steam account “{}”. After that you can start it in gaming mode too.";
     SteamIntroRestart =>
         "Jeśli Steam działa, trzeba go będzie na chwilę zamknąć – launcher najpierw zapyta.",
         "If Steam is running, it has to be closed for a moment – the launcher asks first.";
@@ -599,12 +600,6 @@ strings! {
     SteamNoAccountText =>
         "Zaloguj się w\u{a0}Steam, potem wróć tutaj i\u{a0}wybierz „Sprawdź ponownie”.",
         "Sign in to Steam, then come back here and choose “Check again”.";
-    SteamAccountUnknownTitle =>
-        "Nie wiadomo, na które konto Steam dodać launcher",
-        "It is not clear which Steam account to add the launcher to";
-    SteamAccountUnknownText =>
-        "Na tym urządzeniu jest kilka kont Steam, a\u{a0}launcher dodaje się tylko do konta zalogowanego ostatnio. Nic nie zostało zmienione. Uruchom Steam, zaloguj się na swoje konto, potem wróć tutaj i\u{a0}wybierz „Sprawdź ponownie”.",
-        "There are several Steam accounts on this device, and the launcher adds itself only to the account signed in last. Nothing was changed. Start Steam, sign in to your account, then come back here and choose “Check again”.";
     SteamNotFoundTitle => "Nie znaleziono Steam", "Steam was not found";
     SteamNotFoundText =>
         "Zainstaluj Steam, zaloguj się i\u{a0}uruchom go raz, potem wróć tutaj i\u{a0}wybierz „Sprawdź ponownie”.",
@@ -633,6 +628,15 @@ strings! {
     // `GameModeAbsent` are above).
     AdvHeap => "Pamięć dla gry", "Memory for the game";
     AdvHeapHelp => "Ile pamięci RAM może zająć gra.", "How much RAM the game may use.";
+    AdvGameRes => "Rozdzielczość gry", "Game resolution";
+    AdvGameResHelp => "Gdy gra się zacina, wybierz mniejszą. Steam powiększy obraz na cały ekran.",
+        "If the game stutters, pick a smaller one. Steam stretches the picture to the whole screen.";
+    AdvGameResOld => "Minecraft sprzed 1.6 ma stałą wielkość okna. Mniejszą wybierzesz tylko w\u{a0}podzielonym ekranie.",
+        "Minecraft before 1.6 has a fixed window size. A smaller one works only in split screen.";
+    GameResNative => "Jak w\u{a0}Steamie", "Same as Steam";
+    SplitGameResHelp => "Z\u{a0}gry gracza 1: {}. Mniejsza pomaga, gdy gra się zacina.",
+        "From player 1’s game: {}. A smaller one helps when the game stutters.";
+    SplitGameRes => "Rozdzielczość gry: {}", "Game resolution: {}";
     AdvGameLang => "Język gry", "Game language";
     AdvGameLangHelp => "Język Minecrafta w\u{a0}tej grze. Zmiana w\u{a0}grze zostaje zapamiętana.",
         "Minecraft’s language in this game. A change made in the game is kept.";
@@ -1319,6 +1323,15 @@ strings! {
     // Beside a one-time account's name: nothing of it stays on this device.
     SplitGuestNote => "jednorazowo", "just this once";
     SplitPlaysAs => "gra jako Gracz {}", "plays as Player {}";
+    SplitAccountTaken => "To konto gra już jako Gracz {}.", "This account already plays as Player {}.";
+    SplitGuestHost => "Gracz 1 musi grać na zapisanym koncie, nie jednorazowo.", "Player 1 must play on a saved account, not just this once.";
+    SplitPlayer => "Gracz {}", "Player {}";
+    // The pick screen on the tile of a player who left his game (`split_pick`).
+    SplitPickLeft => "Wyszedłeś z\u{a0}gry. Zagrasz jeszcze raz?", "You left the game. Play again?";
+    SplitPickPlay => "Graj dalej", "Keep playing";
+    SplitPickPlayNote => "Ta sama paczka i\u{a0}konto – dołączysz do tej samej gry", "Same pack and account – you join the same game";
+    SplitPickKeyboard => "Enter albo kliknięcie – wybierz", "Enter or a click – choose";
+    SplitPickPad => "A\u{a0}– wybierz", "A\u{a0}– choose";
     SplitExpired => "logowanie wygasło – dodaj ponownie", "sign-in expired – add it again";
     SplitOwnPhone => "Zaloguj się SWOIM kontem na swoim telefonie:", "Sign in with YOUR account on your phone:";
     SplitAskingCode => "Pobieranie kodu…", "Getting a code…";
@@ -1537,6 +1550,14 @@ pub fn heap_value(lang: Lang, stored: Option<u32>, recommended: u32) -> String {
             t(lang, Str::HeapDefault),
             megabytes(recommended)
         ),
+    }
+}
+
+/// „Rozdzielczość gry”'s value: „Jak w Steamie” (the screen's own size), or the smaller size the game is drawn at.
+pub fn game_size_value(lang: Lang, size: Option<(u32, u32)>) -> String {
+    match size {
+        None => t(lang, Str::GameResNative).to_string(),
+        Some((w, h)) => format!("{w}×{h}"),
     }
 }
 
@@ -1992,6 +2013,7 @@ fn kind_text(kind: ErrorKind) -> (Str, NextStep) {
         ErrorKind::AppNotApproved => (Str::WaitingApproval, NextStep::Back),
         ErrorKind::Unsupported => (Str::ErrUnsupported, NextStep::Back),
         ErrorKind::Busy => (Str::ErrBusy, NextStep::Back),
+        ErrorKind::HalfMoved => (Str::ErrHalfMoved, NextStep::Retry),
         ErrorKind::Other => (Str::ErrOther, NextStep::Retry),
     }
 }
@@ -2337,24 +2359,6 @@ pub fn steam_headline(lang: Lang, outcome: &SteamOutcome) -> String {
         SteamOutcome::DesktopOnly => title(Str::SteamDesktopTitle),
         SteamOutcome::NoSteam => title(Str::SteamNotFoundTitle),
         SteamOutcome::ShutdownTimedOut => title(Str::SteamTimeoutTitle),
-        SteamOutcome::AccountUnknown => title(Str::SteamAccountUnknownTitle),
-    }
-}
-
-/// The first start's Steam offer: the account it adds to named when this device has several (`steam_target`, the
-/// name Steam shows; for the screen only).
-pub fn steam_offer_text(lang: Lang, account: Option<&str>) -> String {
-    match account {
-        Some(name) => fill(t(lang, Str::SteamOfferTextNamed), &[name]),
-        None => t(lang, Str::SteamOfferText).to_string(),
-    }
-}
-
-/// The Steam screen's first line, as [`steam_offer_text`].
-pub fn steam_intro(lang: Lang, account: Option<&str>) -> String {
-    match account {
-        Some(name) => fill(t(lang, Str::SteamIntroNamed), &[name]),
-        None => t(lang, Str::SteamIntro).to_string(),
     }
 }
 
@@ -2413,7 +2417,26 @@ mod tests {
 
     use super::*;
 
-    const KINDS: [ErrorKind; 10] = [
+    /// The split screens outside the launcher's window speak its language too: no text of theirs is written in their
+    /// own file (their code without comments and tests), where it could only be Polish.
+    #[test]
+    fn the_split_screens_have_no_texts_of_their_own() {
+        for (file, text) in [
+            ("split_pick.rs", include_str!("split_pick.rs")),
+            ("split_setup.rs", include_str!("split_setup.rs")),
+            ("split_agent.rs", include_str!("split_agent.rs")),
+        ] {
+            let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
+            for (n, line) in code.lines().enumerate() {
+                let line = line.split("//").next().unwrap();
+                let said =
+                    line.contains("Gracz ") || line.contains(|c| "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ".contains(c));
+                assert!(!said, "{file}:{}: {line}", n + 1);
+            }
+        }
+    }
+
+    const KINDS: [ErrorKind; 11] = [
         ErrorKind::Network,
         ErrorKind::DiskFull,
         ErrorKind::BadServerData,
@@ -2423,6 +2446,7 @@ mod tests {
         ErrorKind::AppNotApproved,
         ErrorKind::Unsupported,
         ErrorKind::Busy,
+        ErrorKind::HalfMoved,
         ErrorKind::Other,
     ];
     const AUTHS: [AuthError; 13] = [
@@ -2816,32 +2840,12 @@ mod tests {
         assert!(added_to_steam(Lang::Pl, 0).starts_with("Nie dodano"));
     }
 
-    /// The Steam offer and the Steam screen name the account they add to when one is given (several accounts on the
-    /// device); without a name they speak of every account, which is where the shortcut goes.
+    /// „Dodaj do Steam” writes to every Steam account: the offer and the Steam screen say so.
     #[test]
-    fn the_steam_offer_names_the_account_it_adds_to() {
-        assert!(
-            steam_offer_text(Lang::Pl, Some("Blokowy Kuba"))
-                .contains("na koncie Steam „Blokowy Kuba”, więc")
-        );
-        assert!(
-            steam_offer_text(Lang::En, Some("Blokowy Kuba"))
-                .contains("on the Steam account “Blokowy Kuba”, so")
-        );
-        assert!(
-            steam_intro(Lang::Pl, Some("Ania_MC")).contains("na koncie Steam „Ania_MC”. Potem")
-        );
-        assert!(
-            steam_intro(Lang::En, Some("Ania_MC"))
-                .contains("for the Steam account “Ania_MC”. After")
-        );
-        for lang in LANGS {
-            assert_eq!(steam_offer_text(lang, None), t(lang, Str::SteamOfferText));
-            assert_eq!(steam_intro(lang, None), t(lang, Str::SteamIntro));
-            for text in [steam_offer_text(lang, None), steam_intro(lang, None)] {
-                assert!(!text.contains("{}"), "{text}");
-                assert!(text.contains("każdym") || text.contains("every"), "{text}");
-            }
+    fn the_steam_offer_speaks_of_every_account() {
+        for text in [Str::SteamOfferText, Str::SteamIntro] {
+            assert!(t(Lang::Pl, text).contains("na każdym koncie Steam"));
+            assert!(t(Lang::En, text).contains("every Steam account"));
         }
     }
 
@@ -2954,8 +2958,9 @@ mod tests {
             let label = t(lang, next_step_label(NextStep::NewCode));
             assert!(failure_text(lang, &expired).0.contains(label));
             for text in all_texts(lang) {
-                // The split setup's join line is about the pad itself (the keyboard has its own line).
-                if text == t(lang, Str::SplitPressA) {
+                // The split setup's join line and the pick screen's are about the pad itself (the keyboard has its
+                // own lines).
+                if text == t(lang, Str::SplitPressA) || text == t(lang, Str::SplitPickPad) {
                     continue;
                 }
                 assert!(!text.contains(" A,") && !text.contains("Press A"), "{text}");

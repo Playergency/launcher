@@ -21,7 +21,7 @@ use pgl_core::steam::vdf::Shortcuts;
 use pgl_core::{Error, Layout, Result};
 
 use super::{SteamAccount, SteamOutcome};
-use pgl_core::steam::loginusers::{AccountHints, Hints, all_accounts, persona_name};
+use pgl_core::steam::loginusers::{all_accounts, persona_name};
 
 /// How often a closing Steam is looked at, and how long it gets to close.
 const CLOSE_POLL: Duration = Duration::from_millis(500);
@@ -49,21 +49,6 @@ pub(crate) struct SteamEnv {
     pub flatpak: bool,
     pub close_poll: Duration,
     pub close_bound: Duration,
-    /// Where this OS user's own Steam account comes from, ahead of `loginusers.vdf`'s `MostRecent`
-    /// (`pgl_core::steam::loginusers::choose`): the registry (Windows; nothing elsewhere) or fixed values (tests).
-    pub hints: HintSource,
-}
-
-/// [`SteamEnv::hints`].
-#[derive(Debug, Clone)]
-pub(crate) enum HintSource {
-    /// Read when asked: `HKCU\Software\Valve\Steam` on Windows, none elsewhere.
-    Registry,
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "fixed values are the tests' only")
-    )]
-    Fixed(Hints),
 }
 
 impl SteamEnv {
@@ -86,27 +71,7 @@ impl SteamEnv {
             flatpak: pgl_core::host::in_flatpak(),
             close_poll: CLOSE_POLL,
             close_bound: CLOSE_BOUND,
-            hints: HintSource::Registry,
         }
-    }
-
-    /// This OS user's Steam account hints, read now (`ActiveUser` counts only while Steam runs).
-    fn account_hints(&self) -> Box<dyn AccountHints> {
-        match &self.hints {
-            HintSource::Fixed(h) => Box::new(h.clone()),
-            HintSource::Registry if cfg!(windows) => {
-                pgl_core::steam::loginusers::registry_hints(self.running())
-            }
-            HintSource::Registry => Box::new(Hints::default()),
-        }
-    }
-
-    /// The accounts a new entry of ours goes to (`loginusers::targets` with this user's hints).
-    pub(crate) fn targets(
-        &self,
-        installs: &[SteamInstall],
-    ) -> pgl_core::steam::loginusers::Targets {
-        pgl_core::steam::loginusers::targets(installs, &*self.account_hints())
     }
 
     pub(crate) fn installs(&self) -> Vec<SteamInstall> {
@@ -149,23 +114,28 @@ impl SteamEnv {
 
     /// `steam`, started by a waiter of its own once no Steam process of ours is left (polled
     /// as the flow polls, at most as long): a process group of its own, saying nothing, so it
-    /// outlives the launcher. Without a known uid Steam is started at once.
+    /// outlives the launcher. Without a known uid Steam is started at once. In the Flatpak the host's processes
+    /// are out of sight: there the waiter looks at Steam's command pipe, as [`Self::running`] does.
     fn steam_when_gone(&self) -> std::io::Result<Child> {
         if cfg!(windows) && self.program.is_none() {
             return self.steam_when_gone_windows();
         }
-        let Some(uid) = current_uid(&self.proc_root) else {
-            return self.steam(false);
+        let pipe = (self.home.as_deref())
+            .filter(|_| self.flatpak)
+            .map(pgl_core::steam::install::steam_pipe);
+        let (sign, uid) = match (pipe, current_uid(&self.proc_root)) {
+            (Some(pipe), uid) => (pipe, uid.unwrap_or_default()),
+            (None, Some(uid)) => (self.proc_root.clone(), uid),
+            (None, None) => return self.steam(false),
         };
-        let (_, args) = steam_command(InstallKind::Native, false);
-        let program = self.steam_program();
+        let (program, args) = self.steam_argv(false);
         let poll = self.close_poll.max(Duration::from_millis(10));
         let tries = (self.close_bound.as_millis() / poll.as_millis()).max(1);
         let mut cmd = Command::new("/bin/sh");
         cmd.arg("-c")
             .arg(WAIT_THEN_START)
             .arg("pgl-steam-restart")
-            .arg(&self.proc_root)
+            .arg(sign)
             .arg(uid.to_string())
             .arg(tries.to_string())
             .arg(format!("{:.3}", poll.as_secs_f64()))
@@ -178,26 +148,26 @@ impl SteamEnv {
         pgl_core::spawn_retrying_busy(|| cmd.spawn())
     }
 
-    /// `steam` (or `steam -shutdown`) in a process group of its own, saying nothing: it
-    /// outlives the launcher and must not write into its terminal.
-    fn steam(&self, shutdown: bool) -> std::io::Result<Child> {
+    /// What starts Steam or asks it to quit, with its arguments. In the Flatpak there is no `steam`: the host's
+    /// Steam takes the URL through the desktop's handler.
+    fn steam_argv(&self, shutdown: bool) -> (PathBuf, Vec<String>) {
         if self.flatpak && self.program.is_none() {
-            // No `steam` in the sandbox: the host's Steam takes the URL through the desktop's handler.
             let url = if shutdown {
                 "steam://exit"
             } else {
                 "steam://open/main"
             };
-            let mut cmd = Command::new("xdg-open");
-            cmd.arg(url)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .process_group(0);
-            return pgl_core::spawn_retrying_busy(|| cmd.spawn());
+            return ("xdg-open".into(), vec![url.into()]);
         }
         let (_, args) = steam_command(InstallKind::Native, shutdown);
-        let mut cmd = Command::new(self.steam_program());
+        (self.steam_program(), args)
+    }
+
+    /// `steam` (or `steam -shutdown`) in a process group of its own, saying nothing: it
+    /// outlives the launcher and must not write into its terminal.
+    fn steam(&self, shutdown: bool) -> std::io::Result<Child> {
+        let (program, args) = self.steam_argv(shutdown);
+        let mut cmd = Command::new(program);
         cmd.args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -305,10 +275,16 @@ impl Drop for RestartSteam {
 
 /// The waiter [`SteamEnv::steam_when_gone`] runs (`sh -c`): it looks for a `steam` or
 /// `steamwebhelper` process of the uid in the `/proc` given, as core's `steam_running` does,
-/// at most `$3` times `$4` seconds apart, then starts Steam with the rest of its arguments.
+/// at most `$3` times `$4` seconds apart, then starts Steam with the rest of its arguments. A pipe
+/// given in place of `/proc` is Steam's command pipe (the Flatpak): opened for writing without
+/// waiting and nothing written, which only succeeds while Steam reads it (core's `steam_pipe_read`).
 const WAIT_THEN_START: &str = r#"P=$1 U=$2 N=$3 D=$4
 shift 4
 running() {
+  if [ -p "$P" ]; then
+    dd if=/dev/null of="$P" oflag=nonblock conv=nocreat,notrunc 2>/dev/null
+    return
+  fi
   for d in "$P"/[0-9]*; do
     [ "$(stat -c %u "$d" 2>/dev/null)" = "$U" ] || continue
     c=$(cat "$d/comm" 2>/dev/null) || continue
@@ -433,7 +409,7 @@ async fn close_steam(env: &SteamEnv, log: &(dyn Fn(&str) + Sync)) -> Option<bool
     Some(closed)
 }
 
-/// Adds the launcher to Steam on every Steam account of the device (`loginusers::targets`): the
+/// Adds the launcher to Steam on every Steam account of the device (`loginusers::all_accounts`): the
 /// launcher is copied to its fixed place, then the shortcut and the artwork are
 /// written, with Steam closed first (and started again afterwards) when `restart` allows it. A Flatpak
 /// Steam is not supported: nothing is written under it.
@@ -469,13 +445,9 @@ pub(crate) async fn add(
     if !native {
         return Ok(SteamOutcome::FlatpakOnly { exe });
     }
-    // The account first: Steam is never closed for an add that would write nowhere.
-    let to = env.targets(&installs);
-    if to.accounts.is_empty() {
-        if to.undetermined {
-            log("steam: several Steam accounts and none signed in last; nothing written");
-            return Ok(SteamOutcome::AccountUnknown);
-        }
+    // The accounts first: Steam is never closed for an add that would write nowhere.
+    let to = all_accounts(&installs);
+    if to.is_empty() {
         return Ok(SteamOutcome::Applied {
             accounts: Vec::new(),
             flatpak,
@@ -514,7 +486,7 @@ pub(crate) async fn add(
         // The test build moved out of production's place: the old place's entry becomes this one first (Steam is
         // closed now), so the add below finds it and never makes a second entry.
         // That rewrites only entries of ours that are there, on whichever account an older launcher put them.
-        let mut layout_accounts = to.accounts.clone();
+        let mut layout_accounts = to.clone();
         if let Some(legacy) = legacy {
             let legacy: Vec<&Path> = legacy.iter().map(PathBuf::as_path).collect();
             let moved =
@@ -525,7 +497,7 @@ pub(crate) async fn add(
                 }
             }
         }
-        let reports = apply(&to.accounts, &target, &art, Mode::Full);
+        let reports = apply(&to, &target, &art, Mode::Full);
         // Steam Input's "Gamepad with Gyro" layout for the shortcut, while Steam is still stopped (the account written
         // to, and those whose renamed entry is keyed by the new name now); the file is the Deck controller's, so only
         // on a Deck.
@@ -603,36 +575,11 @@ pub(crate) fn shortcut_exe(env: &SteamEnv, layout: &Layout) -> PathBuf {
     }
 }
 
-/// The accounts whose entry of ours counts as "the launcher is in Steam": the account „Dodaj do Steam” writes to, or,
-/// when that is not known, every account. Another person's account holding an entry an older launcher wrote there
-/// never stands for this one's.
-fn entry_accounts(env: &SteamEnv, installs: &[SteamInstall]) -> Vec<PathBuf> {
-    let to = env.targets(installs);
-    if to.accounts.is_empty() {
-        all_accounts(installs)
-    } else {
-        to.accounts
-    }
-}
-
-/// The name Steam shows for the account „Dodaj do Steam” would write to, only when this device has several accounts
-/// (one account needs no name) and Steam has one for it. For the screen only: never logged.
-pub(crate) fn target_name(env: &SteamEnv) -> Option<String> {
-    let installs = env.installs();
-    if all_accounts(&installs).len() < 2 {
-        return None;
-    }
-    match env.targets(&installs).accounts.as_slice() {
-        [one] => persona_name(one),
-        _ => None,
-    }
-}
-
-/// Whether the Steam account „Dodaj do Steam” writes to already has the launcher's entry (install.sh added it, or an
-/// earlier add; [`entry_accounts`]): read only, nothing is written (`pgl_core::steam::shortcut::entry_in`).
+/// Whether a Steam account here already has the launcher's entry (install.sh added it, or an
+/// earlier add): read only, nothing is written (`pgl_core::steam::shortcut::entry_in`).
 pub(crate) fn entry_exists(env: &SteamEnv, layout: &Layout) -> bool {
     let installs = env.installs();
-    pgl_core::steam::shortcut::entry_in(&entry_accounts(env, &installs), &shortcut_exe(env, layout))
+    pgl_core::steam::shortcut::entry_in(&all_accounts(&installs), &shortcut_exe(env, layout))
         // The test build's entry from before its move (rewritten as soon as Steam is closed): it is there.
         || crate::testsplit::legacy_steam_programs(layout).is_some_and(|legacy| {
             let legacy: Vec<&Path> = legacy.iter().map(PathBuf::as_path).collect();
@@ -645,10 +592,10 @@ pub(crate) fn entry_exists(env: &SteamEnv, layout: &Layout) -> bool {
 /// never written, so safe while Steam runs), at once. One line per account; `true` when at least one account has our
 /// entry, read before any picture is written ([`entry_exists`]'s check): pictures that cannot be written never make
 /// install.sh hand the menu entry to SteamOS's "Add to Steam" a second time. The pictures go to every account with our
-/// entry (an older launcher's entries included); "found" is the target account's ([`entry_accounts`]).
+/// entry (an older launcher's entries included); "found" is any account's.
 pub(crate) fn artwork_now(env: &SteamEnv, exe: &Path, art: &Artwork) -> (Vec<String>, bool) {
     let installs = env.installs();
-    let found = pgl_core::steam::shortcut::entry_in(&entry_accounts(env, &installs), exe);
+    let found = pgl_core::steam::shortcut::entry_in(&all_accounts(&installs), exe);
     let reports = apply(&all_accounts(&installs), exe, art, Mode::ArtworkOnly);
     let mut lines: Vec<String> = reports
         .iter()

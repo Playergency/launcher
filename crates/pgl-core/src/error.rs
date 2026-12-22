@@ -38,6 +38,8 @@ pub enum ErrorKind {
     Unsupported,
     /// Another launcher (or `pgl`) is using the data folder right now: close it, or wait.
     Busy,
+    /// A game's interrupted version move cannot be undone right now ([`Error::HalfMoved`]): free its folder, try again.
+    HalfMoved,
     Other,
 }
 
@@ -188,6 +190,10 @@ pub enum Error {
     /// `crate::packmove`): `need` bytes, `free` on the target's file system.
     #[error("not enough free disk space: {need} bytes needed, {free} free")]
     NoSpace { need: u64, free: u64 },
+    /// An interrupted version move whose renamed folders cannot be put back now (a program holds the game's folder, a
+    /// read-only disk): they are whole in `kept`, their only copy, and the game must not start (`crate::packmove`).
+    #[error("an interrupted version move cannot be undone yet: the game's files are in {}", kept.display())]
+    HalfMoved { kept: PathBuf },
     /// The data folder's lock (the path) is held by another process.
     #[error("the data folder is in use by another Playergency Launcher or pgl ({})", .0.display())]
     Locked(PathBuf),
@@ -294,6 +300,7 @@ impl Error {
             Error::Account(_) => ErrorKind::SignInAgain,
             Error::Config(_) | Error::Vdf(_) | Error::ChosenJava(_) => ErrorKind::LocalConfig,
             Error::Locked(_) => ErrorKind::Busy,
+            Error::HalfMoved { .. } => ErrorKind::HalfMoved,
             Error::NoSpace { .. } => ErrorKind::DiskFull,
             Error::Auth(a) => match a {
                 A::NotSignedIn
@@ -386,6 +393,12 @@ mod tests {
             (Error::Account("x".into()), ErrorKind::SignInAgain),
             (Error::Config("x".into()), ErrorKind::LocalConfig),
             (Error::Locked("/r/.lock".into()), ErrorKind::Busy),
+            (
+                Error::HalfMoved {
+                    kept: "/r/old".into(),
+                },
+                ErrorKind::HalfMoved,
+            ),
             (
                 crate::steam::vdf::VdfError::Truncated.into(),
                 ErrorKind::LocalConfig,

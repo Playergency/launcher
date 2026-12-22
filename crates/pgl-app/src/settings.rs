@@ -1,5 +1,8 @@
 //! The launcher's own settings (`launcher.toml` in the data folder): the language and whether
-//! the first-start Steam offer was answered. Game settings live with the instance, not here.
+//! the first-start Steam offer was answered. Game settings live with the instance, not here
+//! (but „Rozdzielczość gry”, [`AppSettings::game_height`]).
+
+use std::collections::BTreeMap;
 
 use pgl_core::{Error, Layout, Result};
 use serde::{Deserialize, Serialize};
@@ -68,6 +71,11 @@ pub struct AppSettings {
     /// „Status na Discordzie” in Ustawienia (on by default): off, the launcher never connects to Discord
     /// (`crate::discord`).
     pub discord: bool,
+    /// „Rozdzielczość gry” in Zaawansowane: the height a game is drawn at in Steam's gaming mode
+    /// (`pgl_core::gameres`), by the game's id; a game without one has the screen's own size. Here and not in the
+    /// game's `instance.toml`, which an older launcher refuses with a field it does not know (this file's unknown
+    /// keys it ignores); no pack update writes this file.
+    pub game_height: BTreeMap<String, u32>,
 }
 
 impl Default for AppSettings {
@@ -89,6 +97,7 @@ impl Default for AppSettings {
             vr: false,
             vr_pack_waits: false,
             discord: true,
+            game_height: BTreeMap::new(),
         }
     }
 }
@@ -134,6 +143,9 @@ struct OnDisk {
     /// Missing: on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     discord: Option<bool>,
+    /// A table, so the last key. Read loosely: a value that is no height is no choice, the rest of the file counts.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    game_height: BTreeMap<String, toml::Value>,
 }
 
 /// A step of the first start's setup, in the order shown. Which of them a start shows is the app's to decide
@@ -261,6 +273,11 @@ impl AppSettings {
             vr: disk.vr,
             vr_pack_waits: disk.vr_pack_waits,
             discord: disk.discord.unwrap_or(true),
+            game_height: (disk.game_height.into_iter())
+                .filter(|(game, _)| pgl_core::instance::valid_name(game))
+                .filter_map(|(game, h)| Some((game, u32::try_from(h.as_integer()?).ok()?)))
+                .filter(|(_, h)| pgl_core::gameres::HEIGHTS.contains(h))
+                .collect(),
         }
     }
 
@@ -334,6 +351,9 @@ impl AppSettings {
             vr: self.vr,
             vr_pack_waits: self.vr_pack_waits,
             discord: (!self.discord).then_some(false),
+            game_height: (self.game_height.iter())
+                .map(|(game, h)| (game.clone(), toml::Value::from(i64::from(*h))))
+                .collect(),
         })
         .map_err(|e| Error::Config(format!("{FILE}: {e}")))
     }
@@ -397,6 +417,37 @@ mod tests {
                 ..Default::default()
             }
         );
+    }
+
+    /// „Rozdzielczość gry” per game: kept in this file, nothing written while no game has one, a value that is no
+    /// height dropped alone; an older launcher's shape of the file (without the key) reads the rest.
+    #[test]
+    fn game_heights_round_trip_and_an_older_launcher_reads_the_file() {
+        let plain = AppSettings::default().to_toml().unwrap();
+        assert!(!plain.contains("game_height"), "{plain}");
+        let set = AppSettings {
+            game_height: [("main".to_string(), 1440), ("grafika".to_string(), 1080)].into(),
+            mangohud: true,
+            ..AppSettings::default()
+        };
+        let text = set.to_toml().unwrap();
+        assert_eq!(AppSettings::parse(&text), set);
+        assert!(
+            text.contains("[game_height]\ngrafika = 1080\nmain = 1440\n"),
+            "{text}"
+        );
+        #[derive(Deserialize)]
+        struct Older {
+            lang: Option<String>,
+            mangohud: bool,
+        }
+        let older: Older = toml::from_str(&text).unwrap();
+        assert!(older.mangohud && older.lang.as_deref() == Some("pl"));
+        let odd = AppSettings::parse(
+            "mangohud = true\n[game_height]\nmain = \"big\"\ngrafika = 1440\nx = -1\ny = 7\n\"../z\" = 720\n",
+        );
+        assert!(odd.mangohud);
+        assert_eq!(odd.game_height, [("grafika".to_string(), 1440)].into());
     }
 
     #[test]

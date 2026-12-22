@@ -949,3 +949,253 @@ fn an_imported_packs_files_are_recorded_by_hash() {
         ["config/c.txt", "mods/a.jar"]
     );
 }
+
+/// The bytes `from` in the file at `at` replaced by `to` (the same length): a stored entry damaged after it was packed.
+fn damage(at: &Path, from: &[u8], to: &[u8]) {
+    assert_eq!(from.len(), to.len());
+    let mut b = std::fs::read(at).unwrap();
+    let i = (b.windows(from.len()).position(|w| w == from)).unwrap();
+    b[i..i + from.len()].copy_from_slice(to);
+    std::fs::write(at, b).unwrap();
+}
+
+/// A pack at `at` whose entries are stored, not deflated, so [`damage`] finds their bytes.
+fn write_stored(at: &Path, entries: &[(&str, &[u8])]) {
+    let opts =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let mut z = zip::ZipWriter::new(std::fs::File::create(at).unwrap());
+    for (name, bytes) in entries {
+        z.start_file(*name, opts).unwrap();
+        z.write_all(bytes).unwrap();
+    }
+    z.finish().unwrap();
+}
+
+/// An override whose bytes are not the ones its CRC-32 names (a damaged zip) fails the install; the damaged file is
+/// never put into the game nor recorded. The same for one shorter than the size its header names.
+#[tokio::test]
+async fn a_damaged_override_fails_the_install() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("p.mrpack");
+    let idx = serde_json::to_vec(&index(vec![])).unwrap();
+    let body = b"the author's settings";
+    let entries: [(&str, &[u8]); 2] = [(mrpack::INDEX, &idx), ("overrides/config/a.txt", body)];
+    write_stored(&p, &entries);
+    damage(&p, body, b"the author's sett!ngs");
+    let t = target(dir.path(), "crc");
+    let pack = mrpack::open(&p).unwrap();
+    let r = mrpack::install(&api(&server), &pack, &t, None, &|_, _| {}).await;
+    assert!(r.is_err(), "{r:?}");
+    assert!(!t.game_dir.join("config/a.txt").exists());
+    // `recorded` (an imported game) leaves a damaged entry out, whatever is on the disk.
+    std::fs::create_dir_all(t.game_dir.join("config")).unwrap();
+    std::fs::write(t.game_dir.join("config/a.txt"), b"the author's sett!ngs").unwrap();
+    assert!(mrpack::recorded(&pack, &t.game_dir).unwrap().is_empty());
+
+    // The central directory says one byte more than the entry holds.
+    write_stored(&p, &entries);
+    let mut b = std::fs::read(&p).unwrap();
+    let central = b.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    b[central + 24..central + 28].copy_from_slice(&(body.len() as u32 + 1).to_le_bytes());
+    std::fs::write(&p, b).unwrap();
+    let t = target(dir.path(), "short");
+    let r = match mrpack::open(&p) {
+        Ok(pack) => mrpack::install(&api(&server), &pack, &t, None, &|_, _| {})
+            .await
+            .map(|_| ()),
+        Err(e) => Err(e),
+    };
+    assert!(r.is_err());
+    assert!(!t.game_dir.join("config/a.txt").exists());
+}
+
+/// The record of the pack's version 1 with `files` (path, what version 1 put there).
+fn version_1(files: &[(&str, &[u8])]) -> Installed {
+    Installed {
+        format: 1,
+        source: Default::default(),
+        name: "Test pack".into(),
+        project_id: Some("P".into()),
+        version_id: Some("V1".into()),
+        version_number: "1".into(),
+        files: (files.iter())
+            .map(|(p, b)| (p.to_string(), sha512(b)))
+            .collect(),
+        projects: Default::default(),
+    }
+}
+
+/// An update that stopped half way (a download that failed, a killed launcher) left files of the new version beside
+/// the old record. The next try takes them for the pack's own, not for the player's changes: they are recorded as the
+/// new version's, so the version after it replaces them. A file the player really changed stays his.
+#[tokio::test]
+async fn an_update_tried_again_owns_what_the_first_try_wrote() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let t = target(dir.path(), "inst");
+    let g = &t.game_dir;
+    std::fs::create_dir_all(g.join("mods")).unwrap();
+    std::fs::create_dir_all(g.join("config")).unwrap();
+    // What the first try wrote: an override and a download (the same file name in both versions).
+    std::fs::write(g.join("config/a.json"), b"pack 2").unwrap();
+    std::fs::write(g.join("mods/m.jar"), b"mod 2").unwrap();
+    std::fs::write(g.join("config/mine.json"), b"player").unwrap();
+    let old = version_1(&[
+        ("config/a.json", b"pack 1"),
+        ("config/mine.json", b"pack 1"),
+        ("mods/m.jar", b"mod 1"),
+    ]);
+    serve(&server, "m.jar", b"mod 2").await;
+    let p = dir.path().join("p.mrpack");
+    write_pack(
+        &p,
+        &index(vec![file(&server, "mods/m.jar", b"mod 2", "required")]),
+        &[
+            ("overrides/config/a.json", b"pack 2"),
+            ("overrides/config/mine.json", b"pack 2"),
+        ],
+    );
+    let two = mrpack::install(
+        &api(&server),
+        &mrpack::open(&p).unwrap(),
+        &t,
+        Some(&old),
+        &|_, _| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(two.files.get("config/a.json"), Some(&sha512(b"pack 2")));
+    assert_eq!(two.files.get("mods/m.jar"), Some(&sha512(b"mod 2")));
+    assert_eq!(two.files.get("config/mine.json"), Some(&sha512(b"pack 1")));
+    // Version 3 replaces the pack's own and keeps the player's.
+    write_pack(
+        &p,
+        &index(vec![]),
+        &[
+            ("overrides/config/a.json", b"pack 3"),
+            ("overrides/config/mine.json", b"pack 3"),
+        ],
+    );
+    mrpack::install(
+        &api(&server),
+        &mrpack::open(&p).unwrap(),
+        &t,
+        Some(&two),
+        &|_, _| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(g.join("config/a.json")).unwrap(), b"pack 3");
+    assert_eq!(
+        std::fs::read(g.join("config/mine.json")).unwrap(),
+        b"player"
+    );
+    assert!(!g.join("mods/m.jar").exists(), "version 3 has no such mod");
+}
+
+/// Names an update must keep are kept in any case: on Windows `Options.txt` is the player's `options.txt`.
+#[tokio::test]
+async fn an_update_keeps_the_players_files_whatever_the_packs_case() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let t = target(dir.path(), "inst");
+    let g = &t.game_dir;
+    std::fs::create_dir_all(g).unwrap();
+    let p = dir.path().join("p.mrpack");
+    write_pack(
+        &p,
+        &index(vec![file(&server, "Servers.dat", b"theirs", "required")]),
+        &[
+            ("overrides/Options.txt", b"renderDistance:2\n"),
+            ("overrides/Saves/w/level.dat", b"pack world"),
+        ],
+    );
+    let old = version_1(&[]);
+    let got = mrpack::install(
+        &api(&server),
+        &mrpack::open(&p).unwrap(),
+        &t,
+        Some(&old),
+        &|_, _| {},
+    )
+    .await
+    .unwrap();
+    assert!(got.files.is_empty(), "{:?}", got.files);
+    for n in ["Options.txt", "Servers.dat", "Saves"] {
+        assert!(!g.join(n).exists(), "{n}");
+    }
+}
+
+/// On Windows the file the player changed, and the one the new version ships under a name that differs only in case,
+/// are one file: the player's stays; a pack that only changed a name's case keeps its file.
+#[cfg(windows)]
+#[tokio::test]
+async fn names_that_differ_in_case_are_one_file_on_windows() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let t = target(dir.path(), "inst");
+    let g = &t.game_dir;
+    std::fs::create_dir_all(g.join("config")).unwrap();
+    std::fs::write(g.join("config/Mine.json"), b"player").unwrap();
+    std::fs::write(g.join("config/Same.json"), b"same").unwrap();
+    let p = dir.path().join("p.mrpack");
+    write_pack(
+        &p,
+        &index(vec![]),
+        &[
+            ("overrides/config/mine.json", b"pack 2"),
+            ("overrides/config/same.json", b"same"),
+        ],
+    );
+    let old = version_1(&[
+        ("config/Mine.json", b"pack 1"),
+        ("config/Same.json", b"same"),
+    ]);
+    mrpack::install(
+        &api(&server),
+        &mrpack::open(&p).unwrap(),
+        &t,
+        Some(&old),
+        &|_, _| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        std::fs::read(g.join("config/Mine.json")).unwrap(),
+        b"player"
+    );
+    assert_eq!(std::fs::read(g.join("config/Same.json")).unwrap(), b"same");
+}
+
+/// A shader loader's settings the pack shipped and the player never touched stay where they are when the new version
+/// ships them again: never written over, never removed as stale.
+#[tokio::test]
+async fn an_update_keeps_the_shader_settings_the_pack_shipped() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let t = target(dir.path(), "inst");
+    let g = &t.game_dir;
+    std::fs::create_dir_all(g.join("config")).unwrap();
+    std::fs::write(g.join("config/iris.properties"), b"shaderPack=One.zip\n").unwrap();
+    let p = dir.path().join("p.mrpack");
+    write_pack(
+        &p,
+        &index(vec![]),
+        &[("overrides/config/iris.properties", b"shaderPack=Two.zip\n")],
+    );
+    let old = version_1(&[("config/iris.properties", b"shaderPack=One.zip\n")]);
+    mrpack::install(
+        &api(&server),
+        &mrpack::open(&p).unwrap(),
+        &t,
+        Some(&old),
+        &|_, _| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        std::fs::read(g.join("config/iris.properties")).unwrap(),
+        b"shaderPack=One.zip\n"
+    );
+}

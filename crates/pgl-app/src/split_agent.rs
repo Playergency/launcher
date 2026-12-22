@@ -12,6 +12,7 @@
 //!
 //! All run before any display connection or data-folder lock (`split_entry`).
 
+use crate::i18n;
 use pgl_core::split::{self, AgentPlan, Phase, PlayerState, padwake, rejoin, sway};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -721,6 +722,7 @@ async fn agent(plan: &AgentPlan, log: &Log) -> Result<(), (u8, String)> {
                             pad_file: slot.pad_file.clone(),
                             choice: rejoin::choice_file(&plan.state, p),
                             tile: Some((tile.w, tile.h)),
+                            lang: plan.keys.lang().into(),
                         };
                         let _ = std::fs::remove_file(&spec.choice);
                         let _ = std::fs::remove_file(spec.choice.with_extension("keys"));
@@ -810,6 +812,11 @@ struct PlayerEnv<'a> {
     real_runtime: Option<&'a Path>,
 }
 
+/// The language of a plan or a pick file by its code; an unknown or empty one (an older file): Polish.
+pub(crate) fn plan_lang(code: &str) -> i18n::Lang {
+    crate::settings::lang_from_code(code).unwrap_or_default()
+}
+
 /// Starts one player's gamescope (its argv, its own runtime folder), at the session's start and again for a rejoin.
 fn spawn_player(
     plan: &AgentPlan,
@@ -839,7 +846,10 @@ fn spawn_argv(
         .env_remove("PGL_SPLIT_LD_RESTORE")
         .env(
             "PULSE_PROP",
-            format!("application.name='Playergency – Gracz {n}'"),
+            format!(
+                "application.name='Playergency – {}'",
+                i18n::split_player(plan_lang(plan.keys.lang()), n)
+            ),
         )
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);

@@ -383,7 +383,15 @@ pub fn finish_staging(
         return fail(InstallError::Checksum);
     }
     platform::make_executable(&part)?;
-    fs::rename(&part, &staged)?;
+    if let Err(e) = fs::rename(&part, &staged) {
+        // Windows: the file under that name may still be mapped as a program (its `--version` check just ended) and
+        // can then be neither overwritten nor deleted, only renamed: set aside, gone with the staging folder.
+        if !staged.exists() {
+            return Err(e.into());
+        }
+        fs::rename(&staged, free_name(&staged))?;
+        fs::rename(&part, &staged)?;
+    }
     Ok(Staged {
         version: version.clone(),
         path: staged,

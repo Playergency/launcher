@@ -68,7 +68,7 @@ fn lang_in(text: &str) -> Option<String> {
 /// played before this feature) counts a language other than the game's default and other than `ours` (what this
 /// start would write) as the player's.
 pub fn detect(game_dir: &Path, ours: &str) -> Option<String> {
-    let text = std::fs::read_to_string(game_dir.join(OPTIONS)).ok()?;
+    let text = crate::optfile::read(&game_dir.join(OPTIONS)).ok()??;
     let now = lang_in(&text)?.to_ascii_lowercase();
     if !valid_code(&now) {
         return None;
@@ -87,32 +87,25 @@ pub fn detect(game_dir: &Path, ours: &str) -> Option<String> {
 /// every other line kept, a missing file made with the one line – and remembers it in [`MARKER`].
 pub fn write(game_dir: &Path, code: &str, minecraft: &str) -> std::io::Result<()> {
     let spelled = spelled_for(code, minecraft);
-    let path = game_dir.join(OPTIONS);
-    let old = match std::fs::read_to_string(&path) {
-        Ok(t) => Some(t),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
-    };
-    let text = old.as_deref().unwrap_or("");
-    let mut out = String::with_capacity(text.len() + 16);
-    let mut done = false;
-    for line in text.lines() {
-        if line.starts_with("lang:") {
-            if !done {
-                out.push_str(&format!("lang:{spelled}\n"));
-                done = true;
+    crate::optfile::edit(&game_dir.join(OPTIONS), |text| {
+        let mut out = String::with_capacity(text.len() + 16);
+        let mut done = false;
+        for line in text.lines() {
+            if line.starts_with("lang:") {
+                if !done {
+                    out.push_str(&format!("lang:{spelled}\n"));
+                    done = true;
+                }
+            } else {
+                out.push_str(line);
+                out.push('\n');
             }
-        } else {
-            out.push_str(line);
-            out.push('\n');
         }
-    }
-    if !done {
-        out.push_str(&format!("lang:{spelled}\n"));
-    }
-    if old.as_deref() != Some(out.as_str()) {
-        crate::fsutil::write_atomic(&path, out.as_bytes(), 0o644).map_err(std::io::Error::other)?;
-    }
+        if !done {
+            out.push_str(&format!("lang:{spelled}\n"));
+        }
+        Some(out)
+    })?;
     crate::fsutil::write_atomic(
         &game_dir.join(MARKER),
         format!("{}\n", code.to_ascii_lowercase()).as_bytes(),

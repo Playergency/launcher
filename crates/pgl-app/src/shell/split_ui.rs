@@ -71,6 +71,7 @@ impl Shell {
             accounts: &self.state.accounts,
             worlds: &worlds,
             packs: &packs,
+            lang,
         };
         let startable = setup.ready() && setup.packs_ok(&choices);
         let cards: Vec<AnyElement> = (0..usize::from(setup.slots))
@@ -89,6 +90,7 @@ impl Shell {
         // S6.8: players on different versions meet only on a server; a pack set the machine cannot hold.
         let apart = setup.versions_differ(&choices);
         let short = self.state.split_short_of_ram(setup);
+        let outer = self.state.split_outer(setup);
         let play = widgets::button(PLAY, false, t(lang, Str::SplitPlay));
         let play = if startable && !setup.starting {
             self.wired(play, PLAY, cx)
@@ -119,6 +121,14 @@ impl Shell {
             }))
             .children(self.split_seats_line(setup, setup.pads_offered(&choices), cx))
             .children(own_world.then(|| caption(t(lang, Str::SplitOneWorld))))
+            // Drawn smaller than the screen („Rozdzielczość gry” of player 1's game): said here, where the start is.
+            .children((outer != self.state.outer_px).then(|| {
+                caption(
+                    t(lang, Str::SplitGameRes)
+                        .replace("{}", &crate::i18n::game_size_value(lang, Some(outer))),
+                )
+                .debug_selector(|| "split-game-res".into())
+            }))
             .children(apart.then(|| {
                 caption(t(lang, Str::SplitVersionsDiffer))
                     .debug_selector(|| "split-versions".into())

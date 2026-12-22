@@ -17,6 +17,9 @@ use crate::layout::Layout;
 
 /// How many files of each kind are listed.
 pub const KEEP: usize = 3;
+/// How many run logs of one game stay in `logs/` ([`prune_runs`]): more than the viewer lists, so a player asked for
+/// "the log of the day before" still has it. Each is at most about 32 MB (`logcap`), most far smaller.
+pub const KEEP_RUNS: usize = 10;
 /// How much of a file's beginning [`cause`] reads.
 const HEAD_BYTES: u64 = 256 * 1024;
 
@@ -53,6 +56,25 @@ pub struct LogFile {
 
 /// Regular files of `dir` whose names `keep` accepts, newest first, at most [`KEEP`].
 fn newest(dir: &Path, keep: impl Fn(&str) -> bool) -> Vec<(String, PathBuf)> {
+    let mut found = by_age(dir, keep);
+    found.truncate(KEEP);
+    found
+}
+
+/// Deletes the run logs of `instance` older than its newest [`KEEP_RUNS`] (by last write, the viewer's order), before
+/// a game of it starts, so none of them is a running game's. Only names of this game's run logs
+/// (`<instance>-YYYYmmdd-HHMMSS.log`) and only regular files: crash files, other games' logs and the launcher's own
+/// stay. Best effort: a log that cannot be deleted stays for the next start.
+pub fn prune_runs(layout: &Layout, instance: &str) {
+    for (_, path) in
+        (by_age(&layout.logs(), |n| is_run_log(n, instance)).into_iter()).skip(KEEP_RUNS)
+    {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Regular files of `dir` whose names `keep` accepts, newest first.
+fn by_age(dir: &Path, keep: impl Fn(&str) -> bool) -> Vec<(String, PathBuf)> {
     let mut found: Vec<(SystemTime, String, PathBuf)> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -73,7 +95,6 @@ fn newest(dir: &Path, keep: impl Fn(&str) -> bool) -> Vec<(String, PathBuf)> {
         })
         .collect();
     found.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
-    found.truncate(KEEP);
     found.into_iter().map(|(_, n, p)| (n, p)).collect()
 }
 

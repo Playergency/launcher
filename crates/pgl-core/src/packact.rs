@@ -25,23 +25,140 @@
 //! Self-contained (std, serde_json, sha2): the test rig builds this very file into its play check
 //! (`pgl_rig::mc`, `#[path]`), so the game is started with the launcher's own writer.
 
-use std::io::Result;
+use std::io::{ErrorKind, Result, Write};
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-/// A temp file beside `path` renamed over it.
+/// A temp file beside `path`, on the disk before it is renamed over it: a power cut leaves the old file or the new
+/// one, never an empty one.
 fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     // Not `crate::os`: this file is also compiled inside pgl-rig (`#[path]`).
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let tmp = path.with_extension("pgl-tmp");
-    std::fs::write(&tmp, bytes)?;
+    let write = || {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        #[cfg(unix)]
+        f.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        #[cfg(windows)]
+        let _ = mode;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)
+    };
+    if let Err(e) = write() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    // The rename itself (Windows has no such call; its rename is journaled).
     #[cfg(unix)]
-    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode))?;
-    #[cfg(windows)]
-    let _ = mode;
-    std::fs::rename(&tmp, path)
+    if let Some(dir) = path.parent() {
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(())
+}
+
+/// The bytes of the file at `path`, `None` only when there is none. Any other failure (a file another program holds, no
+/// right to read it) is an error: a file that could not be read is never taken for an empty one and written over.
+fn read_file(path: &Path) -> Result<Option<Vec<u8>>> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(Some(b)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// [`read_file`], a missing file as an empty one.
+fn read_settings(path: &Path) -> Result<Vec<u8>> {
+    Ok(read_file(path)?.unwrap_or_default())
+}
+
+/// A settings file as lines, each with its own ending (none on a last line without one). Bytes, never decoded: a line
+/// in a legacy code page (an old game on Windows) stays exactly as it was.
+struct Lines(Vec<(Vec<u8>, &'static [u8])>);
+
+impl Lines {
+    fn of(text: &[u8]) -> Self {
+        Lines(
+            (text.split_inclusive(|b| *b == b'\n'))
+                .map(|l| {
+                    let (l, end): (&[u8], &'static [u8]) = if let Some(l) = l.strip_suffix(b"\r\n")
+                    {
+                        (l, b"\r\n")
+                    } else if let Some(l) = l.strip_suffix(b"\n") {
+                        (l, b"\n")
+                    } else {
+                        (l, b"")
+                    };
+                    (l.to_vec(), end)
+                })
+                .collect(),
+        )
+    }
+
+    /// The ending a new line gets: the file's first one.
+    fn ending(&self) -> &'static [u8] {
+        self.0
+            .first()
+            .map(|(_, e)| *e)
+            .filter(|e| !e.is_empty())
+            .unwrap_or(b"\n")
+    }
+
+    /// A new line before line `at` (its count: at the end, after a last line that gets its ending now).
+    fn insert(&mut self, at: usize, line: String) {
+        let end = self.ending();
+        if at == self.0.len()
+            && let Some(last) = self.0.last_mut().filter(|l| l.1.is_empty())
+        {
+            last.1 = end;
+        }
+        self.0.insert(at, (line.into_bytes(), end));
+    }
+
+    fn push(&mut self, line: String) {
+        self.insert(self.0.len(), line);
+    }
+
+    fn bytes(self) -> Vec<u8> {
+        (self.0.into_iter())
+            .flat_map(|(mut l, end)| {
+                l.extend_from_slice(end);
+                l
+            })
+            .collect()
+    }
+
+    /// Each `(key, whole line)` set: the first line of that key (`key_of`) replaced, later ones dropped, else appended.
+    fn set(&mut self, new: &[(&str, String)], key_of: impl Fn(&[u8]) -> Option<&[u8]>) {
+        let mut done = vec![false; new.len()];
+        self.0.retain_mut(|(line, _)| {
+            let Some(i) =
+                key_of(line).and_then(|k| new.iter().position(|(n, _)| n.as_bytes() == k))
+            else {
+                return true;
+            };
+            if done[i] {
+                return false;
+            }
+            *line = new[i].1.clone().into_bytes();
+            done[i] = true;
+            true
+        });
+        for (_, line) in (new.iter().zip(&done))
+            .filter(|(_, d)| !**d)
+            .map(|(n, _)| n)
+        {
+            self.push(line.clone());
+        }
+    }
+}
+
+/// The part of `line` before its first `:` (an `options.txt` key).
+fn option_key(line: &[u8]) -> Option<&[u8]> {
+    line.split(|b| *b == b':').next()
 }
 
 /// The marker beside the content record: the hash of the pin set and activation the folder's settings were last
@@ -137,21 +254,24 @@ pub fn apply(game_dir: &Path, marker_dir: &Path, key: &str, act: &Activation) ->
 /// [`apply`] without the record: `act` into `game_dir` unless `marker` holds `key`.
 fn write_into(game_dir: &Path, marker: &Path, key: &str, act: &Activation) -> Result<bool> {
     let marker = marker.to_path_buf();
-    let before = std::fs::read_to_string(&marker).ok();
-    if before.as_deref().is_some_and(|m| m.trim() == key) {
+    let before = read_file(&marker)?;
+    if before
+        .as_deref()
+        .is_some_and(|m| m.trim_ascii() == key.as_bytes())
+    {
         return Ok(false);
     }
     if before.is_none() && !act.options.is_empty() {
         let path = game_dir.join(OPTIONS);
-        let old = std::fs::read_to_string(&path).unwrap_or_default();
+        let old = read_settings(&path)?;
         let pairs: Vec<(&str, &str)> = (act.options.iter())
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();
-        write_atomic(&path, set_options(&old, &pairs).as_bytes(), 0o644)?;
+        write_atomic(&path, &set_options(&old, &pairs), 0o644)?;
     }
     if let Some(shader) = &act.shader {
         let path = game_dir.join(IRIS_CONFIG);
-        let old = std::fs::read_to_string(&path).unwrap_or_default();
+        let old = read_settings(&path)?;
         let text = set_properties(
             &old,
             &[("enableShaders", "true"), ("shaderPack", &escape(shader))],
@@ -159,26 +279,22 @@ fn write_into(game_dir: &Path, marker: &Path, key: &str, act: &Activation) -> Re
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        write_atomic(&path, text.as_bytes(), 0o644)?;
+        write_atomic(&path, &text, 0o644)?;
         if !act.shader_options.is_empty() {
             let dir = game_dir.join("shaderpacks");
             std::fs::create_dir_all(&dir)?;
             let path = dir.join(format!("{shader}.txt"));
-            let old = std::fs::read_to_string(&path).unwrap_or_default();
+            let old = read_settings(&path)?;
             let pairs: Vec<(&str, &str)> = (act.shader_options.iter())
                 .map(|(k, v)| (k.as_str(), v.as_str()))
                 .collect();
-            write_atomic(&path, set_properties(&old, &pairs).as_bytes(), 0o644)?;
+            write_atomic(&path, &set_properties(&old, &pairs), 0o644)?;
         }
     }
     if !act.resource_packs.is_empty() {
         let path = game_dir.join(OPTIONS);
-        let old = std::fs::read_to_string(&path).unwrap_or_default();
-        write_atomic(
-            &path,
-            set_resource_packs(&old, &act.resource_packs).as_bytes(),
-            0o644,
-        )?;
+        let old = read_settings(&path)?;
+        write_atomic(&path, &set_resource_packs(&old, &act.resource_packs), 0o644)?;
     }
     apply_settings(game_dir, &act.settings)?;
     for pattern in &act.remove {
@@ -279,8 +395,13 @@ pub fn read_record(marker_dir: &Path) -> Option<(String, Activation)> {
 
 /// What the instance's own game folder has switched on now, for an instance with no record yet: Iris's shader
 /// (when shaders are on) and the `file/` resource packs of `options.txt`. Keyed on those, so it is written once.
+/// `None` also when one of the two is there but cannot be read now: not known is not "nothing switched on".
 pub fn read_current(game_dir: &Path) -> Option<(String, Activation)> {
-    let iris = std::fs::read_to_string(game_dir.join(IRIS_CONFIG)).unwrap_or_default();
+    let text = |name: &str| {
+        let bytes = read_settings(&game_dir.join(name)).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let iris = text(IRIS_CONFIG)?;
     let prop = |name: &str| {
         iris.lines()
             .filter(|l| !l.trim_start().starts_with('#'))
@@ -293,10 +414,12 @@ pub fn read_current(game_dir: &Path) -> Option<(String, Activation)> {
         Some("false") => None,
         _ => prop("shaderPack").filter(|s| !s.is_empty()),
     };
-    let options = std::fs::read_to_string(game_dir.join(OPTIONS)).unwrap_or_default();
-    let resource_packs: Vec<String> = (list_of(&options, "resourcePacks").into_iter().rev())
-        .filter_map(|p| p.strip_prefix("file/").map(str::to_string))
-        .collect();
+    let options = text(OPTIONS)?;
+    let resource_packs: Vec<String> = (list_of(options.as_bytes(), "resourcePacks")
+        .into_iter()
+        .rev())
+    .filter_map(|p| p.strip_prefix("file/").map(str::to_string))
+    .collect();
     let act = Activation {
         shader,
         resource_packs,
@@ -402,13 +525,17 @@ fn apply_settings(game_dir: &Path, settings: &[(String, String, String)]) -> Res
             continue;
         }
         let path = game_dir.join(file);
-        let old = std::fs::read_to_string(&path).unwrap_or_default();
+        let old = read_settings(&path)?;
         let pairs: Vec<(&str, &str)> = (settings.iter())
             .filter(|(f, _, _)| f == file)
             .map(|(_, k, v)| (k.as_str(), v.as_str()))
             .collect();
         let text = if file.ends_with(".json") {
-            set_json(&old, &pairs)
+            let Ok(old) = std::str::from_utf8(&old) else {
+                eprintln!("packact: {file} is not UTF-8, left as it is");
+                continue;
+            };
+            set_json(old, &pairs).into_bytes()
         } else if file.ends_with(".toml") {
             set_toml(&old, &pairs)
         } else {
@@ -417,7 +544,7 @@ fn apply_settings(game_dir: &Path, settings: &[(String, String, String)]) -> Res
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        write_atomic(&path, text.as_bytes(), 0o644)?;
+        write_atomic(&path, &text, 0o644)?;
     }
     Ok(())
 }
@@ -460,54 +587,53 @@ fn set_json(text: &str, pairs: &[(&str, &str)]) -> String {
 /// A TOML settings file with each dotted key set: in the table `[all but the last part]` (its header line, any
 /// indentation), the first `last = …` line replaced keeping its indentation, else added under the header; a missing
 /// table is appended. Comments and every other line stay as they are.
-fn set_toml(text: &str, pairs: &[(&str, &str)]) -> String {
-    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+fn set_toml(text: &[u8], pairs: &[(&str, &str)]) -> Vec<u8> {
+    let mut lines = Lines::of(text);
+    let indent = |l: &[u8]| -> String {
+        (l.iter().take_while(|b| b.is_ascii_whitespace()))
+            .map(|b| char::from(*b))
+            .collect()
+    };
     for (key, value) in pairs {
         let Some((table, name)) = key.rsplit_once('.') else {
             continue;
         };
         let header = format!("[{table}]");
-        let start = lines.iter().position(|l| l.trim() == header);
+        let start = (lines.0.iter()).position(|(l, _)| l.trim_ascii() == header.as_bytes());
         let Some(start) = start else {
-            if lines.last().is_some_and(|l| !l.trim().is_empty()) {
+            if (lines.0.last()).is_some_and(|(l, _)| !l.trim_ascii().is_empty()) {
                 lines.push(String::new());
             }
             lines.push(header);
             lines.push(format!("{name} = {value}"));
             continue;
         };
-        let end = (lines.iter().skip(start + 1))
-            .position(|l| l.trim_start().starts_with('['))
-            .map_or(lines.len(), |n| start + 1 + n);
+        let end = (lines.0.iter().skip(start + 1))
+            .position(|(l, _)| l.trim_ascii_start().starts_with(b"["))
+            .map_or(lines.0.len(), |n| start + 1 + n);
         let found = (start + 1..end).find(|&i| {
-            let t = lines[i].trim_start();
-            !t.starts_with('#') && t.split('=').next().is_some_and(|k| k.trim() == name)
+            let t = lines.0[i].0.trim_ascii();
+            !t.starts_with(b"#")
+                && (t.split(|b| *b == b'=').next())
+                    .is_some_and(|k| k.trim_ascii() == name.as_bytes())
         });
         match found {
             Some(i) => {
-                let indent: String = lines[i].chars().take_while(|c| c.is_whitespace()).collect();
-                lines[i] = format!("{indent}{name} = {value}");
+                let line = &mut lines.0[i].0;
+                *line = format!("{}{name} = {value}", indent(line)).into_bytes();
             }
             None => {
                 // The table's own indentation (its first line), else one tab more than its header.
-                let first = lines.get(start + 1).filter(|_| start + 1 < end);
-                let indent: String = match first.filter(|l| !l.trim().is_empty()) {
-                    Some(l) => l.chars().take_while(|c| c.is_whitespace()).collect(),
-                    None => {
-                        let h: String = lines[start]
-                            .chars()
-                            .take_while(|c| c.is_whitespace())
-                            .collect();
-                        format!("{h}\t")
-                    }
+                let first = lines.0.get(start + 1).filter(|_| start + 1 < end);
+                let indent = match first.filter(|(l, _)| !l.trim_ascii().is_empty()) {
+                    Some((l, _)) => indent(l),
+                    None => format!("{}\t", indent(&lines.0[start].0)),
                 };
                 lines.insert(start + 1, format!("{indent}{name} = {value}"));
             }
         }
     }
-    let mut s = lines.join("\n");
-    s.push('\n');
-    s
+    lines.bytes()
 }
 
 /// A value as `java.util.Properties.load` reads it (ISO-8859-1, review 9): `\`, space, `: = # !` escaped with a
@@ -538,70 +664,45 @@ pub(crate) fn escape(v: &str) -> String {
 }
 
 /// `text` with each `key=value` set: the first line of that key replaced (later ones dropped), else appended.
-fn set_properties(text: &str, pairs: &[(&str, &str)]) -> String {
-    let mut out: Vec<String> = Vec::new();
-    let mut done = vec![false; pairs.len()];
-    for line in text.lines() {
-        let k = line.split(['=', ':']).next().unwrap_or("").trim();
-        match pairs.iter().position(|(p, _)| *p == k) {
-            Some(i) if !line.trim_start().starts_with('#') => {
-                if !done[i] {
-                    out.push(format!("{}={}", pairs[i].0, pairs[i].1));
-                    done[i] = true;
-                }
-            }
-            _ => out.push(line.to_string()),
-        }
-    }
-    for (i, (k, v)) in pairs.iter().enumerate() {
-        if !done[i] {
-            out.push(format!("{k}={v}"));
-        }
-    }
-    let mut s = out.join("\n");
-    s.push('\n');
-    s
+fn set_properties(text: &[u8], pairs: &[(&str, &str)]) -> Vec<u8> {
+    let new: Vec<(&str, String)> = (pairs.iter())
+        .map(|(k, v)| (*k, format!("{k}={v}")))
+        .collect();
+    let mut lines = Lines::of(text);
+    lines.set(&new, |l| {
+        let k = l.split(|b| matches!(b, b'=' | b':')).next()?.trim_ascii();
+        (!k.starts_with(b"#")).then_some(k)
+    });
+    lines.bytes()
 }
 
 /// `options.txt` with each `key:value` set: the first line of that key replaced (later ones dropped), else appended.
-fn set_options(text: &str, pairs: &[(&str, &str)]) -> String {
-    let mut out: Vec<String> = Vec::new();
-    let mut done = vec![false; pairs.len()];
-    for line in text.lines() {
-        let k = line.split(':').next().unwrap_or("");
-        match pairs.iter().position(|(p, _)| *p == k) {
-            Some(i) => {
-                if !done[i] {
-                    out.push(format!("{}:{}", pairs[i].0, pairs[i].1));
-                    done[i] = true;
-                }
-            }
-            None => out.push(line.to_string()),
-        }
-    }
-    for (i, (k, v)) in pairs.iter().enumerate() {
-        if !done[i] {
-            out.push(format!("{k}:{v}"));
-        }
-    }
-    let mut s = out.join("\n");
-    s.push('\n');
-    s
+fn set_options(text: &[u8], pairs: &[(&str, &str)]) -> Vec<u8> {
+    let new: Vec<(&str, String)> = (pairs.iter())
+        .map(|(k, v)| (*k, format!("{k}:{v}")))
+        .collect();
+    let mut lines = Lines::of(text);
+    lines.set(&new, option_key);
+    lines.bytes()
 }
 
-/// The list of an `options.txt` line `name:[…]`; an unreadable one is empty.
-fn list_of(text: &str, name: &str) -> Vec<String> {
-    let prefix = format!("{name}:");
-    (text.lines().find_map(|l| l.strip_prefix(&prefix)))
-        .and_then(|v| serde_json::from_str(v).ok())
+/// The list of an `options.txt` line `name:[…]`; an unreadable one is empty. Bytes that are not UTF-8 read as U+FFFD.
+fn list_of(text: &[u8], name: &str) -> Vec<String> {
+    line_of(text, name)
+        .and_then(|v| serde_json::from_str(&String::from_utf8_lossy(v)).ok())
         .unwrap_or_default()
+}
+
+/// The value of `text`'s first `name:` line.
+fn line_of<'a>(text: &'a [u8], name: &str) -> Option<&'a [u8]> {
+    (text.split(|b| *b == b'\n')).find_map(|l| l.strip_prefix(name.as_bytes())?.strip_prefix(b":"))
 }
 
 /// `options.txt` with `resourcePacks` as vanilla, the built-in entries already there (our pad mod's among them)
 /// in their order, then `ours` lowest priority first; `incompatibleResourcePacks` keeps its other entries, never
 /// ours (the game would not select a compatible pack it names, module docs). Every other line stays; missing lines
 /// are appended.
-fn set_resource_packs(text: &str, ours: &[String]) -> String {
+fn set_resource_packs(text: &[u8], ours: &[String]) -> Vec<u8> {
     let files: Vec<String> = ours.iter().rev().map(|f| format!("file/{f}")).collect();
     let mut packs = vec!["vanilla".to_string()];
     for p in list_of(text, "resourcePacks") {
@@ -615,40 +716,22 @@ fn set_resource_packs(text: &str, ours: &[String]) -> String {
         }
     }
     packs.extend(files.iter().cloned());
-    let mut incompatible = list_of(text, "incompatibleResourcePacks");
-    incompatible.retain(|p| !files.contains(p));
-    let lines = [
-        (
-            "resourcePacks",
-            serde_json::to_string(&packs).unwrap_or_default(),
-        ),
-        (
-            "incompatibleResourcePacks",
-            serde_json::to_string(&incompatible).unwrap_or_default(),
-        ),
-    ];
-    let mut out: Vec<String> = Vec::new();
-    let mut done = [false; 2];
-    for line in text.lines() {
-        let k = line.split(':').next().unwrap_or("");
-        match lines.iter().position(|(n, _)| *n == k) {
-            Some(i) => {
-                if !done[i] {
-                    out.push(format!("{}:{}", lines[i].0, lines[i].1));
-                    done[i] = true;
-                }
-            }
-            None => out.push(line.to_string()),
-        }
+    let line = |name: &'static str, list: &[String]| {
+        let list = serde_json::to_string(list).unwrap_or_default();
+        (name, format!("{name}:{list}"))
+    };
+    let mut new = vec![line("resourcePacks", &packs)];
+    // A list with a name in another encoding is left alone: it cannot be written back as it was, and none of ours
+    // (all UTF-8) made it so.
+    const INCOMPATIBLE: &str = "incompatibleResourcePacks";
+    if line_of(text, INCOMPATIBLE).is_none_or(|v| std::str::from_utf8(v).is_ok()) {
+        let mut incompatible = list_of(text, INCOMPATIBLE);
+        incompatible.retain(|p| !files.contains(p));
+        new.push(line(INCOMPATIBLE, &incompatible));
     }
-    for (i, (n, v)) in lines.iter().enumerate() {
-        if !done[i] {
-            out.push(format!("{n}:{v}"));
-        }
-    }
-    let mut s = out.join("\n");
-    s.push('\n');
-    s
+    let mut lines = Lines::of(text);
+    lines.set(&new, option_key);
+    lines.bytes()
 }
 
 #[cfg(test)]
@@ -1031,9 +1114,9 @@ mod tests {
     #[test]
     fn the_pad_pack_keeps_its_place_under_its_new_id() {
         let text =
-            "resourcePacks:[\"vanilla\",\"playergency_pad_look\",\"playergency_pad\",\"fabric\"]\n";
+            b"resourcePacks:[\"vanilla\",\"playergency_pad_look\",\"playergency_pad\",\"fabric\"]\n";
         assert_eq!(
-            set_resource_packs(text, &["Fresh.zip".into()]),
+            String::from_utf8(set_resource_packs(text, &["Fresh.zip".into()])).unwrap(),
             "resourcePacks:[\"vanilla\",\"playergency_pad_look\",\"fabric\",\"file/Fresh.zip\"]\nincompatibleResourcePacks:[]\n"
         );
     }
@@ -1152,5 +1235,105 @@ mod tests {
                 .unwrap();
         assert_eq!(n["a"]["b"], "c");
         assert!(!dir.path().join("escape.json").exists());
+    }
+
+    /// Settings files in a legacy code page (an old game on Windows) or with Windows line endings: only our own lines
+    /// change, every other byte stays, a last line without an ending keeps none added to it unless a line follows.
+    #[test]
+    fn files_that_are_not_utf_8_keep_every_other_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("game");
+        std::fs::create_dir_all(game.join("config")).unwrap();
+        std::fs::create_dir_all(game.join("shaderpacks")).unwrap();
+        let mut a = act();
+        a.shader = Some("S.zip".into());
+        a.shader_options = vec![("SHADOWS".into(), "0".into())];
+        a.options = vec![("renderDistance".into(), "8".into())];
+        a.settings = vec![("config/m.toml".into(), "t.on".into(), "false".into())];
+        let put = |f: &str, b: &[u8]| std::fs::write(game.join(f), b).unwrap();
+        put(
+            OPTIONS,
+            b"lastServer:\xbfwiat\r\nrenderDistance:12\r\nresourcePacks:[\"vanilla\",\"fabric\",\"file/\xbf.zip\"]\r\nincompatibleResourcePacks:[]\r\nlang:pl_pl",
+        );
+        put(
+            IRIS_CONFIG,
+            b"#\xbf\r\nenableShaders=false\r\nshaderPack=\r\nx=1",
+        );
+        put("shaderpacks/S.zip.txt", b"NAME=\xbf\nSHADOWS=2\n");
+        put(
+            "config/m.toml",
+            b"# \xbf\r\n[t]\r\n\ton = true\r\nother = 1",
+        );
+        assert!(apply(&game, dir.path(), "k", &a).unwrap());
+        let get = |f: &str| std::fs::read(game.join(f)).unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&get(OPTIONS)),
+            String::from_utf8_lossy(b"lastServer:\xbfwiat\r\nrenderDistance:8\r\nresourcePacks:[\"vanilla\",\"fabric\",\"file/Low.zip\",\"file/FreshAnimations_v1.11.2.zip\"]\r\nincompatibleResourcePacks:[]\r\nlang:pl_pl")
+        );
+        assert!(get(OPTIONS).starts_with(b"lastServer:\xbfwiat\r\n"));
+        assert_eq!(
+            get(IRIS_CONFIG),
+            b"#\xbf\r\nenableShaders=true\r\nshaderPack=S.zip\r\nx=1"
+        );
+        assert_eq!(get("shaderpacks/S.zip.txt"), b"NAME=\xbf\nSHADOWS=0\n");
+        assert_eq!(
+            get("config/m.toml"),
+            b"# \xbf\r\n[t]\r\n\ton = false\r\nother = 1"
+        );
+    }
+
+    /// A settings file that is there but cannot be read (here a folder at its name) stops the activation: nothing
+    /// is written over it and the marker is not set, so the next Play tries again. A JSON file in another encoding is
+    /// left as it is (the mod reads it, we cannot), the rest goes in.
+    #[test]
+    fn a_settings_file_that_cannot_be_read_is_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("game");
+        std::fs::create_dir_all(game.join("config")).unwrap();
+        let mut a = act();
+        a.settings = vec![("config/m.json".into(), "a.b".into(), "1".into())];
+        let body = b"{\"name\":\"\xbf\",\"a\":{\"b\":2}}";
+        std::fs::write(game.join("config/m.json"), body).unwrap();
+        assert!(apply(&game, dir.path(), "k", &a).unwrap());
+        assert_eq!(std::fs::read(game.join("config/m.json")).unwrap(), body);
+        assert!(game.join(IRIS_CONFIG).is_file());
+        assert_eq!(
+            read_settings(&game.join("nothing.txt")).unwrap(),
+            b"",
+            "a missing file is empty"
+        );
+        assert!(read_settings(&game.join("config")).is_err());
+    }
+
+    /// Another program holds the file for a moment (here: no right to read it): an error and the file as it was,
+    /// never a new file with only our lines.
+    #[cfg(unix)]
+    #[test]
+    fn a_locked_settings_file_stays_and_the_next_play_tries_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("game");
+        std::fs::create_dir_all(&game).unwrap();
+        let options = game.join(OPTIONS);
+        std::fs::write(&options, "key_key.jump:key.keyboard.j\n").unwrap();
+        let mode = |m| std::fs::set_permissions(&options, std::fs::Permissions::from_mode(m));
+        mode(0o000).unwrap();
+        if std::fs::read(&options).is_ok() {
+            return; // root reads it anyway
+        }
+        let r = apply(&game, dir.path(), "k", &act());
+        mode(0o644).unwrap();
+        assert!(r.is_err());
+        assert_eq!(
+            std::fs::read_to_string(&options).unwrap(),
+            "key_key.jump:key.keyboard.j\n"
+        );
+        assert!(!dir.path().join(MARKER).exists());
+        assert!(apply(&game, dir.path(), "k", &act()).unwrap());
+        assert!(
+            std::fs::read_to_string(&options)
+                .unwrap()
+                .starts_with("key_key.jump:key.keyboard.j\nresourcePacks:")
+        );
     }
 }

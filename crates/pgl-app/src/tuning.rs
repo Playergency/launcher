@@ -23,6 +23,8 @@ pub const HEAP_RESERVE_MB: u64 = 2048;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Opt {
     Heap,
+    /// „Rozdzielczość gry” (`pgl_core::gameres`): kept per game in `launcher.toml`, offered in Steam's gaming mode.
+    GameRes,
     GameMode,
     JvmArgs,
     /// „Język gry”: the pack's language, or the launcher's (`pgl_core::gamelang`).
@@ -38,8 +40,9 @@ pub enum Opt {
 }
 
 impl Opt {
-    pub const ALL: [Opt; 8] = [
+    pub const ALL: [Opt; 9] = [
         Opt::Heap,
+        Opt::GameRes,
         Opt::GameMode,
         Opt::MangoHud,
         Opt::JvmArgs,
@@ -99,6 +102,12 @@ pub struct Tuning {
     pub game_lang: Option<String>,
     /// The device's „MangoHud” (`AppSettings::mangohud`): not the instance's, saved apart when it changed.
     pub mangohud: bool,
+    /// „Rozdzielczość gry” (`AppSettings::game_height`): the height the game is drawn at, `None` the screen's own.
+    /// Not the instance's, saved apart when it changed.
+    pub game_height: Option<u32>,
+    /// The gaming-mode screen the sizes are offered for (the state fills it in; `None` outside gaming mode). Not part
+    /// of the value.
+    pub game_screen: Option<(u32, u32)>,
     /// „Java gry”: `None` is „Automatyczna”.
     pub java_path: Option<std::path::PathBuf>,
     /// What „Java gry” steps through after „Automatyczna”: the system's Javas that fit the game (the state fills
@@ -118,6 +127,7 @@ impl PartialEq for Tuning {
             && self.gamescope == o.gamescope
             && self.game_lang == o.game_lang
             && self.mangohud == o.mangohud
+            && self.game_height == o.game_height
             && self.java_path == o.java_path
             && self.env == o.env
             && self.wrapper == o.wrapper
@@ -134,6 +144,8 @@ impl Tuning {
             gamescope: config.gamescope.clone(),
             game_lang: config.game_lang.clone(),
             mangohud: false,
+            game_height: None,
+            game_screen: None,
             java_path: config.java_path.clone(),
             java_choices: Vec::new(),
             env: config.env.clone(),
@@ -164,6 +176,8 @@ impl Tuning {
             Opt::JvmArgs => self.extra_jvm_args.is_empty(),
             Opt::GameLang => self.game_lang.is_none(),
             Opt::MangoHud => !self.mangohud,
+            // A larger screen's choice stands at this screen's own size: nothing to put back here.
+            Opt::GameRes => self.game_size().is_none(),
             Opt::Java => self.java_path.is_none(),
             Opt::Env => self.env.is_empty(),
             Opt::Wrapper => self.wrapper.is_empty(),
@@ -178,10 +192,16 @@ impl Tuning {
             Opt::JvmArgs => self.extra_jvm_args.clear(),
             Opt::GameLang => self.game_lang = None,
             Opt::MangoHud => self.mangohud = false,
+            Opt::GameRes => self.game_height = None,
             Opt::Java => self.java_path = None,
             Opt::Env => self.env.clear(),
             Opt::Wrapper => self.wrapper.clear(),
         }
+    }
+
+    /// The size the game is drawn at when it is smaller than the screen.
+    pub fn game_size(&self) -> Option<(u32, u32)> {
+        pgl_core::gameres::size_at(self.game_height, self.game_screen?)
     }
 
     /// Whether a step (`more`: to the right) from where `opt` stands leads anywhere. The
@@ -243,6 +263,10 @@ impl Tuning {
                     .unwrap_or(0);
                 let to = if more { at + 1 } else { at + choices.len() - 1 } % choices.len();
                 next.java_path = choices[to].clone();
+            }
+            Opt::GameRes => {
+                next.game_height =
+                    pgl_core::gameres::step(self.game_height, self.game_screen?, more)?;
             }
             // Typed on „Opcje uruchamiania”, not stepped.
             Opt::JvmArgs | Opt::Env | Opt::Wrapper => return None,
@@ -381,6 +405,8 @@ mod tests {
             env: [("MANGOHUD".to_string(), "1".to_string())].into(),
             wrapper: vec!["prime-run".into()],
             gamemode: GameModePref::Off,
+            game_height: Some(1080),
+            game_screen: Some((3840, 2160)),
             gamescope: GamescopeOpts {
                 enabled: true,
                 width: 1920,
@@ -474,6 +500,34 @@ mod tests {
 
     /// „Język gry” goes round „Jak w launcherze” → Polski → English; a language picked in game is one more stop
     /// while it is the setting; A puts „Jak w launcherze” back.
+    #[test]
+    fn the_games_size_steps_down_from_the_screens_own() {
+        let host = host(16384);
+        let mut t = defaults();
+        assert!(
+            !t.can_step(Opt::GameRes, &host, false),
+            "not in gaming mode"
+        );
+        t.game_screen = Some((3840, 2160));
+        assert!(t.is_default(Opt::GameRes) && !t.can_step(Opt::GameRes, &host, true));
+        assert!(t.step(Opt::GameRes, &host, false) && t.step(Opt::GameRes, &host, false));
+        assert_eq!(
+            (t.game_height, t.game_size()),
+            (Some(1440), Some((2560, 1440)))
+        );
+        assert!(!t.is_default(Opt::GameRes));
+        // On the Deck's own screen that choice is the screen's size, and kept for the TV.
+        t.game_screen = Some((1280, 800));
+        assert!(t.is_default(Opt::GameRes) && t.game_height == Some(1440));
+        t.game_screen = Some((3840, 2160));
+        t.restore(Opt::GameRes);
+        assert_eq!(t, defaults());
+        // The game's own file never holds it.
+        t.game_height = Some(1080);
+        let cfg = InstanceConfig::new("main", "26.3");
+        assert_eq!(t.apply(&cfg), cfg);
+    }
+
     #[test]
     fn game_language_steps_round_and_restores() {
         let host = host(16384);

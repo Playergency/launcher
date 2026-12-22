@@ -15,6 +15,9 @@
 //! - `.pgl-previous/` files the snapshot's record names are put back when missing (a later change removes an
 //!   item's earlier previous file).
 //! - A snapshot that cannot be taken removes the one before it: it would bring back a state older than the change.
+//! - **A pack's update has its own way back** ([`before_update`]): when it fails, exactly what it did is undone. With an
+//!   untested snapshot kept, that is a copy of its own ([`UNDO_DIR`]) beside it, never the snapshot, which is older
+//!   (what the player added since would go with a failed update) and stays his.
 //! - **The game's versions with it:** a change that also moves the game to another Minecraft version (a modpack's
 //!   update across versions) notes the game's versions as they were in the snapshot ([`keep_game`], `game.json`):
 //!   the content it holds runs on those only, so whoever restores it puts them back too ([`game_was`]). The first
@@ -35,6 +38,8 @@ use std::{
 };
 
 pub const SNAPSHOT_DIR: &str = ".pgl-snapshot";
+/// The content right before a pack's update, only while it runs and only beside an untested snapshot ([`before_update`]).
+const UNDO_DIR: &str = ".pgl-update-undo";
 const INFO: &str = "snapshot.json";
 /// `.pgl-previous/` inside the snapshot.
 const PREVIOUS: &str = "previous";
@@ -201,6 +206,59 @@ pub fn take(target: &Target, reason: &str) -> Result<()> {
     swapped
 }
 
+/// The content as it was right before a pack's update ([`before_update`]).
+#[derive(Debug)]
+#[must_use = "an update ends with `done` or `roll_back`"]
+pub struct Undo {
+    dir: PathBuf,
+    /// `dir` is the update's own ([`UNDO_DIR`]), not the snapshot it took.
+    own: bool,
+}
+
+/// The way back of a pack's update that is about to start: the snapshot taken now ([`take`]) or, where an untested one
+/// must stay, a copy beside it. An error: there is no way back, the update must not start.
+pub fn before_update(target: &Target, reason: &str) -> Result<Undo> {
+    let undo = target.dir.join(UNDO_DIR);
+    // Left by a launcher killed in an update.
+    clear(&undo);
+    if info(target).is_none_or(|i| i.tested) {
+        take(target, reason)?;
+        return Ok(Undo {
+            dir: target.dir.join(SNAPSHOT_DIR),
+            own: false,
+        });
+    }
+    if let Err(e) = build(target, &undo, reason) {
+        clear(&undo);
+        return Err(e);
+    }
+    Ok(Undo {
+        dir: undo,
+        own: true,
+    })
+}
+
+impl Undo {
+    /// The update went in.
+    pub fn done(self) {
+        if self.own {
+            clear(&self.dir);
+        }
+    }
+
+    /// The update failed: the content as it was before it (as [`restore`] puts a snapshot back). The player's own
+    /// untested snapshot stays as it was, untested.
+    pub fn roll_back(self, target: &Target) -> Result<()> {
+        restore_from(target, &self.dir)?;
+        if self.own {
+            clear(&self.dir);
+        } else {
+            mark_tested(&target.dir);
+        }
+        Ok(())
+    }
+}
+
 fn build(target: &Target, tmp: &Path, reason: &str) -> Result<()> {
     for kind in Kind::ALL {
         mirror(&target.folder(kind), &tmp.join(kind.folder()))?;
@@ -285,6 +343,13 @@ pub fn restore(target: &Target) -> Result<()> {
     if info(target).is_none() {
         return Err(Error::Config("no snapshot of the content is kept".into()));
     }
+    restore_from(target, &dir)?;
+    mark_tested(&target.dir);
+    Ok(())
+}
+
+/// [`restore`] from the kept content in `dir`.
+fn restore_from(target: &Target, dir: &Path) -> Result<()> {
     let mut staged: Vec<(PathBuf, PathBuf)> = Vec::new();
     for kind in Kind::ALL {
         let live = target.folder(kind);
@@ -338,7 +403,6 @@ pub fn restore(target: &Target) -> Result<()> {
     }
     // The previous files the restored record may name: only the missing ones, nothing replaced.
     let _ = fill_missing(&dir.join(PREVIOUS), &target.dir.join(PREVIOUS_DIR));
-    mark_tested(&target.dir);
     Ok(())
 }
 
@@ -408,6 +472,44 @@ mod tests {
             fs::read(t.record_path()).unwrap_or_default(),
             b"{\"format\":1,\"items\":[]}"
         );
+        assert!(info(&t).is_some_and(|i| i.tested));
+    }
+
+    /// A pack's update that fails after the player added a mod since the last untested snapshot: only the update is
+    /// undone, his mod and his snapshot stay. With no such snapshot the update takes one, as before.
+    #[test]
+    fn a_failed_update_undoes_only_itself() {
+        let t0 = tempfile::tempdir().unwrap();
+        let t = inst(&t0);
+        let mods = t.folder(Kind::Mod);
+        write(&mods.join("pack.jar"), b"1");
+        take(&t, "install").unwrap();
+        write(&mods.join("mine.jar"), b"mine");
+        write(&t.record_path(), b"with mine");
+        let kept = info(&t);
+        // Left by a killed one.
+        write(&t.dir.join(UNDO_DIR).join("mods/old.jar"), b"old");
+        let undo = before_update(&t, "pack").unwrap();
+        fs::remove_file(mods.join("pack.jar")).unwrap();
+        write(&mods.join("pack.jar"), b"2");
+        write(&t.record_path(), b"half");
+        undo.roll_back(&t).unwrap();
+        assert_eq!(names(&mods), ["mine.jar", "pack.jar"]);
+        assert_eq!(fs::read(mods.join("pack.jar")).unwrap(), b"1");
+        assert_eq!(fs::read(t.record_path()).unwrap(), b"with mine");
+        assert_eq!(info(&t), kept);
+        assert!(!t.dir.join(UNDO_DIR).exists());
+        // One that goes in leaves nothing behind, and the snapshot his.
+        before_update(&t, "pack").unwrap().done();
+        assert_eq!(info(&t), kept);
+        assert!(!t.dir.join(UNDO_DIR).exists());
+        // Tested: the update's own snapshot, which offers no way back after a failure it already undid.
+        mark_tested(&t.dir);
+        let undo = before_update(&t, "pack").unwrap();
+        assert_eq!(info(&t).map(|i| i.reason), Some("pack".into()));
+        write(&mods.join("half.jar"), b"2");
+        undo.roll_back(&t).unwrap();
+        assert_eq!(names(&mods), ["mine.jar", "pack.jar"]);
         assert!(info(&t).is_some_and(|i| i.tested));
     }
 

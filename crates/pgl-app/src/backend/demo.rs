@@ -514,6 +514,9 @@ impl Demo {
         forward.abort();
         self.game_stop.end();
         self.busy.store(false, SeqCst);
+        if install {
+            self.emit(BackendEvent::PlayEnded);
+        }
         // "Played today" is true only of a game that was really started.
         let played = install && matches!(ran, Ok(Some(_)));
         match ran {
@@ -794,12 +797,6 @@ impl Scenario {
             );
         }
         all
-    }
-
-    /// The name the Steam offer shows for one account it adds to: none, as on a real device since „Dodaj do Steam”
-    /// writes to every account (the offer then says so).
-    pub fn steam_target(self) -> Option<&'static str> {
-        None
     }
 
     /// `Some` for the scenarios of the Steam flow: they play a start from the desktop,

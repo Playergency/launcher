@@ -1,5 +1,5 @@
 //! Our entry in Steam's `shortcuts.vdf`: the appid, finding and updating the entry in place,
-//! and writing it plus the library artwork on every Steam account of the device (`loginusers::targets`).
+//! and writing it plus the library artwork on every Steam account of the device (`loginusers::all_accounts`).
 
 use super::install::{InstallKind, SteamInstall, user_dirs};
 use super::vdf::{MAX_INPUT, Shortcuts, Value, VdfError};
@@ -236,7 +236,7 @@ fn holds_old_flatpak_entry(user_dir: &Path) -> bool {
 
 /// Whether one of the account folders `accounts` has our entry for `exe` ([`find_launcher`]): read only, a
 /// `shortcuts.vdf` that is missing, too large, not a regular file or cannot be parsed counts as no entry. The first
-/// start asks this of the account „Dodaj do Steam” would write to (`loginusers::targets`) before it offers the step
+/// start asks this of the account „Dodaj do Steam” would write to (`loginusers::all_accounts`) before it offers the step
 /// (install.sh may have added the entry already).
 pub fn entry_in(accounts: &[PathBuf], exe: &Path) -> bool {
     accounts.iter().any(|u| {
@@ -575,7 +575,7 @@ pub enum UserProblem {
 }
 
 /// Writes our shortcut and artwork on each account folder of `accounts`. `Full` makes an entry; its caller passes
-/// every account of the native installs (`loginusers::targets`). `ArtworkOnly` touches only an account that has our entry, so it may be given every
+/// every account of the native installs (`loginusers::all_accounts`). `ArtworkOnly` touches only an account that has our entry, so it may be given every
 /// account (`loginusers::all_accounts`; an older launcher wrote to all of them). A Flatpak Steam's folders are never
 /// passed. The caller must make sure Steam is not running for `Full`
 /// (`steam_running`): Steam rewrites `shortcuts.vdf` on exit and would drop our change.

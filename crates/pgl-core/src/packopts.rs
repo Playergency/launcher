@@ -26,7 +26,6 @@
 //! jar, which comes from no official source here).
 
 use crate::error::{Error, Result};
-use crate::fsutil::write_atomic;
 use std::path::{Path, PathBuf};
 
 /// How a game version keeps its resource packs in `options.txt` (module docs).
@@ -403,7 +402,7 @@ fn write(path: &Path, old: &[u8], new: &[u8]) -> Result<()> {
             source,
         })?;
     }
-    write_atomic(path, new, 0o644)
+    crate::fsutil::write_players_file(path, new)
 }
 
 /// What a game folder has switched on: its resource pack files (highest first) and its shader pack.

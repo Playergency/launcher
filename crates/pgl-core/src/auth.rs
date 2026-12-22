@@ -124,6 +124,14 @@ pub struct Session {
 
 /// How long a sign-in waits for the gamertag's XSTS answer before it goes on without one (review 1.0 N5).
 const GAMERTAG_WAIT: Duration = Duration::from_secs(5);
+/// The longest lifetime taken from a server's answer: far over any real one (a Minecraft token lives a day, a device
+/// code 15 minutes), so nothing real is shortened, and far under what overflows a clock, which would panic.
+const LIFETIME_MAX: Duration = Duration::from_secs(366 * 86400);
+
+/// A number of seconds a server named, capped at [`LIFETIME_MAX`].
+fn lifetime(secs: u64) -> Duration {
+    Duration::from_secs(secs).min(LIFETIME_MAX)
+}
 
 /// How long an offline session lasts (one evening's play; the launch checks it like any other).
 pub const OFFLINE_SESSION: Duration = Duration::from_secs(12 * 3600);
@@ -418,8 +426,8 @@ impl Auth {
     /// the deadline. Stops by itself with [`AuthError::CodeExpired`] once `expires_in` has
     /// elapsed, whatever the server keeps answering.
     pub async fn poll_device(&self, dc: &DeviceCode) -> Result<MsTokens> {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(dc.expires_in);
-        let mut interval = Duration::from_secs(dc.interval).max(self.min_interval);
+        let deadline = tokio::time::Instant::now() + lifetime(dc.expires_in);
+        let mut interval = lifetime(dc.interval).max(self.min_interval);
         let url = self.token_url();
         loop {
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -600,7 +608,7 @@ impl Auth {
             "Minecraft login response",
         )?;
         let access_token = Secret::new(mc.access_token);
-        let expires_at = SystemTime::now() + Duration::from_secs(mc.expires_in);
+        let expires_at = SystemTime::now() + lifetime(mc.expires_in);
 
         // Ownership.
         let url = format!("{}/entitlements/mcstore", self.ep.mc_services);
@@ -1255,6 +1263,53 @@ mod tests {
         assert!(!s.expires_within(Duration::from_secs(60)));
         // The mock knows no second relying party: no gamertag, and nothing failed for it.
         assert_eq!(s.gamertag(), None);
+    }
+
+    /// A lifetime no server means (`u64::MAX` seconds) is capped, never a panic: the clock's own type overflows.
+    #[tokio::test]
+    async fn an_absurd_token_lifetime_is_capped() {
+        let server = MockServer::start().await;
+        mount_xbl(&server).await;
+        mount_xsts_ok(&server).await;
+        login_matcher()
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "mc-token", "expires_in": u64::MAX
+            })))
+            .mount(&server)
+            .await;
+        mount_entitlements(&server, json!([{"name": "game_minecraft"}])).await;
+        mount_profile(
+            &server,
+            ResponseTemplate::new(200).set_body_json(json!({
+                "id": "069a79f444e94726a5befca90e38aaf5", "name": "Notch", "skins": []
+            })),
+        )
+        .await;
+        let s = auth(&server).await.minecraft_session(&ms()).await.unwrap();
+        assert!(!s.expires_within(Duration::from_secs(60)));
+        assert!(s.expires_within(Duration::from_secs(2 * 366 * 86400)));
+    }
+
+    /// The same for the device code: its lifetime and its interval (with `slow_down` on top) are capped.
+    #[tokio::test]
+    async fn an_absurd_device_code_lifetime_or_interval_never_panics() {
+        let server = MockServer::start().await;
+        mount_token(&server, tokens_body(), 1).await;
+        let t = auth(&server).await.poll_device(&dc(u64::MAX)).await;
+        assert!(t.is_ok(), "{t:?}");
+        // The interval waits at most until the code expires; slow_down adds to it.
+        mount_token(&server, oauth_error("slow_down"), 1).await;
+        let client = http_client(
+            ClientOpts { allow_http: true },
+            crate::net::AllowedHosts::default(),
+        )
+        .unwrap();
+        let a = Auth::new(client, Endpoints::all(&server.uri()), Some("cid".into())).unwrap();
+        let code = DeviceCode {
+            interval: u64::MAX,
+            ..dc(1)
+        };
+        assert_eq!(auth_err(a.poll_device(&code).await), AuthError::CodeExpired);
     }
 
     async fn mount_gamertag(server: &MockServer, resp: ResponseTemplate) {

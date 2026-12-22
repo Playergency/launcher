@@ -1,0 +1,17 @@
+# Lint errors scripts/flathub-lint expects, one "<check> <error> [site|public]" a line, each with its reason. `site`:
+# expected only while the metainfo's screenshot URLs do not answer (scripts/flatpak-shots-live); `public`: only while
+# github.com/Playergency/launcher is private. Once those are live the entries count as errors again.
+#
+# The screenshots are fetched from playergency.com/flathub/ at build time; before the site is deployed they 404 and the
+# build's catalogue has none.
+appstream screenshot-image-not-found site
+builddir appstream-missing-screenshots site
+repo appstream-missing-screenshots site
+# Flathub's own build mirrors the screenshots (flatpak-builder --mirror-screenshots-url=https://dl.flathub.org/media);
+# our repo's build does not and must not point at Flathub's mirror.
+repo appstream-screenshots-not-mirrored-in-ostree
+# The metainfo's vcs-browser and bugtracker URLs point at the source repository, private until release day.
+appstream url-not-reachable public
+# Our own manifest builds this tree (`type: dir` sources); Flathub's copy uses git and file sources instead
+# (scripts/flathub-manifest), which the submission-manifest check lints.
+own-manifest-as-flathub module-playergency-launcher-source-dir-not-allowed

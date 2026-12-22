@@ -20,7 +20,7 @@
 use crate::error::{Error, Result};
 use crate::modrinth::mrpack::{ENTRIES_MAX, UNPACKED_MAX, safe_path};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 /// What is taken from a game folder.
@@ -649,10 +649,8 @@ fn unzip(path: &Path, root: &str, game: &Path) -> Result<usize> {
             path: at.clone(),
             source,
         })?;
-        std::io::copy(&mut (&mut f).take(size), &mut out).map_err(|source| Error::Io {
-            path: at.clone(),
-            source,
-        })?;
+        crate::modrinth::mrpack::read_whole(&mut f, size, |b| out.write_all(b))
+            .map_err(|e| crate::modrinth::mrpack::entry_err(path, &rel, &at, e))?;
         n += 1;
     }
     Ok(n)
@@ -661,7 +659,6 @@ fn unzip(path: &Path, root: &str, game: &Path) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
 
     fn zip_of(at: &Path, entries: &[(&str, &[u8])]) {
         let mut z = zip::ZipWriter::new(fs::File::create(at).unwrap());
@@ -680,6 +677,26 @@ mod tests {
     }
 
     const FABRIC: &str = r#",{"uid":"net.fabricmc.intermediary","version":"26.3"},{"uid":"net.fabricmc.fabric-loader","version":"0.20.1"}"#;
+
+    /// A file in the zip whose bytes are not the ones its CRC-32 names fails the import (a damaged world or mod is
+    /// never taken for the player's own).
+    #[test]
+    fn a_damaged_zip_entry_fails_the_import() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("g.zip");
+        let mut z = zip::ZipWriter::new(fs::File::create(&p).unwrap());
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        z.start_file("saves/w/level.dat", stored).unwrap();
+        z.write_all(b"the whole world").unwrap();
+        z.finish().unwrap();
+        assert_eq!(unzip(&p, "", &d.path().join("ok")).unwrap(), 1);
+        let mut b = fs::read(&p).unwrap();
+        let i = b.windows(15).position(|w| w == b"the whole world").unwrap();
+        b[i] = b'T';
+        fs::write(&p, b).unwrap();
+        assert!(unzip(&p, "", &d.path().join("bad")).is_err());
+    }
 
     #[cfg(unix)]
     /// A Prism instance folder (the shape of a real one: `instance.cfg`, `mmc-pack.json`, `minecraft/`): version,

@@ -17,6 +17,7 @@ use gpui::{
 };
 use pgl_core::split::rejoin::{self, Choice, Key, PICK_LINES, PickFocus, PickSpec};
 
+use crate::i18n::{self, Str, t};
 use crate::theme;
 
 /// The players' colours, as the setup's cards and the pad mod's tag.
@@ -257,16 +258,16 @@ impl PickView {
 }
 
 /// The line's text.
-fn label(c: Choice) -> &'static str {
+fn label(c: Choice) -> Str {
     match c {
-        Choice::Play => "Graj dalej",
+        Choice::Play => Str::SplitPickPlay,
     }
 }
 
 /// The line's note.
-fn note(c: Choice) -> &'static str {
+fn note(c: Choice) -> Str {
     match c {
-        Choice::Play => "Ta sama paczka i konto – dołączysz do tej samej gry",
+        Choice::Play => Str::SplitPickPlayNote,
     }
 }
 
@@ -277,6 +278,7 @@ impl Render for PickView {
             window.scale_factor(),
         )));
         let n = self.spec.player;
+        let lang = crate::split_agent::plan_lang(&self.spec.lang);
         let colour = PLAYER_COLOURS[usize::from(n.clamp(1, 4) - 1)];
         let keyboard = self.spec.pad_file.is_none();
         let lines = PICK_LINES.iter().enumerate().map(|(i, c)| {
@@ -305,13 +307,13 @@ impl Render for PickView {
                     div()
                         .text_size(rems(1.25))
                         .font_weight(FontWeight::BOLD)
-                        .child(label(*c)),
+                        .child(t(lang, label(*c))),
                 )
                 .child(
                     div()
                         .text_size(rems(0.875))
                         .text_color(rgb(theme::MUTED))
-                        .child(note(*c)),
+                        .child(t(lang, note(*c))),
                 )
         });
         div()
@@ -338,24 +340,27 @@ impl Render for PickView {
                     .text_size(rems(1.5))
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgb(colour))
-                    .child(format!("Gracz {n}")),
+                    .child(i18n::split_player(lang, n)),
             )
             .child(
                 div()
                     .text_size(rems(1.))
                     .text_color(rgb(theme::MUTED))
-                    .child("Wyszedłeś z gry. Zagrasz jeszcze raz?"),
+                    .child(t(lang, Str::SplitPickLeft)),
             )
             .children(lines)
             .child(
                 div()
                     .text_size(rems(0.875))
                     .text_color(rgb(theme::MUTED))
-                    .child(if keyboard {
-                        "Enter albo kliknięcie – wybierz"
-                    } else {
-                        "A – wybierz"
-                    }),
+                    .child(t(
+                        lang,
+                        if keyboard {
+                            Str::SplitPickKeyboard
+                        } else {
+                            Str::SplitPickPad
+                        },
+                    )),
             )
     }
 }
@@ -363,6 +368,7 @@ impl Render for PickView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Lang;
 
     #[test]
     fn the_keyboard_players_keys_drive_the_pick() {
@@ -415,6 +421,11 @@ mod tests {
         let old = r#"{"player":2,"pad_file":null,"choice":"/x/pick-2.choice"}"#;
         let s: PickSpec = serde_json::from_str(old).unwrap();
         assert_eq!(s.tile, None);
+        // Nor a language: Polish.
+        assert_eq!(crate::split_agent::plan_lang(&s.lang), Lang::Pl);
+        assert_eq!(crate::split_agent::plan_lang("en"), Lang::En);
+        assert_eq!(i18n::split_player(Lang::En, 2), "Player 2");
+        assert_eq!(t(Lang::En, label(Choice::Play)), "Keep playing");
     }
 
     #[test]

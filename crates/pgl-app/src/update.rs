@@ -525,6 +525,23 @@ fn fail_of(e: &UpdateError) -> Fail {
     }
 }
 
+/// The shell is up: the running version `v` marked healthy; `false` when the mark could not be written (logged).
+fn mark_healthy(layout: &Layout, paths: &Paths, v: &Version) -> bool {
+    let log = |text: String| crate::diag::launcher_log_line(layout, &format!("update: {text}"));
+    let marked = install::mark_healthy(paths, v);
+    if let Err(e) = &marked {
+        log(format!("health mark: {e}"));
+    }
+    // Windows: "Installed apps" shows the version that runs now, also after a self-update.
+    #[cfg(windows)]
+    if let Some(dir) = paths.target().parent()
+        && let Err(e) = crate::setup::sys::refresh_entry(dir, &v.to_string())
+    {
+        log(format!("installed apps entry: {e}"));
+    }
+    marked.is_ok()
+}
+
 impl Worker {
     fn send(&self, e: Event) {
         let _ = self.tx.try_send(e);
@@ -534,7 +551,7 @@ impl Worker {
         crate::diag::launcher_log_line(&self.layout, &format!("update: {text}"));
     }
 
-    fn run(mut self) {
+    fn run(self) {
         // Which copy this is and who updates it: the Windows install check reads this line.
         #[cfg(windows)]
         self.log(&format!(
@@ -574,8 +591,34 @@ impl Worker {
                 ));
                 self.send(Event::SwapFailed { version });
             }
-            self.serve().await;
+            self.work().await;
         });
+    }
+
+    /// [`Worker::serve`], with the health mark written the moment the shell says so: `serve` reads no request while it
+    /// checks or downloads, and a mark that waited for that would count a good version's quick quits as starts that
+    /// never reached the shell.
+    async fn work(mut self) {
+        let (tx, rx) = async_channel::unbounded();
+        let requests = std::mem::replace(&mut self.rx, rx);
+        let own = (self.kind == InstallKind::Own)
+            .then(current_version)
+            .flatten();
+        let (layout, paths) = (self.layout.clone(), self.paths.clone());
+        let pass_on = async move {
+            while let Ok(r) = requests.recv().await {
+                if matches!(r, Request::Healthy)
+                    && let Some(v) = &own
+                    && !mark_healthy(&layout, &paths, v)
+                {
+                    continue;
+                }
+                if tx.send(r).await.is_err() {
+                    return;
+                }
+            }
+        };
+        tokio::join!(pass_on, self.serve());
     }
 
     async fn serve(&mut self) {
@@ -589,6 +632,8 @@ impl Worker {
         };
         let mut offer: Option<Offer> = None;
         let mut owed = Owed::default();
+        // The version swapped in this run: the channel offers it until the next start, but it is not installed again.
+        let mut readied: Option<String> = None;
         // A channel with no release for this platform yet said so once this run (see `no_release`).
         let mut no_release_said = false;
         // Self-completion: due once the shell is up (the health mark first), then again on its own backoff while
@@ -670,22 +715,9 @@ impl Worker {
                     }
                 }
                 Some(Request::Healthy) => {
-                    if self.kind == InstallKind::Own
-                        && let Some(v) = current_version()
-                    {
-                        if let Err(e) = install::mark_healthy(&self.paths, &v) {
-                            self.log(&format!("health mark: {e}"));
-                        } else {
-                            // Healthy: this version now makes its install complete (then prunes).
-                            finish_at = soon(Duration::ZERO);
-                        }
-                        // Windows: "Installed apps" shows the version that runs now, also after a self-update.
-                        #[cfg(windows)]
-                        if let Some(dir) = self.paths.target().parent()
-                            && let Err(e) = crate::setup::sys::refresh_entry(dir, &v.to_string())
-                        {
-                            self.log(&format!("installed apps entry: {e}"));
-                        }
+                    // Marked already ([`Worker::work`]): this version now makes its install complete (then prunes).
+                    if self.kind == InstallKind::Own && current_version().is_some() {
+                        finish_at = soon(Duration::ZERO);
                     }
                     continue;
                 }
@@ -725,6 +757,12 @@ impl Worker {
                             Found::TooOld { latest, .. } => self.send(Event::TooOld {
                                 latest: latest.to_string(),
                             }),
+                            Found::Available(o) if readied == Some(o.version.to_string()) => {
+                                self.send(Event::Installed {
+                                    version: o.version.to_string(),
+                                    auto: true,
+                                });
+                            }
                             Found::Available(o) => {
                                 self.log(&format!(
                                     "{} offered on {}",
@@ -740,7 +778,8 @@ impl Worker {
                                 let auto = self.mode == Mode::Auto && backend.can_install();
                                 offer = Some(o);
                                 if auto {
-                                    owed.install = !self.install(backend, &offer, true).await;
+                                    owed.install =
+                                        !self.install(backend, &offer, true, &mut readied).await;
                                 }
                             }
                         }
@@ -771,7 +810,7 @@ impl Worker {
             }
             if install {
                 let auto = self.mode == Mode::Auto;
-                owed.install = !self.install(backend, &offer, auto).await;
+                owed.install = !self.install(backend, &offer, auto, &mut readied).await;
             }
         }
     }
@@ -855,12 +894,13 @@ impl Worker {
         }
     }
 
-    /// Downloads and swaps in `offer`. Returns false when a game paused it (to be resumed after the game).
+    /// Downloads and swaps in `offer` (then `readied`). Returns false when a game paused it (to be resumed after it).
     async fn install(
         &self,
         backend: &dyn UpdateBackend,
         offer: &Option<Offer>,
         auto: bool,
+        readied: &mut Option<String>,
     ) -> bool {
         let Some(offer) = offer else {
             return true;
@@ -906,6 +946,7 @@ impl Worker {
                     "{} installed (runs from the next start)",
                     offer.version
                 ));
+                *readied = Some(offer.version.to_string());
                 self.send(Event::Installed {
                     version: offer.version.to_string(),
                     auto,
@@ -1060,7 +1101,10 @@ impl UpdateView {
             Event::Paused => self.status = Status::Paused,
             Event::Installed { version, auto } => {
                 self.status = Status::Installed;
-                self.installed = Some(version.clone());
+                // Said already (a later check found the readied version again): the status only.
+                if self.installed.replace(version.clone()).as_ref() == Some(&version) {
+                    return None;
+                }
                 if self.prompt == Some(Prompt::Offer) {
                     self.prompt = None;
                 }
@@ -1351,6 +1395,109 @@ mod tests {
             }
         );
         assert!(installed.load(Ordering::SeqCst));
+        drop(handle);
+        thread.join().unwrap();
+    }
+
+    /// The first frame of a new version comes while the start's own check already downloads the next one (a slow start,
+    /// „Automatycznie”): the health mark is written at once, not after the download. Two quick quits during it must
+    /// not count as two starts that never reached the shell, which would roll a good version back.
+    #[tokio::test(start_paused = true)]
+    async fn the_health_mark_does_not_wait_for_a_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().join("bin"), "playergency-launcher");
+        let state = install::State {
+            installed: current_version().map(|v| v.to_string()),
+            failed_starts: 1,
+            ..install::State::default()
+        };
+        state.save(&paths).unwrap();
+        let (req_tx, req_rx) = async_channel::unbounded();
+        let (ev_tx, ev_rx) = async_channel::unbounded();
+        let worker = Worker {
+            layout: Layout::new(dir.path()),
+            backend: Some(Box::new(Slow {
+                installed: Arc::new(AtomicBool::new(false)),
+            })),
+            kind: InstallKind::Own,
+            paths: paths.clone(),
+            media: Vec::new(),
+            steps: &[],
+            pruned: false,
+            mode: Mode::Auto,
+            channel: Channel::Test,
+            rx: req_rx,
+            tx: ev_tx,
+            game: Arc::new(AtomicBool::new(false)),
+        };
+        let until = async |least: u8| loop {
+            match ev_rx.recv().await.unwrap() {
+                Event::Downloading { pct } if pct >= least => return,
+                _ => {}
+            }
+        };
+        tokio::join!(worker.work(), async {
+            until(10).await;
+            req_tx.send(Request::Healthy).await.unwrap();
+            until(50).await;
+            let now = install::State::load(&paths);
+            assert!(now.healthy && now.failed_starts == 0, "{now:?}");
+            // Its other half, the install completed, still comes in its turn.
+            while !matches!(ev_rx.recv().await.unwrap(), Event::Installed { .. }) {}
+            while !Finished::load(&paths).complete {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            req_tx.close();
+        });
+    }
+
+    /// „Automatycznie”: the version it readied is still the channel's newest at the next check (it runs only from the
+    /// next start). It is not fetched, swapped in or announced again; the screen still says it is installed.
+    #[test]
+    fn a_readied_update_is_not_installed_again_at_the_next_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let (req_tx, req_rx) = async_channel::unbounded();
+        let (ev_tx, ev_rx) = async_channel::unbounded();
+        let game = Arc::new(AtomicBool::new(false));
+        let worker = Worker {
+            layout: Layout::new(dir.path()),
+            backend: Some(Box::new(Slow {
+                installed: Default::default(),
+            })),
+            kind: InstallKind::Own,
+            paths: Paths::new(dir.path().join("bin"), "playergency-launcher"),
+            media: Vec::new(),
+            steps: &[],
+            pruned: false,
+            mode: Mode::Auto,
+            channel: Channel::Test,
+            rx: req_rx,
+            tx: ev_tx,
+            game: game.clone(),
+        };
+        let thread = std::thread::spawn(move || worker.run());
+        let handle = Handle {
+            tx: req_tx,
+            restart_exe: None,
+            game,
+        };
+        let mut view = own(Mode::Auto);
+        let (mut said, mut downloads) = (0, 0);
+        for _ in 0..3 {
+            handle.send(Request::Check { manual: false });
+            loop {
+                let e = ev_rx.recv_blocking().expect("the worker ended");
+                downloads += usize::from(e == Event::Downloading { pct: 0 });
+                let last = matches!(e, Event::Installed { .. });
+                said += usize::from(view.on_event(e).is_some());
+                if last {
+                    break;
+                }
+            }
+            assert_eq!(view.status, Status::Installed);
+            assert_eq!(view.prompt, None);
+        }
+        assert_eq!((downloads, said), (1, 1), "fetched and announced once");
         drop(handle);
         thread.join().unwrap();
     }

@@ -537,3 +537,96 @@ async fn a_killed_move_is_put_back_or_finished_at_the_next_start() {
     assert_eq!(note.kept_game, journal.kept_game);
     assert_eq!(r.games(), ["lekka", "lekka-26-3"], "the copy stays");
 }
+
+/// A game folder nothing can be renamed in (a program holds it, a read-only disk): the undo of a killed move fails.
+/// The old files stay where they are, the journal with them, and no later try builds a new move over them; once the
+/// folder is free the next start puts everything back.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_move_that_cannot_be_undone_keeps_the_only_copy_and_starts_no_other() {
+    use std::os::unix::fs::PermissionsExt;
+    if !crate::testing::permissions_enforced() {
+        return; // root (CI) writes anyway
+    }
+    let r = Rig::new().await;
+    r.projects(&[]).await;
+    r.pack_on_263(&[("AAAAAAAA", "a263")]).await;
+    let old = r.inst().join(WORK).join("old");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::rename(r.game().join("mods"), old.join("mods")).unwrap();
+    // The copy of the old version the killed move had made.
+    let copy = r.layout().instance("lekka-26-3").unwrap();
+    std::fs::create_dir_all(&copy).unwrap();
+    let from = KeptFrom {
+        source: "lekka".into(),
+        minecraft: "26.3".into(),
+    };
+    write_json(&copy.join(KEPT_FROM), &from).unwrap();
+    let journal = Journal {
+        from: "26.3".into(),
+        to: "26.4".into(),
+        kept: Vec::new(),
+        kept_game: Some(("lekka-26-3".into(), "Lekka (26.3)".into())),
+        files: vec![modrinth::RECORD_FILE.into()],
+    };
+    write_json(&r.inst().join(JOURNAL), &journal).unwrap();
+    let mode = |m| std::fs::set_permissions(r.game(), std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    let first = recover(r.layout(), "lekka");
+    let mv = r.mv(&[("AAAAAAAA", "a264")], &["AAAAAAAA"], false);
+    let second = run(&r.ctx, &r.api, "lekka", &mv, &no_probe).await;
+    mode(0o755);
+    assert!(
+        old.join("mods/AAAAAAAA-a263.jar").is_file(),
+        "the only copy of the old mods is gone"
+    );
+    assert!(r.inst().join(JOURNAL).is_file());
+    for e in [first.unwrap_err(), second.unwrap_err()] {
+        assert!(
+            matches!(&e, Error::HalfMoved { kept } if *kept == old),
+            "{e}"
+        );
+        assert_eq!(e.kind(), ErrorKind::HalfMoved);
+    }
+    // The folder is free again.
+    assert_eq!(recover(r.layout(), "lekka").unwrap(), Some(false));
+    assert_eq!(r.mods(), ["AAAAAAAA-a263.jar"]);
+    assert!(!r.inst().join(JOURNAL).exists() && !r.inst().join(WORK).exists());
+    assert!(copy.is_dir(), "he may have played the copy meanwhile");
+}
+
+/// A start of the game never takes a move that is running for one a killed launcher left.
+#[tokio::test]
+async fn a_running_move_is_not_recovered() {
+    let r = Rig::new().await;
+    r.projects(&[]).await;
+    r.pack_on_263(&[("AAAAAAAA", "a263")]).await;
+    std::fs::write(r.inst().join(JOURNAL), b"{}").unwrap();
+    let moving = Moving::begin(&r.inst()).unwrap();
+    assert_eq!(recover(r.layout(), "lekka").unwrap(), None);
+    assert!(r.inst().join(JOURNAL).exists());
+    drop(moving);
+    assert_eq!(recover(r.layout(), "lekka").unwrap(), Some(false));
+}
+
+/// A journal that cannot be read: with nothing moved aside the leftovers go and the game plays; with files aside
+/// nothing is deleted and no new move starts.
+#[tokio::test]
+async fn a_journal_that_cannot_be_read_never_costs_the_old_files() {
+    let r = Rig::new().await;
+    r.projects(&[]).await;
+    r.pack_on_263(&[("AAAAAAAA", "a263")]).await;
+    let mv = r.mv(&[("AAAAAAAA", "a264")], &["AAAAAAAA"], false);
+    let old = r.inst().join(WORK).join("old");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::rename(r.game().join("mods"), old.join("mods")).unwrap();
+    std::fs::write(r.inst().join(JOURNAL), b"\0\0\0").unwrap();
+    assert!(recover(r.layout(), "lekka").is_err());
+    assert!(run(&r.ctx, &r.api, "lekka", &mv, &no_probe).await.is_err());
+    assert!(old.join("mods/AAAAAAAA-a263.jar").is_file());
+    // Nothing aside: the move had not switched anything.
+    std::fs::rename(old.join("mods"), r.game().join("mods")).unwrap();
+    assert_eq!(recover(r.layout(), "lekka").unwrap(), Some(false));
+    assert!(!r.inst().join(JOURNAL).exists() && !r.inst().join(WORK).exists());
+    assert_eq!(r.mods(), ["AAAAAAAA-a263.jar"]);
+}

@@ -134,6 +134,11 @@ pub fn current_uid(proc_root: &Path) -> Option<u32> {
     fs::metadata(proc_root.join("self")).ok().map(|m| m.uid())
 }
 
+/// Steam's command pipe, which it reads while it runs.
+pub fn steam_pipe(home: &Path) -> PathBuf {
+    home.join(".steam").join("steam.pipe")
+}
+
 /// Whether a Steam reads its command pipe (`<home>/.steam/steam.pipe`, the FIFO a running Steam keeps open to take
 /// the arguments of a second `steam`): opened for writing without blocking, it opens only while a reader is there
 /// (else ENXIO); nothing is written and it is closed at once. For a Flatpak, which sees no host process (its own
@@ -142,7 +147,7 @@ pub fn current_uid(proc_root: &Path) -> Option<u32> {
 /// stale `steam.pid` named a dead pid) and on the Deck (Steam running: opens).
 pub fn steam_pipe_read(home: &Path) -> Option<bool> {
     use crate::os::fs::{FileTypeExt, OpenOptionsExt};
-    let pipe = home.join(".steam").join("steam.pipe");
+    let pipe = steam_pipe(home);
     if !fs::metadata(&pipe).ok()?.file_type().is_fifo() {
         return None;
     }

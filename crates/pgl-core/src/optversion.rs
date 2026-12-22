@@ -95,18 +95,7 @@ pub fn ensure(game_dir: &Path, data_version: Option<u32>) -> io::Result<bool> {
     let Some(v) = data_version else {
         return Ok(false);
     };
-    let path = game_dir.join("options.txt");
-    let old = match std::fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e),
-    };
-    let Some(new) = stamped(&old, v) else {
-        return Ok(false);
-    };
-    std::fs::create_dir_all(game_dir)?;
-    crate::write_atomic(&path, new.as_bytes(), 0o644).map_err(io::Error::other)?;
-    Ok(true)
+    crate::optfile::edit(&game_dir.join("options.txt"), |old| stamped(old, v))
 }
 
 #[cfg(test)]

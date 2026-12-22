@@ -17,6 +17,7 @@ sources:
   - type: git
     url: https://github.com/swaywm/sway.git
     tag: '1.12'
+    commit: 88869399f421d9180dd8b6ed0b5a1f4a3585d252
 cleanup:
   - /share/wayland-sessions
   - /share/backgrounds
@@ -34,6 +35,7 @@ modules:
       - type: git
         url: https://github.com/json-c/json-c.git
         tag: json-c-0.18-20240915
+        commit: 41a55cfcedb54d9c1874f2f0eb07b504091d7e37
     cleanup:
       - /include
       - /lib/pkgconfig
@@ -53,6 +55,7 @@ modules:
       - type: git
         url: https://gitlab.freedesktop.org/wlroots/wlroots.git
         tag: 0.20.2
+        commit: d783533489e1f75d6886c2ab5c5960090ef268f8
     cleanup:
       - /include
       - /lib/pkgconfig

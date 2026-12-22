@@ -1328,22 +1328,10 @@ impl Shell {
         if self.state.take_open_log_folder()
             && let Some(dir) = (self.state.shown_log())
                 .and_then(|e| e.path.parent().map(std::path::Path::to_path_buf))
+            && pgl_core::os::open::folder(&dir).is_err()
         {
-            match std::process::Command::new("xdg-open")
-                .arg(&dir)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-            {
-                // Reaped off the window's thread: xdg-open returns at once, the file manager stays.
-                Ok(mut child) => {
-                    std::thread::spawn(move || child.wait());
-                }
-                Err(_) => self
-                    .state
-                    .show_toast(t(self.state.lang, Str::LogFolderFailed)),
-            }
+            self.state
+                .show_toast(t(self.state.lang, Str::LogFolderFailed));
         }
         if let Some(dir) = self.state.take_open_report_folder()
             && let crate::library::Outcome::Failed(_) = crate::library::worlds::open_dir(&dir)
@@ -2762,10 +2750,7 @@ impl Shell {
             SetupStep::Steam => card(
                 icon(Icon::Download, theme::BRAND_HI),
                 t(lang, Str::SteamOffer).into(),
-                i18n::steam_offer_text(
-                    lang,
-                    self.state.steam_target.as_ref().map(|n| n.0.as_str()),
-                ),
+                t(lang, Str::SteamOfferText).into(),
             ),
             // What VR gives, then Ustawienia's own „Wsparcie VR” tile (the same setting), the answers under them.
             SetupStep::Vr => div()
@@ -3685,11 +3670,7 @@ impl Shell {
             Modal::OfferSteam => (
                 Notice::Info,
                 Some(Str::SteamOffer),
-                i18n::steam_offer_text(
-                    lang,
-                    self.state.steam_target.as_ref().map(|n| n.0.as_str()),
-                )
-                .into(),
+                t(lang, Str::SteamOfferText).into(),
             ),
             Modal::ConfirmSteamRestart => (
                 Notice::Warning,
@@ -4179,7 +4160,8 @@ impl Shell {
             .then(|| window.display(cx).map(|d| d.bounds().size))
             .flatten()
             .unwrap_or(self.viewport);
-        self.state.outer_px = (device(screen.width), device(screen.height));
+        self.state
+            .set_screen_px((device(screen.width), device(screen.height)));
         // Profil's two columns are the window's: Left and Right step between them only while they are drawn.
         let wide = self.profile_wide();
         self.state.set_profile_wide(wide);
@@ -4409,8 +4391,10 @@ mod tests {
         cx.update(bind_keys);
         let (rig, init) = rig_and_init();
         let backend: Rc<dyn Backend> = Rc::new(rig.fake.clone());
+        let before = cx.windows();
         let (shell, cx) =
             cx.add_window_view(|window, cx| Shell::new(state, backend, init, window, cx));
+        test_host::close(cx, before);
         cx.run_until_parked();
         (shell, cx, rig)
     }
@@ -4432,6 +4416,19 @@ mod tests {
 
     fn draw(cx: &mut VisualTestContext) {
         cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    /// A test that shows hundreds of states keeps one window: the test app draws every open dirty window after every
+    /// step, and with the earlier ones left open the layout tests took ten times as long.
+    #[test]
+    fn a_shown_state_closes_the_one_before() {
+        test_host::run(|cx| {
+            for _ in 0..3 {
+                let (shell, cx, _) = show(cx, fresh(), size(px(1280.), px(800.)), 1.0);
+                assert_eq!(cx.windows().len(), 1);
+                assert_eq!(shell.read_with(cx, |s, _| s.scale_override), Some(1.0));
+            }
+        });
     }
 
     fn fresh() -> AppState {
@@ -7194,7 +7191,6 @@ mod tests {
             SteamOutcome::ShutdownTimedOut,
             SteamOutcome::DesktopOnly,
             SteamOutcome::NoSteam,
-            SteamOutcome::AccountUnknown,
         ];
         // The pages that may rise: the two that list several accounts with long names (one
         // also with the notes and the launcher's file to add by hand). Every other page starts
@@ -9093,125 +9089,148 @@ mod tests {
     /// answer inside it, the text between them and as wide as its window. Where the text is longer than that
     /// window it scrolls: the hints say so, Down (the pad's and the keys') walks it to its very end without moving
     /// the title, the answers or the panel, and Up walks back to the start. Where it fits, nothing scrolls and no
-    /// hint says it could.
-    #[test]
-    fn every_long_dialog_fits_every_window_and_scrolls_by_the_pad() {
-        test_host::run(|cx| {
+    /// hint says it could. (`name`: one of the dialogs; it scrolls in at least `at_least` of its windows.)
+    fn a_long_dialog_fits_every_window_and_scrolls_by_the_pad(name: &'static str, at_least: usize) {
+        test_host::run(move |cx| {
             let mut scrolled = 0;
             for (w, h, scale) in PROFILE_SIZES.into_iter().chain([(640.0, 360.0, 1.0)]) {
                 for lang in [Lang::Pl, Lang::En] {
-                    for name in settings::LONG_DIALOGS {
-                        let what = format!("{name} {lang:?} {w}×{h}@{scale}");
-                        let viewport = size(px(w), px(h));
-                        let mut state = showcased(name, lang);
-                        settings::showcase_finish(name, &mut state);
-                        assert!(state.modal().is_some(), "{what}: no dialog");
-                        let answers: Vec<FocusId> = state.focus.top().rows().concat();
-                        let (shell, cx, _) = show(cx, state, viewport, scale);
-                        let frames = |cx: &mut VisualTestContext| {
-                            for _ in 0..4 {
-                                cx.run_until_parked();
-                                draw(cx);
-                            }
-                        };
-                        frames(cx);
-                        let window = Bounds::new(gpui::point(px(0.0), px(0.0)), viewport);
-                        let sel = |id| leak(widgets::selector(id));
-                        let panel = test_host::bounds(cx, MODAL);
-                        let hints = test_host::bounds(cx, MODAL_HINTS);
-                        assert!(inside(panel, window), "{what}: the panel {panel:?}");
+                    let what = format!("{name} {lang:?} {w}×{h}@{scale}");
+                    let viewport = size(px(w), px(h));
+                    let mut state = showcased(name, lang);
+                    settings::showcase_finish(name, &mut state);
+                    assert!(state.modal().is_some(), "{what}: no dialog");
+                    let answers: Vec<FocusId> = state.focus.top().rows().concat();
+                    let (shell, cx, _) = show(cx, state, viewport, scale);
+                    let frames = |cx: &mut VisualTestContext| {
+                        for _ in 0..4 {
+                            cx.run_until_parked();
+                            draw(cx);
+                        }
+                    };
+                    frames(cx);
+                    let window = Bounds::new(gpui::point(px(0.0), px(0.0)), viewport);
+                    let sel = |id| leak(widgets::selector(id));
+                    let panel = test_host::bounds(cx, MODAL);
+                    let hints = test_host::bounds(cx, MODAL_HINTS);
+                    assert!(inside(panel, window), "{what}: the panel {panel:?}");
+                    assert!(
+                        panel.bottom() <= hints.top() + px(1.0),
+                        "{what}: the panel {panel:?} over the hints {hints:?}"
+                    );
+                    let title = cx.debug_bounds(widgets::DIALOG_TITLE);
+                    let text = test_host::bounds(cx, widgets::DIALOG_TEXT);
+                    let placed = |cx: &mut VisualTestContext| {
+                        (answers.iter())
+                            .map(|id| test_host::bounds(cx, sel(*id)))
+                            .collect::<Vec<_>>()
+                    };
+                    let at_first = placed(cx);
+                    for (id, b) in answers.iter().zip(&at_first) {
+                        assert!(inside(*b, panel), "{what}: {id:?} {b:?} in {panel:?}");
                         assert!(
-                            panel.bottom() <= hints.top() + px(1.0),
-                            "{what}: the panel {panel:?} over the hints {hints:?}"
+                            text.bottom() <= b.top() + px(1.0),
+                            "{what}: text over {id:?}"
                         );
-                        let title = cx.debug_bounds(widgets::DIALOG_TITLE);
-                        let text = test_host::bounds(cx, widgets::DIALOG_TEXT);
-                        let placed = |cx: &mut VisualTestContext| {
-                            (answers.iter())
-                                .map(|id| test_host::bounds(cx, sel(*id)))
-                                .collect::<Vec<_>>()
-                        };
-                        let at_first = placed(cx);
-                        for (id, b) in answers.iter().zip(&at_first) {
-                            assert!(inside(*b, panel), "{what}: {id:?} {b:?} in {panel:?}");
-                            assert!(
-                                text.bottom() <= b.top() + px(1.0),
-                                "{what}: text over {id:?}"
-                            );
-                        }
-                        if let Some(title) = title {
-                            assert!(inside(title, panel), "{what}: the title {title:?}");
-                            assert!(
-                                text.top() >= title.bottom() - px(1.0),
-                                "{what}: text over the title"
-                            );
-                        }
-                        assert!(inside(text, panel), "{what}: the text {text:?}");
-                        let read = |cx: &mut VisualTestContext| {
-                            shell.read_with(cx, |s, _| {
-                                (
-                                    s.notes_scroll.offset().y,
-                                    s.notes_scroll.max_offset().y,
-                                    s.hints(s.state.screen()),
-                                )
-                            })
-                        };
-                        let (at, max, said) = read(cx);
-                        assert_eq!(at, px(0.0), "{what}: the text starts at its top");
-                        let says = said.contains(&(NavInput::Move(Dir::Down), Str::Scroll));
-                        assert_eq!(says, max > px(0.5), "{what}: the hint and the overflow");
-                        if max <= px(0.5) {
-                            continue;
-                        }
-                        // A text that scrolls shows at least two of its lines at a time (in a 640×360 window the
-                        // answers, each on its own line, left it a sliver).
-                        let rem = theme::rem_for_window(viewport, scale);
-                        let two = px(2.0 * theme::BODY.size * theme::BODY.line * rem);
-                        assert!(
-                            text.size.height >= two - px(1.0),
-                            "{what}: the text's window {:?} is under two lines (panel {panel:?}, title {title:?}, \
-                             answers {:?})",
-                            text.size.height,
-                            cx.debug_bounds(widgets::DIALOG_ANSWERS),
-                        );
-                        scrolled += 1;
-                        let press = |dir: Dir, cx: &mut VisualTestContext| {
-                            shell.update_in(cx, |shell, window, cx| {
-                                shell.dispatch(Msg::Nav(NavInput::Move(dir)), window, cx);
-                            });
-                            frames(cx);
-                        };
-                        for _ in 0..60 {
-                            press(Dir::Down, cx);
-                        }
-                        let (at, max, _) = read(cx);
-                        assert!(
-                            (at + max).abs() <= px(1.0),
-                            "{what}: Down ends at {at:?} of {max:?}"
-                        );
-                        assert_eq!(placed(cx), at_first, "{what}: the answers moved");
-                        assert_eq!(
-                            test_host::bounds(cx, MODAL),
-                            panel,
-                            "{what}: the panel moved"
-                        );
-                        if let Some(title) = title {
-                            assert_eq!(
-                                cx.debug_bounds(widgets::DIALOG_TITLE),
-                                Some(title),
-                                "{what}: the title moved"
-                            );
-                        }
-                        for _ in 0..60 {
-                            press(Dir::Up, cx);
-                        }
-                        assert_eq!(read(cx).0, px(0.0), "{what}: Up ends at the top");
                     }
+                    if let Some(title) = title {
+                        assert!(inside(title, panel), "{what}: the title {title:?}");
+                        assert!(
+                            text.top() >= title.bottom() - px(1.0),
+                            "{what}: text over the title"
+                        );
+                    }
+                    assert!(inside(text, panel), "{what}: the text {text:?}");
+                    let read = |cx: &mut VisualTestContext| {
+                        shell.read_with(cx, |s, _| {
+                            (
+                                s.notes_scroll.offset().y,
+                                s.notes_scroll.max_offset().y,
+                                s.hints(s.state.screen()),
+                            )
+                        })
+                    };
+                    let (at, max, said) = read(cx);
+                    assert_eq!(at, px(0.0), "{what}: the text starts at its top");
+                    let says = said.contains(&(NavInput::Move(Dir::Down), Str::Scroll));
+                    assert_eq!(says, max > px(0.5), "{what}: the hint and the overflow");
+                    if max <= px(0.5) {
+                        continue;
+                    }
+                    // A text that scrolls shows at least two of its lines at a time (in a 640×360 window the
+                    // answers, each on its own line, left it a sliver).
+                    let rem = theme::rem_for_window(viewport, scale);
+                    let two = px(2.0 * theme::BODY.size * theme::BODY.line * rem);
+                    assert!(
+                        text.size.height >= two - px(1.0),
+                        "{what}: the text's window {:?} is under two lines (panel {panel:?}, title {title:?}, \
+                             answers {:?})",
+                        text.size.height,
+                        cx.debug_bounds(widgets::DIALOG_ANSWERS),
+                    );
+                    scrolled += 1;
+                    let press = |dir: Dir, cx: &mut VisualTestContext| {
+                        shell.update_in(cx, |shell, window, cx| {
+                            shell.dispatch(Msg::Nav(NavInput::Move(dir)), window, cx);
+                        });
+                        frames(cx);
+                    };
+                    for _ in 0..60 {
+                        press(Dir::Down, cx);
+                    }
+                    let (at, max, _) = read(cx);
+                    assert!(
+                        (at + max).abs() <= px(1.0),
+                        "{what}: Down ends at {at:?} of {max:?}"
+                    );
+                    assert_eq!(placed(cx), at_first, "{what}: the answers moved");
+                    assert_eq!(
+                        test_host::bounds(cx, MODAL),
+                        panel,
+                        "{what}: the panel moved"
+                    );
+                    if let Some(title) = title {
+                        assert_eq!(
+                            cx.debug_bounds(widgets::DIALOG_TITLE),
+                            Some(title),
+                            "{what}: the title moved"
+                        );
+                    }
+                    for _ in 0..60 {
+                        press(Dir::Up, cx);
+                    }
+                    assert_eq!(read(cx).0, px(0.0), "{what}: Up ends at the top");
                 }
             }
             // The Deck's size and the small ones at least: the long texts are longer than the window there.
-            assert!(scrolled >= 20, "only {scrolled} dialogs scrolled");
+            assert!(
+                scrolled >= at_least,
+                "{name} scrolled in only {scrolled} windows"
+            );
         });
+    }
+
+    /// One test a dialog, so they run side by side; together every one of [`settings::LONG_DIALOGS`].
+    macro_rules! long_dialogs {
+        ($($test:ident: $name:literal, $at_least:literal;)*) => {
+            $(#[test]
+            fn $test() {
+                a_long_dialog_fits_every_window_and_scrolls_by_the_pad($name, $at_least);
+            })*
+
+            #[test]
+            fn every_long_dialog_has_its_test() {
+                assert_eq!([$($name),*], settings::LONG_DIALOGS);
+            }
+        };
+    }
+
+    long_dialogs! {
+        the_long_missing_dialog_fits_every_window_and_scrolls: "dialog-long-missing", 14;
+        the_long_mods_dialog_fits_every_window_and_scrolls: "dialog-long-mods", 16;
+        the_long_plan_dialog_fits_every_window_and_scrolls: "dialog-long-plan", 16;
+        the_long_remove_dialog_fits_every_window_and_scrolls: "dialog-long-remove", 10;
+        the_long_info_dialog_fits_every_window_and_scrolls: "dialog-long-info", 16;
     }
 
     /// The update's dialog with a long note (a real release's, thirteen sentences): at every size, in both languages,

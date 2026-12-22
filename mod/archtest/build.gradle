@@ -32,4 +32,6 @@ sourceSets.test.java.exclude { e -> e.file.toPath().startsWith(legacySrc.toPath(
 def coreSplit = file('../core/src/main/java')
 sourceSets.test.java.srcDir coreSplit
 sourceSets.test.java.exclude { e -> e.file.toPath().startsWith(coreSplit.toPath()) && !e.isDirectory() && !(e.name in ['PadFile.java', 'Pad.java', 'StickConfig.java', 'Curve.java']) }
+// The old games' server and its protocol (mod/oldnet-src: no game classes).
+sourceSets.test.java.srcDir '../oldnet-src/java'
 sourceSets.test.resources.srcDir '../legacy-src/resources'

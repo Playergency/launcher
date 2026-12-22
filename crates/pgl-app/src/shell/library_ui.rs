@@ -3152,6 +3152,20 @@ impl Shell {
                     },
                 ),
             ),
+            (Page::Split, "split-res") => {
+                let game = lib.split_seed();
+                let name = game.map(|g| g.name.get(lang)).unwrap_or_default();
+                widgets::stepper(
+                    id,
+                    focused,
+                    RowText::new(t(lang, Str::AdvGameRes))
+                        .locked(lock)
+                        .help(t(lang, Str::SplitGameResHelp).replace("{}", name)),
+                    crate::i18n::game_size_value(lang, game.and_then(|g| lib.game_size(&g.id))),
+                    lib.split_height_step(false).is_some(),
+                    lib.split_height_step(true).is_some(),
+                )
+            }
             (Page::Split, "split-start") => widgets::item(
                 id,
                 focused,

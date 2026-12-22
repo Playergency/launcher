@@ -198,6 +198,63 @@ fn overrides_follow_the_table() {
 }
 
 #[test]
+fn full_screen_goes_off_for_one_start_and_comes_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let g = tmp.path();
+    let options = g.join("options.txt");
+    // No options yet, or a window already: nothing is written.
+    assert!(!override_fullscreen(g).unwrap());
+    let windowed = "version:4790\nfullscreen:false\nfov:0.0\n";
+    std::fs::write(&options, windowed).unwrap();
+    assert!(!override_fullscreen(g).unwrap());
+    assert_eq!(std::fs::read_to_string(&options).unwrap(), windowed);
+    assert!(!g.join(RESTORE_FILE).exists());
+    // On: off for the start, on again after it, whatever else the game saved meanwhile.
+    std::fs::write(&options, "version:4790\nfullscreen:true\nfov:0.0\n").unwrap();
+    assert!(override_fullscreen(g).unwrap());
+    assert_eq!(std::fs::read_to_string(&options).unwrap(), windowed);
+    std::fs::write(&options, "version:4790\nfullscreen:false\nfov:0.5\n").unwrap();
+    assert!(restore_overrides(g).unwrap());
+    assert_eq!(
+        std::fs::read_to_string(&options).unwrap(),
+        "version:4790\nfullscreen:true\nfov:0.5\n"
+    );
+    assert!(!restore_overrides(g).unwrap());
+}
+
+#[test]
+fn full_screen_off_keeps_a_record_that_was_never_put_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let g = tmp.path();
+    let options = g.join("options.txt");
+    // A split session's values are still in the file (its restore failed), the player's in the record.
+    std::fs::write(&options, "renderDistance:6\nfullscreen:true\n").unwrap();
+    std::fs::write(
+        g.join(RESTORE_FILE),
+        r#"{"options.txt":{"renderDistance":"16"}}"#,
+    )
+    .unwrap();
+    assert!(override_fullscreen(g).unwrap());
+    assert!(restore_overrides(g).unwrap());
+    assert_eq!(
+        std::fs::read_to_string(&options).unwrap(),
+        "renderDistance:16\nfullscreen:true\n"
+    );
+    // The record's own full screen wins over what the file says now.
+    std::fs::write(
+        g.join(RESTORE_FILE),
+        r#"{"options.txt":{"fullscreen":"false"}}"#,
+    )
+    .unwrap();
+    assert!(override_fullscreen(g).unwrap());
+    assert!(restore_overrides(g).unwrap());
+    assert_eq!(
+        std::fs::read_to_string(&options).unwrap(),
+        "renderDistance:16\nfullscreen:false\n"
+    );
+}
+
+#[test]
 fn overrides_are_applied_and_restored() {
     let tmp = tempfile::tempdir().unwrap();
     let g = tmp.path();
@@ -259,6 +316,34 @@ fn overrides_are_applied_and_restored() {
     assert_eq!(sodium["performance"]["x"], 1);
     assert!(!g.join(RESTORE_FILE).exists());
     assert!(!restore_overrides(g).unwrap(), "nothing left to restore");
+}
+
+/// An options.txt with bytes that are not UTF-8 (an old game writes the system's encoding: a server's name in
+/// CP1250) keeps every line through a session; one that cannot be read stops the start instead of being taken for
+/// an empty file, and its record stays for the next try.
+#[test]
+fn overrides_keep_an_options_file_that_is_not_utf8() {
+    let tmp = tempfile::tempdir().unwrap();
+    let g = tmp.path();
+    let own = b"renderDistance:16\nlastServer:\xb3\xf3d\xbf\nguiScale:3\nkey_key.jump:57\n";
+    std::fs::write(g.join("options.txt"), own).unwrap();
+    apply_overrides(g, &overrides(Device::Deck, 2), 2).unwrap();
+    let during = std::fs::read(g.join("options.txt")).unwrap();
+    let has = |line: &[u8]| during.split(|b| *b == b'\n').any(|l| l == line);
+    assert!(has(b"lastServer:\xb3\xf3d\xbf") && has(b"key_key.jump:57"));
+    assert!(has(b"renderDistance:6") && has(b"guiScale:0"));
+    assert!(restore_overrides(g).unwrap());
+    assert_eq!(std::fs::read(g.join("options.txt")).unwrap(), own);
+
+    // Unreadable (a folder in its place): an error, nothing written, no record of values nobody read.
+    std::fs::remove_file(g.join("options.txt")).unwrap();
+    std::fs::create_dir(g.join("options.txt")).unwrap();
+    assert!(apply_overrides(g, &overrides(Device::Deck, 2), 2).is_err());
+    assert!(!g.join(RESTORE_FILE).exists());
+    // The same at the restore: the record is kept.
+    std::fs::write(g.join(RESTORE_FILE), r#"{"options.txt":{"guiScale":"3"}}"#).unwrap();
+    assert!(restore_overrides(g).is_err());
+    assert!(g.join(RESTORE_FILE).exists());
 }
 
 fn player_box() -> PlayerBox {
@@ -853,6 +938,9 @@ fn a_written_session_keeps_the_token_in_its_spec_only() {
     assert_eq!((plan.outer, plan.fullscreen), ((1280, 800), true));
     // The launcher's language picks the players' keyboard layout; an older plan without it reads as English.
     assert_eq!(plan.keys, seats::KeyLayout::Pl);
+    for code in ["pl", "en"] {
+        assert_eq!(seats::KeyLayout::for_lang(code).lang(), code);
+    }
     let mut old: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.agent_plan()).unwrap()).unwrap();
     old.as_object_mut().unwrap().remove("keys");

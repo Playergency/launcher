@@ -74,16 +74,14 @@ fn apply_at(m: &Move, marker: &Path, mods: &Path, game_dir: &Path) -> Result<boo
         return Ok(false);
     }
     let path = game_dir.join("options.txt");
-    let text = match std::fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(crate::fsutil::io_err(&path)(e)),
+    let Some(text) = crate::optfile::read(&path).map_err(crate::fsutil::io_err(&path))? else {
+        return Ok(false);
     };
     if !crate::optversion::has_version(&text) {
         return Ok(false);
     }
     if let Some(new) = moved(m, &text) {
-        crate::fsutil::write_atomic(&path, new.as_bytes(), 0o644)?;
+        crate::optfile::write(&path, &new).map_err(crate::fsutil::io_err(&path))?;
     }
     crate::fsutil::write_atomic(marker, b"", 0o644)?;
     Ok(true)

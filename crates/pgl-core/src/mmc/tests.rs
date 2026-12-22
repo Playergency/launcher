@@ -512,3 +512,34 @@ fn an_unsafe_entry_name_in_an_instance_zip_is_named() {
         );
     }
 }
+
+/// A damaged entry (its bytes are not what its CRC-32 says) is refused by every reader of one: a MultiMC zip's, the
+/// Forge and the NeoForge installers' (all read to the entry's end, where the zip reader compares the CRC).
+#[test]
+fn a_damaged_entry_is_refused() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("i.zip");
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    w.start_file("mmc-pack.json", stored).unwrap();
+    w.write_all(b"the recorded bytes").unwrap();
+    let mut b = w.finish().unwrap().into_inner();
+    let read = |b: &[u8]| {
+        std::fs::write(&p, b).unwrap();
+        let src = Source::Zip {
+            path: &p,
+            prefix: "",
+        };
+        let zip = || zip::ZipArchive::new(std::fs::File::open(&p).unwrap()).unwrap();
+        [
+            src.read("mmc-pack.json", 1 << 20).map(|_| ()),
+            crate::forge::read_entry(&mut zip(), "mmc-pack.json", 1 << 20, &p).map(|_| ()),
+            crate::neoforge::read_entry(&mut zip(), "mmc-pack.json", 1 << 20, &p).map(|_| ()),
+        ]
+    };
+    assert!(read(&b).iter().all(|r| r.is_ok()));
+    let i = b.windows(18).position(|w| w == b"the recorded bytes");
+    b[i.unwrap()] = b'T';
+    assert!(read(&b).iter().all(|r| r.is_err()));
+}

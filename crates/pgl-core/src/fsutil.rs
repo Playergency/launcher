@@ -1,7 +1,7 @@
 //! Small filesystem helpers shared by the crate.
 
 use crate::error::{Error, Result};
-use crate::os::fs::OpenOptionsExt;
+use crate::os::fs::{MetadataExt as _, OpenOptionsExt};
 use crate::os::libc;
 use std::{
     fs,
@@ -58,6 +58,25 @@ pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
         return Err(e);
     }
     crate::os::sync_path(dir).map_err(io_err(dir))
+}
+
+/// [`write_atomic`] for a settings file that is the player's own (`options.txt`, a shader loader's settings,
+/// `servers.dat`): one linked in from elsewhere (dotfiles, a synced folder) stays a link, and the file it names is
+/// replaced, keeping its mode – as the game itself writes it. A link that names no regular file is an error and is
+/// left as it is. Never for a path a pack names or a launcher record: those replace a link ([`write_atomic`]) or
+/// refuse it (`os::beneath`).
+pub fn write_players_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    if !fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return write_atomic(path, bytes, 0o644);
+    }
+    let target = fs::canonicalize(path).map_err(io_err(path))?;
+    let meta = fs::metadata(&target).map_err(io_err(path))?;
+    if !meta.is_file() {
+        return Err(io_err(path)(std::io::Error::other(
+            "a link to something that is not a file",
+        )));
+    }
+    write_atomic(&target, bytes, meta.mode() & 0o777)
 }
 
 /// Runs blocking filesystem work off the async runtime.

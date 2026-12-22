@@ -213,7 +213,11 @@ impl PadState {
                 match self.pads.iter_mut().find(|p| p.id == id) {
                     Some(p) => {
                         p.info = info;
-                        p.node = input.node;
+                        let old = std::mem::replace(&mut p.node, input.node);
+                        if old != p.node && p.reported == Some(true) {
+                            out.extend(old.map(|n| PadEvent::Drives(n, false)));
+                            out.extend(p.node.clone().map(|n| PadEvent::Drives(n, true)));
+                        }
                     }
                     None => self.pads.push(Known {
                         id,
@@ -233,6 +237,9 @@ impl PadState {
                 if let Some(i) = self.pads.iter().position(|p| p.id == id) {
                     let gone = self.pads.remove(i);
                     out.push(PadEvent::Disconnected(gone.info));
+                    if gone.reported == Some(true) {
+                        out.extend(gone.node.map(|n| PadEvent::Drives(n, false)));
+                    }
                     self.release_pad(id);
                     self.refresh(&mut out);
                 }
@@ -345,8 +352,11 @@ impl PadState {
                 if !ok {
                     lost.push(p.id);
                 }
-                p.reported = Some(ok);
+                let drove = p.reported.replace(ok) == Some(true);
                 out.push(PadEvent::Connected(p.info.clone(), ok));
+                if ok || drove {
+                    out.extend(p.node.clone().map(|n| PadEvent::Drives(n, ok)));
+                }
             }
         }
         for id in lost {
@@ -811,6 +821,50 @@ mod tests {
     }
     fn axis(a: Axis, v: f32) -> Signal {
         Signal::Axis(a, v)
+    }
+
+    /// Which nodes drive the launcher: the split setup's cards are kept by them.
+    #[test]
+    fn a_node_that_stops_driving_is_reported() {
+        let t = Instant::now();
+        let mut s = PadState::new(Vec::new());
+        let at = |id: usize, i: PadInfo, node: &str| PadInput {
+            id,
+            info: Some(i),
+            node: Some(node.into()),
+            event: Signal::Connected,
+        };
+        let drives = |n: &str, here| PadEvent::Drives(n.into(), here);
+        assert_eq!(
+            s.handle(at(0, xbox(), "event7"), t, false),
+            [PadEvent::Connected(xbox(), true), drives("event7", true)]
+        );
+        // Announced again: nothing new.
+        assert!(s.handle(at(0, xbox(), "event7"), t, false).is_empty());
+        // Steam's virtual pad hides it: its node drives nothing any more.
+        assert_eq!(
+            s.handle(at(1, virt(), "event9"), t, false),
+            [
+                PadEvent::Connected(xbox(), false),
+                drives("event7", false),
+                PadEvent::Connected(virt(), true),
+                drives("event9", true),
+            ]
+        );
+        // The hidden pad goes: it drove nothing.
+        assert_eq!(
+            s.handle(ev(0, Signal::Disconnected), t, false),
+            [PadEvent::Disconnected(xbox())]
+        );
+        // The same pad on another node, then gone (also while a game runs).
+        assert_eq!(
+            s.handle(at(1, virt(), "event4"), t, false),
+            [drives("event9", false), drives("event4", true)]
+        );
+        assert_eq!(
+            s.handle(ev(1, Signal::Disconnected), t, true),
+            [PadEvent::Disconnected(virt()), drives("event4", false)]
+        );
     }
 
     /// The right stick reports its throw in steps, only when a step changes, nothing inside

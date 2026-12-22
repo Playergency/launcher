@@ -506,7 +506,6 @@ pub fn steam_name(view: &SteamView) -> &'static str {
             SteamOutcome::DesktopOnly => "desktop-only",
             SteamOutcome::NoSteam => "no-steam",
             SteamOutcome::ShutdownTimedOut => "timed-out",
-            SteamOutcome::AccountUnknown => "account-unknown",
         },
     }
 }

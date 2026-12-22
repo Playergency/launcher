@@ -143,7 +143,8 @@ impl ProbeView {
             | PadEvent::Look(_)
             | PadEvent::Osk(_)
             | PadEvent::KeysOf(..)
-            | PadEvent::ClickOf(_) => return,
+            | PadEvent::ClickOf(_)
+            | PadEvent::Drives(..) => return,
             PadEvent::Raw(text) => text,
             PadEvent::Connected(info, accepted) => format!(
                 "podłączony: {}{}",

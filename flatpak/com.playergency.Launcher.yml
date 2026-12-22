@@ -41,9 +41,8 @@ finish-args:
   # batch 2 item 8): Steam's own description of its virtual pads, read-only, that one file only (Steam also passes
   # its path in SteamVirtualGamepadInfo).
   - --filesystem=~/.local/share/Steam/config/virtualgamepadinfo.txt:ro
-  # Which Steam account signed in last (`MostRecent`) and the names Steam shows for its accounts: „Dodaj do Steam”
-  # writes only to that account, never to every account under userdata (other people's on a shared device), and names
-  # it in its offer. Read-only, that one file only.
+  # The names Steam shows for its accounts: „Dodaj do Steam” writes to every account and its answer names them.
+  # Read-only, that one file only.
   - --filesystem=~/.local/share/Steam/config/loginusers.vdf:ro
   # Steam's Gamescope WSI layer cannot reach gamescope-0 from the sandbox: with it on, the launcher's Vulkan
   # swapchain fails in Gaming Mode (flatpak proof).

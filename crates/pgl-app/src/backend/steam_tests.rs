@@ -27,7 +27,6 @@ pub(super) fn nowhere() -> SteamEnv {
         flatpak: false,
         close_poll: Duration::from_millis(10),
         close_bound: Duration::from_millis(300),
-        hints: steam::HintSource::Fixed(Default::default()),
     }
 }
 
@@ -89,7 +88,6 @@ impl World {
             flatpak: false,
             close_poll: Duration::from_millis(10),
             close_bound: Duration::from_millis(300),
-            hints: steam::HintSource::Fixed(Default::default()),
         };
         World {
             layout: Layout::new(at("data")),
@@ -256,6 +254,25 @@ fn applied(outcome: SteamOutcome) -> (Vec<pgl_core::steam::shortcut::UserReport>
     }
 }
 
+/// „Dodaj do Steam” pressed in an older copy run by hand: the entry names the updater's install, whose program stays.
+#[cfg(unix)]
+#[tokio::test]
+async fn add_from_another_copy_names_the_updaters_install_and_keeps_it() {
+    let world = World::new();
+    let user = world.native("11111111");
+    let bin = world.layout.bin_path();
+    std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    std::fs::write(&bin, b"the updater's 1.0.1").unwrap();
+    std::fs::write(bin.with_file_name("install.toml"), "kind = \"own\"\n").unwrap();
+    let (reports, _) = applied(world.add(false).await.unwrap());
+    assert!(reports[0].created);
+    assert_eq!(std::fs::read(&bin).unwrap(), b"the updater's 1.0.1");
+    assert_eq!(
+        shortcuts(&user).entries()[0].get_str("Exe"),
+        Some(format!("\"{}\"", bin.display()).as_bytes())
+    );
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn adds_the_shortcut_and_five_pictures_on_every_account() {
@@ -364,31 +381,6 @@ async fn several_accounts_without_a_last_sign_in_all_get_the_entry() {
     assert!(restarted);
     assert_eq!(accounts.len(), 2);
     assert!(!world.log().contains("Kuba"), "{}", world.log());
-    assert!(!world.log().contains("none signed in last"));
-}
-
-/// The Windows hints (`ActiveUser`, `AutoLoginUser`) no longer narrow the add: every account gets the entry.
-#[cfg(unix)]
-#[tokio::test]
-async fn windows_hints_do_not_narrow_the_add_to_one_account() {
-    let mut world = World::new();
-    let users = [
-        world.native("11111111"),
-        world.native("22222222"),
-        world.native("33333333"),
-    ];
-    world.env.hints = steam::HintSource::Fixed(pgl_core::steam::loginusers::Hints {
-        active_user: Some(33333333),
-        auto_login_user: Some("kuba_login".into()),
-    });
-    let (reports, _) = applied(world.add(false).await.unwrap());
-    assert_eq!(
-        reports
-            .iter()
-            .map(|r| r.user_dir.clone())
-            .collect::<Vec<_>>(),
-        users
-    );
 }
 
 #[cfg(unix)]
@@ -403,7 +395,7 @@ async fn a_lone_account_is_written_without_loginusers() {
 }
 
 /// "Already in Steam" (the first start's offer skipped): an entry of ours in any account. Every account's entry gets
-/// its pictures refreshed. With several accounts the offer names none (it writes to all of them).
+/// its pictures refreshed.
 #[cfg(unix)]
 #[tokio::test]
 async fn the_entry_in_any_account_counts_and_every_entry_keeps_its_pictures() {
@@ -422,10 +414,6 @@ async fn the_entry_in_any_account_counts_and_every_entry_keeps_its_pictures() {
     std::fs::remove_dir_all(theirs.join("config/grid")).unwrap();
     world.refresh_artwork().await;
     assert_pictures(&theirs, appid);
-    assert_eq!(steam::target_name(&world.env), None);
-    // One account left: one account needs no name either.
-    std::fs::remove_dir_all(&mine).unwrap();
-    assert_eq!(steam::target_name(&world.env), None);
 }
 
 /// The entry a stage 1 test build left behind (added by hand: its own name, its own place,
@@ -636,6 +624,36 @@ fn the_restart_guard_waits_for_steam_to_exit() {
     assert!(started.elapsed() >= Duration::from_millis(200));
 }
 
+/// The Flatpak sees no process of the host: there a closing Steam is told by its command pipe (`~/.steam/steam.pipe`,
+/// read while Steam runs), for the waiter as for the flow.
+#[cfg(unix)]
+#[test]
+fn the_restart_guard_waits_for_steams_pipe_in_the_flatpak() {
+    use pgl_core::os::fs::OpenOptionsExt as _;
+    let mut world = World::new();
+    world.env.flatpak = true;
+    world.env.close_bound = Duration::from_secs(20);
+    let pipe = world.at("home/.steam/steam.pipe");
+    std::fs::create_dir_all(pipe.parent().unwrap()).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    // "Steam": the reader of the pipe (2048: O_NONBLOCK, so it opens with no writer).
+    let steam = (std::fs::OpenOptions::new().read(true))
+        .custom_flags(2048)
+        .open(&pipe)
+        .unwrap();
+    assert!(world.env.running());
+    drop(steam::RestartSteam::new(&world.env, world.logger()));
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(world.calls(), "", "started while the old Steam still ran");
+    drop(steam);
+    let started = Instant::now();
+    while world.calls() != "start\n" {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Set by [`the_restart_outlives_a_launcher_that_quits_at_once`] for the child it runs.
 const GUARD_CHILD_ENV: &str = "PGL_TEST_RESTART_GUARD_CHILD";
 
@@ -658,7 +676,6 @@ fn restart_guard_child() {
         flatpak: false,
         close_poll: Duration::from_millis(20),
         close_bound: Duration::from_secs(20),
-        hints: steam::HintSource::Fixed(Default::default()),
     };
     drop(steam::RestartSteam::new(&env, Arc::new(|_: &str| {})));
     std::process::exit(0);
@@ -1039,32 +1056,14 @@ async fn windows_adds_the_shortcut_with_windows_paths() {
     .unwrap();
     std::fs::write(vdf_of(&users[1]), sc.to_bytes().unwrap()).unwrap();
     world.env.roots = vec![root.clone()];
-    // Steam's loginusers.vdf in its folder: `last` signed in last; only that account is written to.
-    let signed_in = |last: &str| {
-        std::fs::create_dir_all(root.join("config")).unwrap();
-        let id: u64 = last.parse().unwrap();
-        let text = format!(
-            "\"users\"\n{{\n\t\"{}\"\n\t{{\n\t\t\"MostRecent\"\t\t\"1\"\n\t}}\n}}\n",
-            id + pgl_core::steam::loginusers::STEAMID64_BASE
-        );
-        std::fs::write(root.join("config").join("loginusers.vdf"), text).unwrap();
-    };
 
-    signed_in("22222222");
-    let (second, flatpak) = applied(world.add(false).await.unwrap());
+    // Every account gets the entry, no loginusers.vdf needed.
+    let (reports, flatpak) = applied(world.add(false).await.unwrap());
     assert!(!flatpak);
-    assert_eq!(second.len(), 1);
-    assert_eq!(second[0].user_dir, users[1]);
-    assert!(second[0].problem.is_none() && !second[0].created);
-    assert!(
-        !vdf_of(&users[0]).exists(),
-        "the other account is not written to"
-    );
-    signed_in("11111111");
-    let (first, _) = applied(world.add(false).await.unwrap());
-    assert_eq!(first.len(), 1);
-    assert!(first[0].problem.is_none() && first[0].created);
-    let reports = [first[0].clone(), second[0].clone()];
+    assert_eq!(reports.len(), 2);
+    assert_eq!([0, 1].map(|i| reports[i].user_dir.clone()), users);
+    assert!(reports.iter().all(|r| r.problem.is_none()));
+    assert!(reports[0].created && !reports[1].created);
     let bin = world.layout.bin_path();
     assert!(
         bin.ends_with(r"bin\playergency-launcher.exe"),

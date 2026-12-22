@@ -128,7 +128,7 @@ fn the_split_setups_keyboard_line_wraps_and_keeps_its_button_whole() {
         let states: Vec<_> = (crate::library::showcase().into_iter())
             .filter(|(name, _)| name.starts_with("split-lobby"))
             .collect();
-        assert_eq!(states.len(), 5);
+        assert_eq!(states.len(), 6);
         let mut buttons = 0;
         for (w, h, scale) in PROFILE_SIZES {
             for lang in [Lang::Pl, Lang::En] {
@@ -136,12 +136,27 @@ fn the_split_setups_keyboard_line_wraps_and_keeps_its_button_whole() {
                     for flatpak in [false, true] {
                         split_ui::AS_FLATPAK.with(|f| f.set(flatpak));
                         let what = format!("{name} {lang:?} {w}×{h}@{scale} flatpak {flatpak}");
-                        let mut state = home_in(msgs, lang);
+                        let mut state = home_in(&[], lang);
+                        settings::showcase_prepare(name, &mut state);
+                        for msg in msgs {
+                            state.update(msg.clone());
+                        }
                         settings::showcase_finish(name, &mut state);
                         let (_, cx, _) = show(cx, state, size(px(w), px(h)), scale);
                         split_ui::AS_FLATPAK.with(|f| f.set(false));
                         let body = test_host::bounds(cx, chrome::BODY);
                         let page = test_host::bounds(cx, split_ui::SPLIT_SETUP);
+                        // „Rozdzielczość gry” (960×600, chosen on the first step) is said where the screen drawn
+                        // here is larger than that.
+                        let said = cx.debug_bounds("split-game-res");
+                        assert_eq!(
+                            said.is_some(),
+                            *name == "split-lobby-game-res" && h * scale > 600.0,
+                            "{what}: the resolution's line"
+                        );
+                        if let Some(said) = said {
+                            assert!(inside(said, page), "{what}: {said:?} in {page:?}");
+                        }
                         assert!(inside(page, body), "{what}: the page {page:?} in {body:?}");
                         for part in [
                             "split-back-0",
@@ -161,7 +176,10 @@ fn the_split_setups_keyboard_line_wraps_and_keeps_its_button_whole() {
                         );
                         let Some(line) = cx.debug_bounds("split-seats") else {
                             assert!(
-                                matches!(*name, "split-lobby" | "split-lobby-four"),
+                                matches!(
+                                    *name,
+                                    "split-lobby" | "split-lobby-four" | "split-lobby-game-res"
+                                ),
                                 "{what}: no keyboards' line"
                             );
                             continue;

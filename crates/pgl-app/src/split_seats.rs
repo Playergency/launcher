@@ -84,7 +84,7 @@ impl Dispatch<ZwlrVirtualPointerV1, ()> for Wl {
 struct Player {
     n: u8,
     runtime: PathBuf,
-    files: Vec<(PathBuf, std::fs::File)>,
+    devs: Vec<Dev>,
     pointer: ZwlrVirtualPointerV1,
     confine: Confine,
     /// His X server's display and our connection to it.
@@ -92,6 +92,70 @@ struct Player {
     /// Motion of the report being read (`SYN_REPORT` sends it).
     dx: i32,
     dy: i32,
+}
+
+/// One keyboard or mouse of a player.
+struct Dev {
+    node: PathBuf,
+    /// What it is, to find it again when it was unplugged.
+    id: Option<seats::DevId>,
+    /// `None` while it is away (or cannot be opened yet).
+    file: Option<std::fs::File>,
+}
+
+fn open(node: &Path) -> std::io::Result<std::fs::File> {
+    use pgl_core::os::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(pgl_core::os::libc::O_NONBLOCK | pgl_core::os::libc::O_CLOEXEC)
+        .open(node)
+}
+
+impl Dev {
+    /// A device that is away is opened again once it is back, whatever its number is now. True when it was.
+    fn look(&mut self, sys_input: &Path, dev_input: &Path) -> bool {
+        if self.file.is_some() {
+            return false;
+        }
+        let Some(name) = (self.id.as_ref())
+            .and_then(|id| seats::node_of(sys_input, id))
+            .and_then(|n| n.file_name().map(ToOwned::to_owned))
+        else {
+            return false;
+        };
+        let node = dev_input.join(name);
+        // Not readable yet (udev gives the rule's access a moment after the node): the next look.
+        self.file = open(&node).ok();
+        if self.file.is_some() {
+            self.node = node;
+        }
+        self.file.is_some()
+    }
+}
+
+/// Follows a player's X server: `x` is the connection to display `now`, made by `connect` when it is another display
+/// or the server behind the old connection has ended.
+fn follow<C>(
+    x: &mut Option<(String, C)>,
+    now: Option<String>,
+    alive: impl Fn(&C) -> bool,
+    connect: impl FnOnce(&str) -> Option<C>,
+) {
+    x.take_if(|(_, c)| !alive(c));
+    if now.as_deref() != x.as_ref().map(|(d, _)| d.as_str()) {
+        *x = now.and_then(|d| connect(&d).map(|c| (d, c)));
+    }
+}
+
+/// Whether the X server behind `c` is still there (its events, none of them ours, are read off on the way).
+fn x_alive(c: &impl x11rb::connection::Connection) -> bool {
+    loop {
+        match c.poll_for_event() {
+            Ok(Some(_)) => {}
+            Ok(None) => return true,
+            Err(_) => return false,
+        }
+    }
 }
 
 /// Puts `layout` into the X server of `c` ([`seats::layout_keys`], [`seats::layout_modmap`]): the nine Polish letters
@@ -162,15 +226,52 @@ fn run(
     layout: seats::KeyLayout,
     log: &impl Fn(String),
 ) -> Result<(), String> {
-    use pgl_core::os::fs::OpenOptionsExt;
     let socket = std::env::var_os("SWAYSOCK").ok_or("no SWAYSOCK")?;
-    let mut ipc = sway::Ipc::connect(Path::new(&socket)).map_err(|e| e.to_string())?;
     let players: Vec<u8> = own.iter().map(|(n, _)| *n).collect();
-    for c in seats::setup_commands(&players, tiles) {
-        if let Err(e) = ipc.command(&c) {
+    let setup = seats::setup_commands(&players, tiles);
+    with_own_input(Path::new(&socket), &setup, log, |ipc| {
+        forward_all(ipc, own, tiles, base, layout, log)
+    })
+}
+
+/// Runs `setup` (which switches sway's own input off) and then `body`; when that ends, by an error, sway's own input
+/// is on again: one merged keyboard and mouse is less than each player's own, but not a session nobody can type in.
+fn with_own_input(
+    socket: &Path,
+    setup: &[String],
+    log: &impl Fn(String),
+    body: impl FnOnce(&mut sway::Ipc) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut ipc = sway::Ipc::connect(socket).map_err(|e| e.to_string())?;
+    for c in setup {
+        if let Err(e) = ipc.command(c) {
             log(format!("seats: {c}: {e}"));
         }
     }
+    let out = body(&mut ipc);
+    // A connection of its own: the error may have been the old one's.
+    match sway::Ipc::connect(socket) {
+        Ok(mut ipc) => {
+            for c in seats::merged_input(true) {
+                if let Err(e) = ipc.command(&c) {
+                    log(format!("seats: {c}: {e}"));
+                }
+            }
+        }
+        Err(e) => log(format!("seats: sway's own input stays off: {e}")),
+    }
+    out
+}
+
+fn forward_all(
+    ipc: &mut sway::Ipc,
+    own: &[(u8, Vec<PathBuf>)],
+    tiles: &[Tile],
+    base: &Path,
+    layout: seats::KeyLayout,
+    log: &impl Fn(String),
+) -> Result<(), String> {
+    let (sys_input, dev_input) = (Path::new("/sys/class/input"), Path::new("/dev/input"));
     let conn = Connection::connect_to_env().map_err(|e| format!("wayland: {e}"))?;
     let (globals, mut queue) =
         registry_queue_init::<Wl>(&conn).map_err(|e| format!("wayland: {e}"))?;
@@ -201,25 +302,25 @@ fn run(
             .iter()
             .find(|t| t.player == *n)
             .ok_or_else(|| format!("no tile for player {n}"))?;
-        let mut files = Vec::new();
+        let mut devs = Vec::new();
         for node in nodes {
-            match std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(pgl_core::os::libc::O_NONBLOCK | pgl_core::os::libc::O_CLOEXEC)
-                .open(node)
-            {
-                Ok(f) => files.push((node.clone(), f)),
-                Err(e) => log(format!("player {n}: {}: {e}", node.display())),
-            }
+            let file = open(node)
+                .inspect_err(|e| log(format!("player {n}: {}: {e}", node.display())))
+                .ok();
+            devs.push(Dev {
+                node: node.clone(),
+                id: seats::dev_id(sys_input, node),
+                file,
+            });
         }
         log(format!(
             "seats: player {n} on seat {name}: {} device(s)",
-            files.len()
+            devs.iter().filter(|d| d.file.is_some()).count()
         ));
         ps.push(Player {
             n: *n,
             runtime: base.join(format!("p{n}")),
-            files,
+            devs,
             pointer: manager.create_virtual_pointer(Some(&seat), &qh, ()),
             confine: Confine::new(tile),
             x: None,
@@ -236,27 +337,26 @@ fn run(
         if last_look.elapsed() > Duration::from_millis(250) {
             last_look = Instant::now();
             for p in &mut ps {
-                let now = seats::display_of(&p.runtime);
-                if now.as_deref() != p.x.as_ref().map(|(d, _)| d.as_str()) {
-                    p.x = now.and_then(|d| {
-                        x11rb::connect(Some(&d)).ok().map(|(c, _)| {
-                            log(format!("seats: player {} keys to {d}", p.n));
-                            match apply_layout(&c, layout) {
-                                Ok(n) => log(format!(
-                                    "seats: player {}'s layout {layout:?} ({n} keys)",
-                                    p.n
-                                )),
-                                Err(e) => log(format!("seats: player {}'s layout: {e}", p.n)),
-                            }
-                            (d, c)
-                        })
-                    });
+                for d in &mut p.devs {
+                    if d.look(sys_input, dev_input) {
+                        log(format!("player {}: {} back", p.n, d.node.display()));
+                    }
                 }
+                let n = p.n;
+                follow(&mut p.x, seats::display_of(&p.runtime), x_alive, |d| {
+                    let (c, _) = x11rb::connect(Some(d)).ok()?;
+                    log(format!("seats: player {n} keys to {d}"));
+                    match apply_layout(&c, layout) {
+                        Ok(k) => log(format!("seats: player {n}'s layout {layout:?} ({k} keys)")),
+                        Err(e) => log(format!("seats: player {n}'s layout: {e}")),
+                    }
+                    Some(c)
+                });
             }
         }
         let mut fds: Vec<rustix::event::PollFd<'_>> = Vec::new();
         for p in &ps {
-            for (_, f) in &p.files {
+            for f in p.devs.iter().filter_map(|d| d.file.as_ref()) {
                 fds.push(rustix::event::PollFd::new(f, rustix::event::PollFlags::IN));
             }
         }
@@ -274,12 +374,12 @@ fn run(
         let time = u32::try_from(started.elapsed().as_millis() % u128::from(u32::MAX)).unwrap_or(0);
         for p in &mut ps {
             let mut events = Vec::new();
-            p.files.retain_mut(|(node, f)| {
+            for d in &mut p.devs {
                 use std::io::Read;
                 let mut buf = [0u8; 24 * 64];
-                loop {
+                while let Some(f) = &mut d.file {
                     match f.read(&mut buf) {
-                        Ok(0) => return false,
+                        Ok(0) => d.file = None,
                         Ok(k) => {
                             events.extend(
                                 buf[..k]
@@ -289,14 +389,14 @@ fn run(
                                     .filter_map(seats::decode),
                             );
                         }
-                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return true,
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                         Err(e) => {
-                            log(format!("player {}: {} gone: {e}", p.n, node.display()));
-                            return false;
+                            log(format!("player {}: {} gone: {e}", p.n, d.node.display()));
+                            d.file = None;
                         }
                     }
                 }
-            });
+            }
             for ev in events {
                 if let Some(at) = forward(p, ev, time) {
                     warps.push((p.n, at));
@@ -372,4 +472,114 @@ fn forward(p: &mut Player, ev: Ev, time: u32) -> Option<(i32, i32)> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::net::{UnixListener, UnixStream};
+
+    fn x_conn(
+        server_end: UnixStream,
+        ours: UnixStream,
+    ) -> (
+        UnixStream,
+        x11rb::rust_connection::RustConnection<x11rb::rust_connection::DefaultStream>,
+    ) {
+        let (stream, _) = x11rb::rust_connection::DefaultStream::from_unix_stream(ours).unwrap();
+        let setup = x11rb::protocol::xproto::Setup {
+            resource_id_base: 0x20_0000,
+            resource_id_mask: 0x1f_ffff,
+            ..Default::default()
+        };
+        (
+            server_end,
+            x11rb::rust_connection::RustConnection::for_connected_stream(stream, setup).unwrap(),
+        )
+    }
+
+    /// A rejoin gets the display number the last game had: the old connection's server has ended, a new one is made.
+    #[test]
+    fn a_new_server_with_the_old_number_gets_a_new_connection() {
+        let (a, b) = UnixStream::pair().unwrap();
+        let (server, conn) = x_conn(a, b);
+        let mut x = Some((":32".to_string(), conn));
+        let now = || Some(":32".to_string());
+        follow(&mut x, now(), x_alive, |_| panic!("the server is there"));
+        drop(server);
+        let mut asked = 0;
+        follow(&mut x, now(), x_alive, |d| {
+            assert_eq!(d, ":32");
+            asked += 1;
+            None
+        });
+        assert_eq!(asked, 1, "the dead connection was kept");
+        assert!(x.is_none(), "not there yet: asked again at the next look");
+        let (a, b) = UnixStream::pair().unwrap();
+        let (_server, conn) = x_conn(a, b);
+        follow(&mut x, now(), x_alive, |_| Some(conn));
+        assert!(x.is_some());
+        follow(&mut x, None, x_alive, |_| None);
+        assert!(x.is_none(), "his game ended");
+    }
+
+    #[test]
+    fn a_replugged_keyboard_is_read_again_under_its_new_number() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (sys, dev) = (tmp.path().join("sys"), tmp.path().join("dev"));
+        std::fs::create_dir(&dev).unwrap();
+        let plug = |n: u8, phys: &str| {
+            let d = sys.join(format!("event{n}/device"));
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("name"), "Keychron").unwrap();
+            std::fs::write(d.join("phys"), phys).unwrap();
+            std::fs::write(dev.join(format!("event{n}")), "").unwrap();
+        };
+        plug(3, "usb-1/input0");
+        let mut d = Dev {
+            node: dev.join("event3"),
+            id: seats::dev_id(&sys, &dev.join("event3")),
+            file: None,
+        };
+        std::fs::remove_dir_all(sys.join("event3")).unwrap();
+        plug(4, "usb-2/input0");
+        assert!(!d.look(&sys, &dev), "another keyboard is not his");
+        plug(8, "usb-1/input0");
+        assert!(d.look(&sys, &dev));
+        assert_eq!(d.node, dev.join("event8"));
+        assert!(d.file.is_some());
+        assert!(!d.look(&sys, &dev), "open already");
+    }
+
+    /// The forwarder failed: sway's own keyboard and pointer are on again, so somebody can still play and leave.
+    #[test]
+    fn sways_own_input_is_back_when_the_forwarder_fails() {
+        use std::io::{Read, Write};
+        let tmp = tempfile::tempdir().unwrap();
+        let socket = tmp.path().join("sway.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().map_while(Result::ok) {
+                let tx = tx.clone();
+                std::thread::spawn(move || {
+                    let mut head = [0u8; 14];
+                    while s.read_exact(&mut head).is_ok() {
+                        let len = u32::from_ne_bytes([head[6], head[7], head[8], head[9]]);
+                        let mut body = vec![0u8; len as usize];
+                        s.read_exact(&mut body).unwrap();
+                        let _ = tx.send(String::from_utf8(body).unwrap());
+                        let ok = sway::frame(sway::RUN_COMMAND, br#"[{"success":true}]"#);
+                        s.write_all(&ok).unwrap();
+                    }
+                });
+            }
+        });
+        let setup = seats::merged_input(false);
+        let e = with_own_input(&socket, &setup, &|_| {}, |_| Err("no sway seat p1".into()));
+        assert_eq!(e, Err("no sway seat p1".into()));
+        let got: Vec<String> = rx.try_iter().collect();
+        let want: Vec<String> = [seats::merged_input(false), seats::merged_input(true)].concat();
+        assert_eq!(got, want);
+    }
 }
